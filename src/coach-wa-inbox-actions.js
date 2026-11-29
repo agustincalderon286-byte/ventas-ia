@@ -84,7 +84,7 @@ export async function inboxReply(input, { actor, myDay, latestDemo }) {
     if (count(visitQuestions)) notes.push('Faltan ' + count(visitQuestions) + ' datos por confirmar en Mis demostraciones.');
     return notes.length ? notes.join(' ') + ' Detalle: ' + appLink : 'Revisa el detalle de tu última demo en Mis demostraciones. ' + appLink;
   }
-  if (/^(?:que sigue|que tengo hoy|(?:dame |dime )?mi agenda(?: de hoy)?|mis citas(?: de hoy)?|(?:cual es )?mi proxima cita)$/.test(phrase)) {
+  if (/^(?:que sigue|que tengo hoy|ver mi dia|(?:dame |dime )?mi agenda(?: de hoy)?|mis citas(?: de hoy)?|(?:cual es )?mi proxima cita)$/.test(phrase)) {
     if (!myDay) return 'La agenda no está disponible ahora. Puedes revisarla en Mi día.';
     const { citas } = await myDay.state(actor);
     const events = [...citas.events, ...citas.agenda.map(it => ({ title: it.client, time: it.time }))]

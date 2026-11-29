@@ -95,6 +95,12 @@ export function coachWaInboxTransport(config, { env = process.env, fetcher = fet
       }));
       return storeAudio(audio.buffer);
     },
+    // Mensaje con plantilla aprobada por Meta (fuera de la ventana de 24 h). variables: {"1": "...", ...}.
+    async template(to, contentSid, variables) {
+      if (!/^HX[a-f0-9]{32}$/i.test(contentSid || '')) throw failure();
+      const form = new URLSearchParams({ From: from, To: 'whatsapp:+' + to, ContentSid: contentSid, ContentVariables: JSON.stringify(variables) });
+      await json(await request(api + accountPath + '/Messages.json', { method: 'POST', body: form }));
+    },
     async send(to, text, mediaUrl = null) {
       const form = new URLSearchParams({ From: from, To: 'whatsapp:+' + to });
       if (mediaUrl) form.set('MediaUrl', mediaUrl);

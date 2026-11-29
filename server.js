@@ -25,6 +25,7 @@ import { createFollowupStore } from "./src/coach-followup-store.js";
 import { COACH_META_WEBHOOK_PATH, createCoachMetaInboundModel, createCoachMetaWebhook } from "./src/coach-meta-webhook.js";
 import { createCoachWaInbox, createWaInboxAudio, createWaInboxModels, waInboxConfig } from "./src/coach-wa-inbox.js";
 import { coachWaInboxTransport } from "./src/coach-wa-inbox-transport.js";
+import { createWaAgent, waAwareSession } from "./src/coach-wa-agent.js";
 import { personalCalendarCrm } from "./src/coach-personal-crm-link.js";
 import { registerCoachClosingSupervisor } from "./src/coach-closing-supervisor.js";
 import { registerCoachAnnouncementRead } from "./src/coach-announcement-read.js";
@@ -2556,6 +2557,8 @@ const coachWaInbox = createCoachWaInbox({
   getUser: id => CoachUser.findById(id).lean(),
   eligible: coachTieneAccesoOperativo,
   myDay: () => runCoachConnectedAgent.myDay,
+  // Same Coach agent as the web chat; proposals are confirmed by the seller with «1» or «sí».
+  agent: waInboxConfigValues.ready ? createWaAgent({ runAgent: () => runCoachConnectedAgent, key: waInboxConfigValues.key }) : null,
   latestDemo: ownerUserId => CoachDemoAnalysis.findOne({ ownerUserId, status: "completed" })
     .sort({ startedAt: -1 }).select("autoCloseReceipt visitQuestions").lean()
 });
@@ -25789,7 +25792,8 @@ function canUseDemoClose(auth, req) {
 registerDemoClose(app, { active: requireCoachActivo, allowed: canUseDemoClose, service: demoCloseService, extract: extractSellerCloseReply });
 const personalFollowups = createFollowupStore({ key: personalConnectionsConfig.key });
 const runCoachConnectedAgent = registerCoachConnections(app, {
-  readSheetsSession: req => obtenerCoachAuth(req),
+  // A WhatsApp request carries its own seller session (src/coach-wa-agent.js); web requests use the cookie.
+  readSheetsSession: waAwareSession(req => obtenerCoachAuth(req)),
   config: personalConnectionsConfig, followups: personalFollowups, waInbox: coachWaInbox,
   requireActive: requireCoachActivo,
   ...personalCalendarCrm({ users: CoachUser, records: CoachCrmRecord, viewerQuery: construirCoachCrmViewerQuery,
