@@ -64,7 +64,7 @@ test('el detector entrega una frase al terminar de hablar y no cuenta el ruido',
   detector.feed(quiet(800));
   assert.equal(phrases.length, 0, 'un golpe de 40 ms no es una frase');
   detector.feed(tone(700));
-  assert.equal(speech, 1, 'a los 300 ms de voz avisa para callar a Jorge');
+  assert.equal(speech, 1, 'a medio segundo de voz avisa para callar a Jorge');
   assert.equal(phrases.length, 0, 'mientras hablas no contesta');
   detector.feed(quiet(700));
   assert.equal(phrases.length, 1);
@@ -97,7 +97,7 @@ test('Jorge saluda, escucha la frase, contesta frase por frase y se calla si lo 
   assert.deepEqual(s.asked, [{ from: '13125550199', text: 'Qué tengo hoy' }]);
   assert.deepEqual(s.said.slice(2), ['En tu agenda de hoy: 11:00 Demo con Ana.', 'Luego llama a Luis.']);
   // Jorge sigue «hablando» (Twilio no ha confirmado las marcas): hablar encima lo calla.
-  s.socket.audio(tone(400));
+  s.socket.audio(tone(600));
   assert.ok(s.socket.sent.some(m => m.event === 'clear' && m.streamSid === 'MZ1'));
 });
 
@@ -140,7 +140,7 @@ test('interrumpir a Jorge no cuenta como falla de la voz: la llamada en vivo sig
   s.start(); await tick();
   s.socket.audio(Buffer.concat([tone(600), quiet(700)]));
   await tick(); await tick();
-  s.socket.audio(tone(400));
+  s.socket.audio(tone(600));
   await tick();
   assert.ok(s.socket.sent.some(m => m.event === 'clear'));
   assert.ok(!s.socket.closed, 'sigue en vivo');
@@ -198,4 +198,68 @@ test('en la llamada «Qué tengo hoy» contesta al instante con las frases fijas
   const free = await inbox.talk('13125550199', 'Ayúdame a preparar la demo de mañana', { fixedFirst: true });
   assert.equal(free.text, 'del agente', 'lo demás lo contesta el agente');
   assert.equal((await inbox.talk('13125550199', '¿Qué tengo hoy?')).text, 'del agente', 'en WhatsApp sigue primero el agente');
+});
+
+test('«Déjame revisar» se dice una sola vez aunque lo interrumpas varias veces', async () => {
+  const pending = [];
+  // Cada respuesta se queda hablando hasta que la interrumpes.
+  const s = session({ talk: () => new Promise(resolve => pending.push(resolve)), transcribe: async () => 'Cuánto cuesta la olla de 8 cuartos',
+    speak: async (text, push, signal) => {
+      push(Buffer.from([1]));
+      if (text.startsWith('Respuesta')) await new Promise((resolve, reject) => signal.addEventListener('abort', () => reject(new Error('AbortError'))));
+    } });
+  s.start(); await tick();
+  for (let i = 0; i < 3; i++) {
+    s.socket.audio(Buffer.concat([tone(600), quiet(700)]));
+    await new Promise(resolve => setTimeout(resolve, 50));
+    pending.shift()?.({ text: 'Respuesta ' + i + '.', options: [] });
+    await tick();
+  }
+  const fillers = s.socket.sent.filter(m => m.event === 'media' && m.media.payload === Buffer.from([9]).toString('base64'));
+  assert.equal(fillers.length, 1);
+  assert.ok(s.socket.sent.filter(m => m.event === 'clear').length >= 2, 'cada vez que le hablas encima se calla');
+});
+
+test('«ajá» u «ok» mientras Jorge habla no es una pregunta nueva', async () => {
+  let release;
+  const s = session({ transcribe: async () => 'Ajá', speak: async (text, push) => {
+    push(Buffer.from([1]));
+    if (text.startsWith('En tu agenda')) await new Promise(resolve => { release = resolve; });
+  } });
+  s.start(); await tick();
+  s.socket.twilio({ event: 'dtmf', dtmf: { digit: '1' } });
+  await tick();
+  s.socket.audio(Buffer.concat([tone(300), quiet(700)]));
+  await tick(); await tick();
+  assert.equal(s.asked.length, 1, 'el «ajá» no llega al Coach');
+  release?.();
+});
+
+test('la llamada recuerda las últimas preguntas para entender «¿y la garantía?»', async () => {
+  const histories = [];
+  const again = session({ talk: async (from, text, history) => { histories.push(history.map(m => m.role)); return { text: 'Listo.', options: [] }; } });
+  again.start(); await tick();
+  again.socket.twilio({ event: 'dtmf', dtmf: { digit: '1' } }); await tick();
+  again.socket.twilio({ event: 'dtmf', dtmf: { digit: '2' } }); await tick();
+  assert.deepEqual(histories, [[], ['user', 'assistant']]);
+});
+
+test('en la llamada, precios y garantías los contesta lo que sabe el Coach', async () => {
+  const { createCoachWaInbox } = await import('../src/coach-wa-inbox.js');
+  const key = Buffer.alloc(32, 7);
+  const user = { _id: 'owner1', email: 'vendedora@example.com', name: 'Ana Prueba' };
+  const config = waInboxConfig({ COACH_WA_INBOX_ENABLED: '1', COACH_WA_INBOX_SELLERS: user.email, COACH_WA_INBOX_PHONE: '12025550111',
+    TWILIO_ACCOUNT_SID: 'AC' + '1'.repeat(32), TWILIO_AUTH_TOKEN: 'firma-ficticia-para-pruebas' }, key);
+  const bindings = { findOne: query => ({ lean: async () => ({ _id: 'owner1', contact: query.contact, zone: 'America/Chicago' }) }),
+    exists: async () => true, updateOne: async () => ({ matchedCount: 1 }) };
+  const asked = [];
+  let agentCalls = 0;
+  const inbox = createCoachWaInbox({ config, bindings, jobs: {}, transport: {}, validate: () => true, getUser: async () => user, eligible: async () => true,
+    myDay: () => null, agent: async () => { agentCalls++; return { text: 'agente', options: [] }; },
+    coach: async args => { asked.push(args); return 'La garantía de las ollas es de por vida.'; } });
+  const reply = await inbox.talk('13125550199', '¿Y la garantía de las ollas?', { fixedFirst: true, history: [{ role: 'user', content: 'Cuánto cuesta la olla' }] });
+  assert.equal(reply.text, 'La garantía de las ollas es de por vida.');
+  assert.equal(agentCalls, 0, 'no pasa por el agente de conexiones');
+  assert.equal(asked[0].channel, 'call');
+  assert.equal(asked[0].history.length, 1);
 });

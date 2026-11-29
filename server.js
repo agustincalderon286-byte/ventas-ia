@@ -2584,7 +2584,7 @@ coachCall.register(app);
 const coachCallVoice = createCoachVoiceProvider({ timeoutMs: 10000 });
 const coachCallSession = socket => createLiveSession(socket, {
   claim: coachCall.claim,
-  talk: (from, text) => coachWaInbox.talk(from, text, { fixedFirst: true }),
+  talk: (from, text, history) => coachWaInbox.talk(from, text, { fixedFirst: true, history }),
   transcribe: wav => coachCallVoice.transcribe(wav, "audio/wav", { model: "gpt-transcribe",
     prompt: "Llamada de un vendedor con Jorge de TEC Coach. Agenda, citas, telemarketing, a quién le marco, no contestó, 4 en 14, opción uno, opción dos. No inventes palabras si no hay voz." }),
   speak: (text, onChunk, signal) => coachCallTransport.streamVoice(text, onChunk, signal),

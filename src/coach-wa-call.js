@@ -151,11 +151,12 @@ export function createCoachCall({ config, inbox, validate, voice, live = () => f
       const event = signed(req);
       if (!event) return res.sendStatus(403);
       const call = calls.get(event.sid);
-      if (!call || call.from !== event.from || call.ending === 'bye') {
+      // CallStatus «completed»: you hung up; nothing more to say.
+      if (!call || call.from !== event.from || call.ending === 'bye' || req.body.CallStatus === 'completed') {
         calls.delete(event.sid);
         return res.type('text/xml').send('<?xml version="1.0" encoding="UTF-8"?><Response><Hangup/></Response>');
       }
-      console.warn('[mi-coach-llamada] Live audio ended early; continuing turn by turn.');
+      console.warn('[mi-coach-llamada] Live audio ended early; continuing turn by turn. Status:', /^[a-z-]{1,20}$/.test(req.body.CallStatus || '') ? req.body.CallStatus : 'unknown');
       return xml(res, await listen('Se me trabó la línea un momento. Sigamos: ¿en qué te ayudo?'));
     });
 

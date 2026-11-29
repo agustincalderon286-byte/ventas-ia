@@ -10,6 +10,8 @@ const MINUTE = 60_000;
 const goodbye = /^(?:adios|bye|eso es todo|es todo|nada mas|ya es todo|ya esta|gracias(?: jorge)?(?: adios)?|muchas gracias|hasta luego|cuelga|colgar)$/;
 const fold = value => String(value || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[¿?¡!.,]/g, ' ').replace(/\s+/g, ' ').trim();
 export const FILLER = 'Déjame revisar.';
+// Lo que se dice mientras el otro habla para mostrar que escuchas: no es una pregunta ni corta a Jorge.
+const backchannel = /^(?:aja|aha|mhm|mm+|ajam|ok|okay|oki|si|sip|claro|sale|va|bueno|ah|eh|oh|ya|orale|perfecto|exacto|entiendo)(?: (?:si|ok|claro|ya))*$/;
 
 // G.711 μ-law → PCM16 little-endian.
 export function mulawToPcm(buffer) {
@@ -31,9 +33,9 @@ export function wav8k(pcm) {
   return Buffer.concat([header, pcm]);
 }
 
-// Detector de voz por energía con piso de ruido adaptable. onSpeech: llevas 300 ms hablando (para callar a Jorge).
+// Detector de voz por energía con piso de ruido adaptable. onSpeech: llevas medio segundo hablando (para callar a Jorge).
 // onUtterance: terminaste la frase (0.6 s de silencio) con al menos 240 ms de voz.
-export function createVoiceDetector({ onSpeech, onUtterance, silenceFrames = 30, maxFrames = 1500 }) {
+export function createVoiceDetector({ onSpeech, onStart, onUtterance, silenceFrames = 30, maxFrames = 1500, bargeFrames = 25 }) {
   let floor = 200, voiced = 0, run = 0, silence = 0, speaking = false, announced = false;
   let frames = [];
   const before = [];
@@ -47,12 +49,12 @@ export function createVoiceDetector({ onSpeech, onUtterance, silenceFrames = 30,
       floor = loud ? floor : floor * 0.95 + rms * 0.05;
       before.push(pcm); if (before.length > 10) before.shift();
       run = loud ? run + 1 : 0;
-      if (run >= 3) { speaking = true; frames = [...before]; voiced = run; silence = 0; announced = false; }
+      if (run >= 3) { speaking = true; frames = [...before]; voiced = run; silence = 0; announced = false; onStart?.(); }
       return;
     }
     frames.push(pcm);
     if (loud) { voiced += 1; silence = 0; } else silence += 1;
-    if (!announced && voiced >= 15) { announced = true; onSpeech?.(); }
+    if (!announced && voiced >= bargeFrames) { announced = true; onSpeech?.(); }
     if (silence >= silenceFrames || frames.length >= maxFrames) {
       const enough = voiced >= 12;
       const audio = Buffer.concat(frames);
@@ -75,7 +77,8 @@ const sentences = text => String(text).split(/(?<=[.!?…]["»)]*)\s+/).map(part
 // claim(callSid, token) → the verified call ({ from, name }) once, or null.
 export function createLiveSession(socket, { claim, talk, transcribe, speak, spoken, filler, now = Date.now, fillerDelay = 900, limit = 30 * MINUTE, startWithin = 10_000 }) {
   let streamSid = '', call = null, generation = 0, controller = null, marks = 0, played = 0, closing = false, turns = 0;
-  let queue = Promise.resolve(), waiting = 0, started = 0, timer = null;
+  let queue = Promise.resolve(), waiting = 0, started = 0, timer = null, fillerAt = -Infinity, overlapping = false;
+  const history = [];
   const send = message => { try { socket.send(JSON.stringify(message)); } catch { /* call already gone */ } };
   const log = (...parts) => console.info('[mi-coach-llamada]', ...parts);
   const fallback = reason => { log('Live audio fallback:', reason); call.ending = 'fallback'; closing = true; socket.close(); };
@@ -124,24 +127,31 @@ export function createLiveSession(socket, { claim, talk, transcribe, speak, spok
     }
     const heard = now();
     if (!text || closing) return;
+    // «Ajá», «ok», «sí» dichos mientras Jorge hablaba: lo escuchas, no le estás preguntando nada.
+    if (input.overlapped && backchannel.test(fold(text))) return;
     if (goodbye.test(fold(text)) || (turns += 1) > 40 || now() - started > limit) return finish('Con gusto. Aquí estoy cuando me necesites.');
-    const answer = talk(call.from, text).catch(() => ({ text: 'No pude terminar esa consulta. Revisa Mi día antes de repetirla, por si algo alcanzó a guardarse.', options: [] }));
+    const answer = talk(call.from, text, history.slice(-4)).catch(() => ({ text: 'No pude terminar esa consulta. Revisa Mi día antes de repetirla, por si algo alcanzó a guardarse.', options: [] }));
     const quick = await Promise.race([answer, new Promise(resolve => setTimeout(() => resolve(undefined), fillerDelay).unref?.())]);
-    if (quick === undefined && !waiting) await say(FILLER).catch(() => null);
+    // «Déjame revisar» una sola vez: no se repite si ya lo dijo hace poco aunque lo interrumpas.
+    if (quick === undefined && !waiting && now() - fillerAt > 15_000) { fillerAt = now(); await say(FILLER).catch(() => null); }
     const ready = await answer;
     log('Turn timing ms:', 'transcribe', heard - began, 'answer', now() - heard);
     if (waiting) return; // ya dijiste otra cosa: esa respuesta va primero
     if (!ready) return finish('Tu número ya no está vinculado a Mi Coach. Revisa Mis conexiones.');
-    try { await say(spoken(ready)); }
+    history.push({ role: 'user', content: text }, { role: 'assistant', content: ready.text });
+    if (history.length > 8) history.splice(0, history.length - 8);
+    try { if (await say(spoken(ready))) fillerAt = -Infinity; }
     catch { fallback('voice failed'); }
   }
-  const enqueue = input => {
+  const enqueue = (input, overlapped = false) => {
+    if (Buffer.isBuffer(input)) input = Object.assign(input, { overlapped });
     waiting += 1;
     queue = queue.then(() => { waiting -= 1; return turn(input); }).catch(() => null);
   };
   const detector = createVoiceDetector({
+    onStart: () => { overlapping = speakingNow(); },
     onSpeech: () => { if (speakingNow() && !closing) hush(); },
-    onUtterance: audio => { if (call && !closing) enqueue(audio); }
+    onUtterance: audio => { if (call && !closing) enqueue(audio, overlapping); }
   });
 
   // A connection that does not present a verified call quickly is closed.
