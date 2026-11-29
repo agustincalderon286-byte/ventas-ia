@@ -73,7 +73,7 @@ const sentences = text => String(text).split(/(?<=[.!?…]["»)]*)\s+/).map(part
 
 // One live call. socket: { send(string), close(), on('message'|'close', fn) } as the ws library gives it.
 // claim(callSid, token) → the verified call ({ from, name }) once, or null.
-export function createLiveSession(socket, { claim, talk, transcribe, speak, spoken, filler, now = Date.now, fillerDelay = 900, limit = 30 * MINUTE }) {
+export function createLiveSession(socket, { claim, talk, transcribe, speak, spoken, filler, now = Date.now, fillerDelay = 900, limit = 30 * MINUTE, startWithin = 10_000 }) {
   let streamSid = '', call = null, generation = 0, controller = null, marks = 0, played = 0, closing = false, turns = 0;
   let queue = Promise.resolve(), waiting = 0, started = 0, timer = null;
   const send = message => { try { socket.send(JSON.stringify(message)); } catch { /* call already gone */ } };
@@ -133,6 +133,9 @@ export function createLiveSession(socket, { claim, talk, transcribe, speak, spok
     onUtterance: audio => { if (call && !closing) enqueue(audio); }
   });
 
+  // A connection that does not present a verified call quickly is closed.
+  const unclaimed = setTimeout(() => { if (!call) socket.close(); }, startWithin);
+  unclaimed.unref?.();
   socket.on('message', async raw => {
     let message;
     try { message = JSON.parse(String(raw)); } catch { return; }
@@ -156,7 +159,7 @@ export function createLiveSession(socket, { claim, talk, transcribe, speak, spok
     }
     else if (message.event === 'stop') socket.close();
   });
-  socket.on('close', () => { clearTimeout(timer); generation += 1; controller?.abort(); });
+  socket.on('close', () => { clearTimeout(unclaimed); clearTimeout(timer); generation += 1; controller?.abort(); });
 }
 
 // Fichas de un solo uso para que solo una llamada verificada abra el audio en vivo.

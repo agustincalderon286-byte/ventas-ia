@@ -71,6 +71,12 @@ test('el detector entrega una frase al terminar de hablar y no cuenta el ruido',
   assert.ok(phrases[0].length >= 700 * 16, 'la frase incluye toda la voz');
 });
 
+test('una conexión que no presenta una llamada verificada se cierra sola', async () => {
+  const s = session({ startWithin: 20 });
+  await new Promise(resolve => setTimeout(resolve, 40));
+  assert.ok(s.socket.closed);
+});
+
 test('sin la ficha de la llamada verificada no se abre el audio', async () => {
   const s = session();
   s.socket.twilio({ event: 'start', streamSid: 'MZ1', start: { streamSid: 'MZ1', callSid: 'CA1', customParameters: { token: 'otra' } } });
