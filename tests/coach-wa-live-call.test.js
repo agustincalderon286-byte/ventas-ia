@@ -64,7 +64,7 @@ test('el detector entrega una frase al terminar de hablar y no cuenta el ruido',
   detector.feed(quiet(800));
   assert.equal(phrases.length, 0, 'un golpe de 40 ms no es una frase');
   detector.feed(tone(700));
-  assert.equal(speech, 1, 'a los 200 ms de voz avisa para callar a Jorge');
+  assert.equal(speech, 1, 'a los 300 ms de voz avisa para callar a Jorge');
   assert.equal(phrases.length, 0, 'mientras hablas no contesta');
   detector.feed(quiet(700));
   assert.equal(phrases.length, 1);
@@ -97,7 +97,7 @@ test('Jorge saluda, escucha la frase, contesta frase por frase y se calla si lo 
   assert.deepEqual(s.asked, [{ from: '13125550199', text: 'Qué tengo hoy' }]);
   assert.deepEqual(s.said.slice(2), ['En tu agenda de hoy: 11:00 Demo con Ana.', 'Luego llama a Luis.']);
   // Jorge sigue «hablando» (Twilio no ha confirmado las marcas): hablar encima lo calla.
-  s.socket.audio(tone(300));
+  s.socket.audio(tone(400));
   assert.ok(s.socket.sent.some(m => m.event === 'clear' && m.streamSid === 'MZ1'));
 });
 
@@ -129,6 +129,23 @@ test('marcar una tecla elige la opción y despedirse cuelga al terminar de habla
   assert.ok(!bye.socket.closed, 'no cuelga antes de que se oiga la despedida');
   bye.socket.twilio({ event: 'mark', mark: { name: 'bye' } });
   assert.ok(bye.socket.closed);
+});
+
+test('interrumpir a Jorge no cuenta como falla de la voz: la llamada en vivo sigue', async () => {
+  let release;
+  const s = session({ speak: async (text, push, signal) => {
+    push(Buffer.from([1]));
+    if (text.startsWith('En tu agenda')) await new Promise((resolve, reject) => { release = resolve; signal.addEventListener('abort', () => reject(new Error('AbortError'))); });
+  } });
+  s.start(); await tick();
+  s.socket.audio(Buffer.concat([tone(600), quiet(700)]));
+  await tick(); await tick();
+  s.socket.audio(tone(400));
+  await tick();
+  assert.ok(s.socket.sent.some(m => m.event === 'clear'));
+  assert.ok(!s.socket.closed, 'sigue en vivo');
+  assert.equal(s.call.ending, undefined);
+  release?.();
 });
 
 test('si la voz de Jorge falla, la llamada sigue por turnos en lugar de quedarse muda', async () => {

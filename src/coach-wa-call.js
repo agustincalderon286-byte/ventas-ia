@@ -69,9 +69,13 @@ export function createCoachCall({ config, inbox, validate, voice, live = () => f
   // A signed request from Twilio for this line and account; From is the caller as Twilio received it.
   function signed(req) {
     const body = req.body || {};
-    if (!validate(req) || body.AccountSid !== config.accountSid || body.To !== '+' + config.phone || !callSid.test(body.CallSid || '')) return null;
+    // The reason is logged without numbers, so a rejected call can be explained.
+    const reject = reason => { console.warn('[mi-coach-llamada] Request rejected:', req.path, reason); return null; };
+    if (!validate(req)) return reject('signature');
+    if (body.AccountSid !== config.accountSid || body.To !== '+' + config.phone) return reject('account or number');
+    if (!callSid.test(body.CallSid || '')) return reject('call id');
     const from = /^\+([1-9]\d{6,14})$/.exec(body.From || '')?.[1];
-    return from && from !== config.phone ? { sid: body.CallSid, from } : null;
+    return from && from !== config.phone ? { sid: body.CallSid, from } : reject('caller id');
   }
 
   // Respond with the answer if it is ready within one step; otherwise keep the line busy and check again.
@@ -116,7 +120,8 @@ export function createCoachCall({ config, inbox, validate, voice, live = () => f
             '<Parameter name="token" value="' + call.token + '"/></Stream></Connect>');
         }
         return xml(res, await listen('Hola' + (name ? ' ' + name : '') + ', soy Jorge. ¿En qué te ayudo?'));
-      } catch {
+      } catch (error) {
+        console.warn('[mi-coach-llamada] Call setup failed:', error?.name || 'error');
         return xml(res, await end('Ahorita no puedo atenderte. Escríbeme por WhatsApp o inténtalo en unos minutos.'));
       }
     });

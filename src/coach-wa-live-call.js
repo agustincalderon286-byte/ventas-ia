@@ -31,7 +31,7 @@ export function wav8k(pcm) {
   return Buffer.concat([header, pcm]);
 }
 
-// Detector de voz por energía con piso de ruido adaptable. onSpeech: llevas 200 ms hablando (para callar a Jorge).
+// Detector de voz por energía con piso de ruido adaptable. onSpeech: llevas 300 ms hablando (para callar a Jorge).
 // onUtterance: terminaste la frase (0.6 s de silencio) con al menos 240 ms de voz.
 export function createVoiceDetector({ onSpeech, onUtterance, silenceFrames = 30, maxFrames = 1500 }) {
   let floor = 200, voiced = 0, run = 0, silence = 0, speaking = false, announced = false;
@@ -52,7 +52,7 @@ export function createVoiceDetector({ onSpeech, onUtterance, silenceFrames = 30,
     }
     frames.push(pcm);
     if (loud) { voiced += 1; silence = 0; } else silence += 1;
-    if (!announced && voiced >= 10) { announced = true; onSpeech?.(); }
+    if (!announced && voiced >= 15) { announced = true; onSpeech?.(); }
     if (silence >= silenceFrames || frames.length >= maxFrames) {
       const enough = voiced >= 12;
       const audio = Buffer.concat(frames);
@@ -77,6 +77,8 @@ export function createLiveSession(socket, { claim, talk, transcribe, speak, spok
   let streamSid = '', call = null, generation = 0, controller = null, marks = 0, played = 0, closing = false, turns = 0;
   let queue = Promise.resolve(), waiting = 0, started = 0, timer = null;
   const send = message => { try { socket.send(JSON.stringify(message)); } catch { /* call already gone */ } };
+  const log = (...parts) => console.info('[mi-coach-llamada]', ...parts);
+  const fallback = reason => { log('Live audio fallback:', reason); call.ending = 'fallback'; closing = true; socket.close(); };
   const speakingNow = () => played < marks;
   function hush() {
     generation += 1;
@@ -90,8 +92,14 @@ export function createLiveSession(socket, { claim, talk, transcribe, speak, spok
       if (mine !== generation) return false;
       controller = new AbortController();
       const push = chunk => { if (mine === generation) send({ event: 'media', streamSid, media: { payload: Buffer.from(chunk).toString('base64') } }); };
-      if (part === FILLER && filler) { for (const chunk of await filler()) push(chunk); }
-      else await speak(part, push, controller.signal);
+      try {
+        if (part === FILLER && filler) { for (const chunk of await filler()) push(chunk); }
+        else await speak(part, push, controller.signal);
+      } catch (error) {
+        // Being interrupted cancels the voice on purpose: that is not a voice failure.
+        if (mine !== generation) return false;
+        throw error;
+      }
       if (mine !== generation) return false;
       marks += 1;
       send({ event: 'mark', streamSid, mark: { name: 'm' + marks } });
@@ -109,20 +117,23 @@ export function createLiveSession(socket, { claim, talk, transcribe, speak, spok
   }
   async function turn(input) {
     let text = input;
+    const began = now();
     if (Buffer.isBuffer(input)) {
       try { text = String(await transcribe(wav8k(input)) || '').trim().slice(0, 600); }
-      catch { if (!waiting) await say('No te escuché bien. ¿Me lo repites?').catch(() => null); return; }
+      catch { log('Transcription failed'); if (!waiting) await say('No te escuché bien. ¿Me lo repites?').catch(() => null); return; }
     }
+    const heard = now();
     if (!text || closing) return;
     if (goodbye.test(fold(text)) || (turns += 1) > 40 || now() - started > limit) return finish('Con gusto. Aquí estoy cuando me necesites.');
     const answer = talk(call.from, text).catch(() => ({ text: 'No pude terminar esa consulta. Revisa Mi día antes de repetirla, por si algo alcanzó a guardarse.', options: [] }));
     const quick = await Promise.race([answer, new Promise(resolve => setTimeout(() => resolve(undefined), fillerDelay).unref?.())]);
     if (quick === undefined && !waiting) await say(FILLER).catch(() => null);
     const ready = await answer;
+    log('Turn timing ms:', 'transcribe', heard - began, 'answer', now() - heard);
     if (waiting) return; // ya dijiste otra cosa: esa respuesta va primero
     if (!ready) return finish('Tu número ya no está vinculado a Mi Coach. Revisa Mis conexiones.');
     try { await say(spoken(ready)); }
-    catch { call.ending = 'fallback'; closing = true; socket.close(); }
+    catch { fallback('voice failed'); }
   }
   const enqueue = input => {
     waiting += 1;
@@ -142,12 +153,13 @@ export function createLiveSession(socket, { claim, talk, transcribe, speak, spok
     if (message.event === 'start' && !call) {
       streamSid = String(message.start?.streamSid || message.streamSid || '');
       call = claim(message.start?.callSid, message.start?.customParameters?.token);
-      if (!call || !streamSid) { socket.close(); return; }
+      if (!call || !streamSid) { log('Live audio refused: call not verified'); socket.close(); return; }
+      log('Live audio started');
       started = now();
       timer = setTimeout(() => finish('Ya llevamos un buen rato. Te dejo para que sigas; llámame cuando quieras.'), limit);
       timer.unref?.();
       try { await say('Hola' + (call.name ? ' ' + call.name : '') + ', soy Jorge. ¿En qué te ayudo?'); }
-      catch { call.ending = 'fallback'; closing = true; socket.close(); }
+      catch { fallback('greeting voice failed'); }
       return;
     }
     if (!call) return;
@@ -157,7 +169,7 @@ export function createLiveSession(socket, { claim, talk, transcribe, speak, spok
       played += 1;
       if (message.mark?.name === 'bye') socket.close();
     }
-    else if (message.event === 'stop') socket.close();
+    else if (message.event === 'stop') { log('Live audio stopped by Twilio'); socket.close(); }
   });
   socket.on('close', () => { clearTimeout(unclaimed); clearTimeout(timer); generation += 1; controller?.abort(); });
 }
