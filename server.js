@@ -27,6 +27,7 @@ import { createCoachWaInbox, createWaInboxAudio, createWaInboxModels, waInboxCon
 import { coachWaInboxTransport } from "./src/coach-wa-inbox-transport.js";
 import { createWaAgent, waAwareSession } from "./src/coach-wa-agent.js";
 import { createCoachCall, spokenAnswer } from "./src/coach-wa-call.js";
+import { createWaKnowledge } from "./src/coach-wa-knowledge.js";
 import { attachLiveCalls, createLiveSession, FILLER } from "./src/coach-wa-live-call.js";
 import { personalCalendarCrm } from "./src/coach-personal-crm-link.js";
 import { registerCoachClosingSupervisor } from "./src/coach-closing-supervisor.js";
@@ -2561,6 +2562,8 @@ const coachWaInbox = createCoachWaInbox({
   myDay: () => runCoachConnectedAgent.myDay,
   // Same Coach agent as the web chat; proposals are confirmed by the seller with «1» or «sí».
   agent: waInboxConfigValues.ready ? createWaAgent({ runAgent: () => runCoachConnectedAgent, key: waInboxConfigValues.key }) : null,
+  // Lo que el agente pasa al Coach (precios, garantías, productos) se contesta con el mismo contexto del chat del Coach.
+  coach: waInboxConfigValues.ready ? createWaKnowledge({ knowledge: construirContextoEstaticoCoach }) : null,
   latestDemo: ownerUserId => CoachDemoAnalysis.findOne({ ownerUserId, status: "completed" })
     .sort({ startedAt: -1 }).select("autoCloseReceipt visitQuestions").lean()
 });

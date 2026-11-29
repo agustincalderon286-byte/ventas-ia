@@ -115,7 +115,7 @@ export function createWaInboxAudio({ model, key, now = Date.now }) {
   };
 }
 
-export function createCoachWaInbox({ config, bindings, jobs, transport, voice, validate, getUser, eligible, myDay, latestDemo, agent = null, now = Date.now }) {
+export function createCoachWaInbox({ config, bindings, jobs, transport, voice, validate, getUser, eligible, myDay, latestDemo, agent = null, coach = null, now = Date.now }) {
   const available = config.ready && Boolean(bindings && jobs && transport);
   const contactOf = phone => createHmac('sha256', config.key).update('coach-wa-inbox:' + config.phone + ':' + phone).digest('hex');
   const waLink = 'https://wa.me/' + config.phone;
@@ -279,7 +279,12 @@ export function createCoachWaInbox({ config, bindings, jobs, transport, voice, v
         }
       } catch { console.warn('[mi-coach-whatsapp] Coach agent unavailable; using fixed phrases.'); }
     }
-    const result = await callReply(text, context) || await inboxReply(text, context);
+    let result = await callReply(text, context) || await inboxReply(text, context);
+    // Precios, garantías, productos, demo u objeciones: el agente los pasa al Coach y aquí los contesta lo que sabe el Coach.
+    if (result === FIXED_HELP && coach) {
+      try { result = await coach({ text }) || result; }
+      catch { console.warn('[mi-coach-whatsapp] Coach knowledge unavailable; using fixed phrases.'); }
+    }
     if (!await bindings.exists({ _id: binding._id, contact })) return null;
     return { text: result, options: [] };
   }

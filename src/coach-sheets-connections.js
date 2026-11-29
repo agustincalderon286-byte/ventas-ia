@@ -1,6 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto';
 import mongoose from 'mongoose';
-import { openToken, sealToken } from './coach-hycite-gmail.js';
+import { gmailScope, gmailSendScope, openToken, sealToken } from './coach-hycite-gmail.js';
+import { calendarScope, availabilityScope } from './coach-calendar-google.js';
+import { contactsScope } from './coach-contacts-google.js';
 import { importPage, pickerPage, sheetMappingPage } from './coach-connections-page.js';
 import { planImport, runImport } from './coach-sheets-import.js';
 import { TEC_SHEET_IDS, tecSheetCreateBody, tecSheetRequests } from './coach-sheets-template.js';
@@ -21,10 +23,13 @@ const digest = value => createHash('sha256').update(value).digest('base64url');
 const binding = owner => 'sheets-refresh:' + owner;
 const fail = (message,status) => Object.assign(new Error(message),{status});
 const knownScopes = new Set([sheetsScope, 'openid', 'email', 'https://www.googleapis.com/auth/userinfo.email']);
-const allowedScopes = text => {
-  const values = String(text || '').trim().split(/\s+/);
-  return values.includes(sheetsScope) && values.every(value => knownScopes.has(value));
-};
+// El servidor puede usar un token renovado con los otros permisos ya concedidos a TEC.
+// El alta OAuth y los tokens entregados al selector del navegador siguen limitados a Sheets.
+const serverScopes = new Set([...knownScopes, contactsScope, gmailScope, gmailSendScope, calendarScope, availabilityScope]);
+const scopeValues = text => String(text || '').trim().split(/\s+/).filter(Boolean);
+const unknownScopes = (values, accepted) => values.filter(value => !accepted.has(value));
+const allowedScopes = (values, accepted = knownScopes) =>
+  values.includes(sheetsScope) && !unknownScopes(values, accepted).length;
 const panelFields = 'grant mailbox spreadsheetId spreadsheetTitle ticketsSheetId referralsSheetId ticketsTitle referralsTitle tecSheet previousSpreadsheetId previousSpreadsheetTitle importedFromPrevious';
 const sheetIdValid = id => typeof id === 'string' && /^[\w-]{10,160}$/.test(id);
 function idFromSheetsLink(value) {
@@ -107,7 +112,12 @@ export function createCoachSheetsConnections({config,store=Store,google=sheetsOA
   async function accessToken(doc,forPicker=false) {
     const tokens = await google.refresh(openToken(doc.encryptedToken,config.key,binding(doc._id)));
     const granted = tokens?.access_token && (tokens.scope || (forPicker ? await google.tokenScopes(tokens.access_token) : ''));
-    if (!tokens?.access_token || ((forPicker || granted) && !allowedScopes(granted))) {
+    const grantedScopes = scopeValues(granted);
+    const acceptedScopes = forPicker ? knownScopes : serverScopes;
+    if (!tokens?.access_token || ((forPicker || granted) && !allowedScopes(grantedScopes, acceptedScopes))) {
+      // Solo nombres de permisos de Google, nunca el token: así el registro dice por qué se pidió autorizar otra vez.
+      console.warn('[sheets] Permiso rechazado:', !tokens?.access_token ? 'sin token' : !grantedScopes.includes(sheetsScope) ? 'falta drive.file'
+        : 'permisos inesperados ' + unknownScopes(grantedScopes, acceptedScopes).map(scope => /^https:\/\/www\.googleapis\.com\/auth\/[a-z.]+$/.test(scope) ? scope.split('/').at(-1) : 'otro').join(' ').slice(0, 200));
       throw Object.assign(fail('Vuelve a autorizar Google Sheets en Mis conexiones.',403),{reauthorize:true});
     }
     if (!await current(doc._id,doc.grant)) throw fail('La conexión cambió. Abre Mis conexiones.',409);
@@ -142,7 +152,7 @@ export function createCoachSheetsConnections({config,store=Store,google=sheetsOA
       if (!pending) return back(res,'expired');
       if (req.query.error || typeof req.query.code!=='string') return back(res,'denied');
       const tokens=await google.exchange(req.query.code,pending.verifier);
-      if (!tokens.access_token || !allowedScopes(tokens.scope || await google.tokenScopes(tokens.access_token))) return back(res,'denied');
+      if (!tokens.access_token || !allowedScopes(scopeValues(tokens.scope || await google.tokenScopes(tokens.access_token)))) return back(res,'denied');
       const profile=await google.profile(tokens.access_token);
       if (profile?.email_verified!==true || typeof profile.sub!=='string' || !profile.sub || profile.email?.toLowerCase()!==email ||
         (pending.accountSub && pending.accountSub!==profile.sub)) return back(res,'sheetsWrongAccount');

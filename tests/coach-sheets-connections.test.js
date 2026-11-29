@@ -61,6 +61,8 @@ test('Sheets autoriza con PKCE por sesión y vendedor, rechaza permisos sobrante
   const narrow=h.google.refresh;
   h.google.refresh=async()=>({access_token:'broad',scope:sheetsScope+' https://www.googleapis.com/auth/calendar'});
   await assert.rejects(h.post('picker-token','a',{grant:h.records.get('a').grant}),e=>e.status===403);
+  h.google.refresh=async()=>({access_token:'combined',scope:sheetsScope+' https://www.googleapis.com/auth/gmail.readonly'});
+  await assert.rejects(h.post('picker-token','a',{grant:h.records.get('a').grant}),e=>e.status===403);
   h.google.refresh=async()=>({access_token:'unknown-scopes'});
   await assert.rejects(h.post('picker-token','a',{grant:h.records.get('a').grant}),e=>e.status===403);
   h.google.tokenScopes=async token=>{assert.equal(token,'unknown-scopes');return sheetsScope;};

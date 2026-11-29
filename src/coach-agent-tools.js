@@ -173,6 +173,7 @@ export function createAgentTools({config,calendar,store,gmail,syncSales,sheets,s
         let book;
         try { book=await sheets.access(actor.owner); }
         catch (error) {
+          console.warn('[sheets] Acceso a la hoja falló:', Number(error?.status) || 'sin estado', error?.reauthorize ? 'renovar permiso' : clean(error?.message,120));
           if (error?.reauthorize) return {problem:failure(error,'sheets')};
           return {problem:missing('sheets',clean(error?.message) || 'El vendedor no ha conectado su hoja en Mis conexiones.')};
         }
@@ -238,7 +239,8 @@ export function createAgentTools({config,calendar,store,gmail,syncSales,sheets,s
     };
 
     // La cita que el vendedor quiere mover o borrar, entre las que el Coach creó. Debe quedar una sola.
-    const tecMissing={estado:'no_disponible',nota:'La hoja conectada no es la Hoja TEC, así que no tiene Agenda ni Resumen. El vendedor puede crearla en Mis conexiones con «Crear mi Hoja TEC». Explícaselo así.'};
+    // El permiso está bien: lo que falta es la pestaña. Decirle que vuelva a autorizar lo manda a repetir algo que no cambia nada.
+    const tecMissing={estado:'no_disponible',permisoDeGoogle:'correcto',nota:'El acceso a la hoja funciona. La hoja que el vendedor conectó no tiene la pestaña «Agenda» (ni «Resumen») de la Hoja TEC, así que ahí no hay citas del telemarketer que leer. No le pidas volver a autorizar ni reconectar: el permiso ya está bien. Si quiere que el telemarketer anote las citas en una hoja que el Coach pueda leer, puede crearla en Mis conexiones con «Crear mi Hoja TEC». Explícaselo así, en una frase.'};
     const agendaRef=r=>{const ref='c'+createHash('sha256').update('agenda\n'+r.row+'\n'+r.client+'\n'+r.date).digest('hex').slice(0,5);delete refs[ref];refs[ref]='agenda:'+r.row+':'+r.key;return ref;};
 
     async function ownAppointment(op,nombre,diaActual,horaActual) {
