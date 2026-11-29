@@ -26,7 +26,8 @@ import { COACH_META_WEBHOOK_PATH, createCoachMetaInboundModel, createCoachMetaWe
 import { createCoachWaInbox, createWaInboxAudio, createWaInboxModels, waInboxConfig } from "./src/coach-wa-inbox.js";
 import { coachWaInboxTransport } from "./src/coach-wa-inbox-transport.js";
 import { createWaAgent, waAwareSession } from "./src/coach-wa-agent.js";
-import { createCoachCall } from "./src/coach-wa-call.js";
+import { createCoachCall, spokenAnswer } from "./src/coach-wa-call.js";
+import { attachLiveCalls, createLiveSession, FILLER } from "./src/coach-wa-live-call.js";
 import { personalCalendarCrm } from "./src/coach-personal-crm-link.js";
 import { registerCoachClosingSupervisor } from "./src/coach-closing-supervisor.js";
 import { registerCoachAnnouncementRead } from "./src/coach-announcement-read.js";
@@ -2567,11 +2568,26 @@ coachWaInbox.registerWebhook(app);
 waInboxAudio?.register(app);
 // Llamada a Jorge en el mismo número: solo vendedores vinculados con número verificado por el operador.
 // The voice webhook carries no ?token=, so only Twilio's signature is checked here.
-createCoachCall({
+const coachCallTransport = waInboxConfigValues.ready ? coachWaInboxTransport(waInboxConfigValues, { storeAudio: waInboxAudio.store }) : null;
+let coachCallLive = false;
+const coachCall = createCoachCall({
   config: waInboxConfigValues, inbox: coachWaInbox,
   validate: req => validarFirmaTwilioWebhook(req, waInboxConfigValues.authToken),
-  voice: waInboxConfigValues.ready ? text => coachWaInboxTransport(waInboxConfigValues, { storeAudio: waInboxAudio.store }).callVoice(text) : null
-}).register(app);
+  voice: coachCallTransport ? text => coachCallTransport.callVoice(text) : null,
+  live: () => coachCallLive
+});
+coachCall.register(app);
+// Audio en vivo de la llamada (Twilio Media Streams): voz de Jorge mientras se genera; sin ws o sin claves, va por turnos.
+const coachCallVoice = createCoachVoiceProvider({ timeoutMs: 10000 });
+const coachCallSession = socket => createLiveSession(socket, {
+  claim: coachCall.claim,
+  talk: (from, text) => coachWaInbox.talk(from, text, { fixedFirst: true }),
+  transcribe: wav => coachCallVoice.transcribe(wav, "audio/wav", { model: "gpt-transcribe",
+    prompt: "Llamada de un vendedor con Jorge de TEC Coach. Agenda, citas, telemarketing, a quién le marco, no contestó, 4 en 14, opción uno, opción dos. No inventes palabras si no hay voz." }),
+  speak: (text, onChunk, signal) => coachCallTransport.streamVoice(text, onChunk, signal),
+  spoken: spokenAnswer,
+  filler: (() => { let kept; return () => (kept ||= (async () => { const parts = []; await coachCallTransport.streamVoice(FILLER, chunk => parts.push(Buffer.from(chunk))); return parts; })().catch(error => { kept = null; throw error; })); })()
+});
 app.post(COACH_REFERRAL_PHOTO_PATH, express.json({ limit: "3mb" }));
 app.post(liveTurnPath, liveTurnBody);
 app.use(express.json({ limit: "15mb" }));
@@ -35373,6 +35389,10 @@ async function iniciarServidor() {
     const server = app.listen(PORT, () => {
       console.log(`Servidor corriendo en puerto ${PORT}`);
     });
+    if (coachCallTransport && process.env.OPENAI_API_KEY && process.env.AZURE_SPEECH_KEY && process.env.COACH_CALL_LIVE !== "0") {
+      coachCallLive = await attachLiveCalls(server, { session: coachCallSession });
+      if (coachCallLive) console.info("[mi-coach-llamada] Live audio ready");
+    }
     installGracefulShutdown({ server, setDraining: () => { serverDraining = true; },
       stopWorker: () => { clearInterval(followupTimer); clearInterval(chatPurgeTimer); clearInterval(recoveryTimer); coachTeamPush.stop(); coachDayPush.stop(); teamChatWorker.stop(); coachWaInbox.stop(); clearInterval(coachAsyncJobWorkerInterval); clearTimeout(coachAsyncJobWakeTimer); },
       workerBusy: () => expiringFollowups || purgingChats || recoveryService.busy() || coachAsyncJobWorkerRunning || teamChatWorker.busy() || coachTeamPush.busy() || coachWaInbox.busy(), disconnect: () => mongoose.disconnect() });

@@ -6,7 +6,7 @@ function normalized(message) {
     .replace(/^(?:hola )?(?:coach )?jorge\s+/, '');
 }
 
-const help = 'Puedes decir «Qué sigue», «A quién le marco», «Qué quedó de mi demo» o «Registra que no contestó».';
+export const FIXED_HELP = 'Puedes decir «Qué sigue», «A quién le marco», «Qué quedó de mi demo» o «Registra que no contestó».';
 const appLink = 'https://totalelitecoaching.com/coach/app/';
 
 // A US number as +1XXXXXXXXXX (WhatsApp makes it tappable); anything else is left out rather than guessed.
@@ -98,5 +98,5 @@ export async function inboxReply(input, { actor, myDay, latestDemo }) {
   if (appointmentChange.test(phrase)) {
     return 'Todavía no puedo confirmar, mover ni cancelar citas desde WhatsApp, así que no cambié nada. Hazlo en el Coach: ' + appLink;
   }
-  return help;
+  return FIXED_HELP;
 }

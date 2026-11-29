@@ -4,10 +4,12 @@
 // No se graba la llamada ni se guarda lo que se dijo; solo el contexto cifrado del agente, igual que en WhatsApp.
 import express from 'express';
 import { speechText } from './coach-voice.js';
+import { COACH_CALL_STREAM, liveToken } from './coach-wa-live-call.js';
 
 export const COACH_CALL_WEBHOOK = '/webhooks/twilio/voice';
 const turnPath = COACH_CALL_WEBHOOK + '/turn';
 const waitPath = COACH_CALL_WEBHOOK + '/wait';
+const afterPath = COACH_CALL_WEBHOOK + '/after';
 const MINUTE = 60_000;
 const CALL_LIMIT = 30 * MINUTE;
 const MAX_TURNS = 40;
@@ -35,7 +37,8 @@ export function spokenAnswer(answer) {
   return words || 'Listo.';
 }
 
-export function createCoachCall({ config, inbox, validate, voice, now = Date.now, waitStep = WAIT_STEP }) {
+// live(): true cuando el audio en vivo está listo (librería ws cargada y claves de voz); si no, la llamada va por turnos.
+export function createCoachCall({ config, inbox, validate, voice, live = () => false, now = Date.now, waitStep = WAIT_STEP }) {
   const calls = new Map();
   const parser = express.urlencoded({ extended: false, limit: '64kb' });
   const xml = (res, body) => res.type('text/xml').send('<?xml version="1.0" encoding="UTF-8"?><Response>' + body + '</Response>');
@@ -102,8 +105,16 @@ export function createCoachCall({ config, inbox, validate, voice, now = Date.now
         if (!who) {
           return xml(res, await end('Hola, soy Jorge, de TEC Coach. No pude confirmar que llamas desde un número vinculado a Mi Coach. Escríbeme por WhatsApp a este mismo número.'));
         }
-        calls.set(event.sid, { sid: event.sid, from: event.from, started: now(), turns: 0, waits: 0, pending: null });
         const name = String(who.user.name || '').trim().split(/\s+/)[0];
+        const call = { sid: event.sid, from: event.from, name, started: now(), turns: 0, waits: 0, pending: null };
+        calls.set(event.sid, call);
+        if (live()) {
+          // Single-use token, valid one minute: only this verified call can open its live audio.
+          call.token = liveToken();
+          call.tokenUntil = now() + MINUTE;
+          return xml(res, '<Connect action="' + afterPath + '" method="POST"><Stream url="wss://totalelitecoaching.com' + COACH_CALL_STREAM + '">' +
+            '<Parameter name="token" value="' + call.token + '"/></Stream></Connect>');
+        }
         return xml(res, await listen('Hola' + (name ? ' ' + name : '') + ', soy Jorge. ¿En qué te ayudo?'));
       } catch {
         return xml(res, await end('Ahorita no puedo atenderte. Escríbeme por WhatsApp o inténtalo en unos minutos.'));
@@ -130,6 +141,19 @@ export function createCoachCall({ config, inbox, validate, voice, now = Date.now
       return deliver(res, call);
     });
 
+    // When the live audio closes: hang up after a goodbye; otherwise keep talking turn by turn.
+    app.post(afterPath, parser, async (req, res) => {
+      const event = signed(req);
+      if (!event) return res.sendStatus(403);
+      const call = calls.get(event.sid);
+      if (!call || call.from !== event.from || call.ending === 'bye') {
+        calls.delete(event.sid);
+        return res.type('text/xml').send('<?xml version="1.0" encoding="UTF-8"?><Response><Hangup/></Response>');
+      }
+      console.warn('[mi-coach-llamada] Live audio ended early; continuing turn by turn.');
+      return xml(res, await listen('Se me trabó la línea un momento. Sigamos: ¿en qué te ayudo?'));
+    });
+
     app.post(waitPath, parser, async (req, res) => {
       const event = signed(req);
       if (!event) return res.sendStatus(403);
@@ -138,5 +162,12 @@ export function createCoachCall({ config, inbox, validate, voice, now = Date.now
       return deliver(res, call);
     });
   }
-  return { register, active: () => calls.size };
+  // The live audio claims the call once, with its token, before the minute runs out.
+  function claim(sid, token) {
+    const call = calls.get(String(sid || ''));
+    if (!call?.token || typeof token !== 'string' || token !== call.token || now() > call.tokenUntil) return null;
+    call.token = null;
+    return call;
+  }
+  return { register, claim, active: () => calls.size };
 }

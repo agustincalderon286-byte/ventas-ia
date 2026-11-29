@@ -2,7 +2,7 @@ import { createHash, createHmac, randomBytes } from 'node:crypto';
 import express from 'express';
 import { openToken, sealToken } from './coach-hycite-gmail.js';
 import { localClock, validZone } from './coach-my-day-push.js';
-import { callReply, inboxReply } from './coach-wa-inbox-actions.js';
+import { callReply, FIXED_HELP, inboxReply } from './coach-wa-inbox-actions.js';
 import { splitMessage } from './coach-wa-agent.js';
 
 export const COACH_WA_INBOX_WEBHOOK = '/webhooks/twilio/whatsapp';
@@ -255,8 +255,19 @@ export function createCoachWaInbox({ config, bindings, jobs, transport, voice, v
 
   // Lo mismo para WhatsApp y para la llamada: el agente del Coach (lenguaje natural y propuestas con confirmación)
   // con el contexto guardado en la vinculación; si no contesta, quedan las frases fijas.
-  async function respond(binding, user, contact, text) {
+  async function respond(binding, user, contact, text, { fixedFirst = false } = {}) {
     const zone = binding.zone || 'America/Chicago';
+    const actor = { owner: user._id, email: user.email, name: user.name, zone, session: 'whatsapp:' + contact };
+    const context = { actor, binding, myDay: myDay(), latestDemo, now: now(),
+      saveCall: (ref, day) => bindings.updateOne({ _id: binding._id, contact }, { $set: { nextCall: ref, callDay: day } }) };
+    // En la llamada, las frases fijas («A quién le marco», «No contestó», «Qué tengo hoy») contestan al instante.
+    if (fixedFirst) {
+      const fixed = await callReply(text, context) || await inboxReply(text, context);
+      if (fixed && fixed !== FIXED_HELP) {
+        if (!await bindings.exists({ _id: binding._id, contact })) return null;
+        return { text: fixed, options: [] };
+      }
+    }
     if (agent) {
       try {
         const live = async () => Boolean(await bindings.exists({ _id: binding._id, contact })) && seller(user.email) && await eligible(await getUser(binding._id));
@@ -268,9 +279,6 @@ export function createCoachWaInbox({ config, bindings, jobs, transport, voice, v
         }
       } catch { console.warn('[mi-coach-whatsapp] Coach agent unavailable; using fixed phrases.'); }
     }
-    const actor = { owner: user._id, email: user.email, name: user.name, zone, session: 'whatsapp:' + contact };
-    const context = { actor, binding, myDay: myDay(), latestDemo, now: now(),
-      saveCall: (ref, day) => bindings.updateOne({ _id: binding._id, contact }, { $set: { nextCall: ref, callDay: day } }) };
     const result = await callReply(text, context) || await inboxReply(text, context);
     if (!await bindings.exists({ _id: binding._id, contact })) return null;
     return { text: result, options: [] };
@@ -287,10 +295,10 @@ export function createCoachWaInbox({ config, bindings, jobs, transport, voice, v
   }
 
   // Un turno de la llamada. No abre la ventana de 24 h de WhatsApp (una llamada no cuenta para Meta).
-  async function talk(from, text) {
+  async function talk(from, text, { fixedFirst = false } = {}) {
     const who = await caller(from);
     if (!who) return null;
-    const answer = await respond(who.binding, who.user, who.contact, text);
+    const answer = await respond(who.binding, who.user, who.contact, text, { fixedFirst });
     if (!answer) return null;
     // Teléfonos, enlaces u opciones largas se mandan también por WhatsApp, solo si la ventana de 24 h está abierta.
     const fresh = await bindings.findOne({ _id: who.binding._id, contact: who.contact }).lean();

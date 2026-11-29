@@ -100,6 +100,26 @@ export function coachWaInboxTransport(config, { env = process.env, fetcher = fet
     async voice(text) { return speak(text, 'ogg', 12000); },
     // La voz de Jorge para la llamada: mp3, con poco tiempo de espera para que Twilio no cuelgue.
     async callVoice(text) { return speak(text, 'mp3', 5000); },
+    // Voz de Jorge en vivo para la llamada: μ-law 8 kHz, cada pedazo se manda en cuanto Azure lo produce.
+    async streamVoice(text, onChunk, signal) {
+      const region = env.AZURE_SPEECH_REGION;
+      if (!env.AZURE_SPEECH_KEY || !/^[a-z0-9]+$/.test(region || '')) throw failure();
+      const timeout = AbortSignal.timeout(8000);
+      const response = await fetcher('https://' + region + '.tts.speech.microsoft.com/cognitiveservices/v1', {
+        method: 'POST', redirect: 'error', signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+        headers: { 'Ocp-Apim-Subscription-Key': env.AZURE_SPEECH_KEY, 'Content-Type': 'application/ssml+xml',
+          'X-Microsoft-OutputFormat': 'raw-8khz-8bit-mono-mulaw', 'User-Agent': 'TEC-Coach' },
+        body: jorgeSpeechDocument(speechText(text))
+      });
+      if (!response.ok || !response.body) { await response.body?.cancel(); throw failure(); }
+      let size = 0;
+      for await (const chunk of response.body) {
+        size += chunk.length;
+        if (size > 4 * 1024 * 1024) throw failure();
+        onChunk(chunk);
+      }
+      if (!size) throw failure();
+    },
     // Mensaje con plantilla aprobada por Meta (fuera de la ventana de 24 h). variables: {"1": "...", ...}.
     async template(to, contentSid, variables) {
       if (!/^HX[a-f0-9]{32}$/i.test(contentSid || '')) throw failure();
