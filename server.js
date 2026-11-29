@@ -26,6 +26,7 @@ import { COACH_META_WEBHOOK_PATH, createCoachMetaInboundModel, createCoachMetaWe
 import { createCoachWaInbox, createWaInboxAudio, createWaInboxModels, waInboxConfig } from "./src/coach-wa-inbox.js";
 import { coachWaInboxTransport } from "./src/coach-wa-inbox-transport.js";
 import { createWaAgent, waAwareSession } from "./src/coach-wa-agent.js";
+import { createCoachCall } from "./src/coach-wa-call.js";
 import { personalCalendarCrm } from "./src/coach-personal-crm-link.js";
 import { registerCoachClosingSupervisor } from "./src/coach-closing-supervisor.js";
 import { registerCoachAnnouncementRead } from "./src/coach-announcement-read.js";
@@ -2564,6 +2565,13 @@ const coachWaInbox = createCoachWaInbox({
 });
 coachWaInbox.registerWebhook(app);
 waInboxAudio?.register(app);
+// Llamada a Jorge en el mismo número: solo vendedores vinculados con número verificado por el operador.
+// The voice webhook carries no ?token=, so only Twilio's signature is checked here.
+createCoachCall({
+  config: waInboxConfigValues, inbox: coachWaInbox,
+  validate: req => validarFirmaTwilioWebhook(req, waInboxConfigValues.authToken),
+  voice: waInboxConfigValues.ready ? text => coachWaInboxTransport(waInboxConfigValues, { storeAudio: waInboxAudio.store }).callVoice(text) : null
+}).register(app);
 app.post(COACH_REFERRAL_PHOTO_PATH, express.json({ limit: "3mb" }));
 app.post(liveTurnPath, liveTurnBody);
 app.use(express.json({ limit: "15mb" }));

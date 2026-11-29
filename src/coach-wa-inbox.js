@@ -88,21 +88,27 @@ export function waInboxMessage(body, config, at) {
 
 export function createWaInboxAudio({ model, key, now = Date.now }) {
   return {
-    async store(buffer) {
+    // ogg para notas de voz de WhatsApp; mp3 para la llamada (Twilio <Play> no reproduce Ogg).
+    async store(buffer, type = 'ogg') {
       const id = randomBytes(32).toString('hex');
-      await model.create({ _id: id, encrypted: sealToken(buffer.toString('base64'), key, id), expiresAt: new Date(now() + 15 * MINUTE) });
-      return 'https://totalelitecoaching.com' + mediaPath + id + '.ogg';
+      const aad = type === 'mp3' ? id + ':mp3' : id;
+      await model.create({ _id: id, encrypted: sealToken(buffer.toString('base64'), key, aad), expiresAt: new Date(now() + 15 * MINUTE) });
+      return 'https://totalelitecoaching.com' + mediaPath + id + '.' + (type === 'mp3' ? 'mp3' : 'ogg');
     },
     register(app) {
       app.get(mediaPath + ':id', async (req, res) => {
         res.set('Cache-Control', 'private, no-store');
-        const match = /^([a-f0-9]{64})\.ogg$/.exec(req.params.id);
+        const match = /^([a-f0-9]{64})\.(ogg|mp3)$/.exec(req.params.id);
         if (!match) return res.sendStatus(404);
-        const id = match[1];
+        const [, id, type] = match;
         try {
           const entry = await model.findOne({ _id: id, expiresAt: { $gt: new Date(now()) } }).lean();
           if (!entry) return res.sendStatus(404);
-          return res.type('audio/ogg').send(Buffer.from(openToken(entry.encrypted, key, id), 'base64'));
+          let audio;
+          // The extension is part of the sealed data: asking for the other type cannot open the file.
+          try { audio = Buffer.from(openToken(entry.encrypted, key, type === 'mp3' ? id + ':mp3' : id), 'base64'); }
+          catch { return res.sendStatus(404); }
+          return res.type(type === 'mp3' ? 'audio/mpeg' : 'audio/ogg').send(audio);
         } catch { return res.sendStatus(503); }
       });
     }
@@ -243,8 +249,14 @@ export function createCoachWaInbox({ config, bindings, jobs, transport, voice, v
       return done({ text: off ? 'Listo, ya no te mando los recordatorios de las 8 am y 9 pm. Para volver a recibirlos escribe «Activa los recordatorios».'
         : 'Listo, te mando tus recordatorios de Mi día a las 8 am y a las 9 pm.' });
     }
+    const answer = await respond(binding, user, contact, text);
+    return answer && done(answer);
+  }
+
+  // Lo mismo para WhatsApp y para la llamada: el agente del Coach (lenguaje natural y propuestas con confirmación)
+  // con el contexto guardado en la vinculación; si no contesta, quedan las frases fijas.
+  async function respond(binding, user, contact, text) {
     const zone = binding.zone || 'America/Chicago';
-    // El agente del Coach (lenguaje natural y propuestas con confirmación). Si no contesta, quedan las frases fijas.
     if (agent) {
       try {
         const live = async () => Boolean(await bindings.exists({ _id: binding._id, contact })) && seller(user.email) && await eligible(await getUser(binding._id));
@@ -252,7 +264,7 @@ export function createCoachWaInbox({ config, bindings, jobs, transport, voice, v
         if (answer?.text) {
           const saved = await bindings.updateOne({ _id: binding._id, contact }, { $set: { agent: answer.sealed } });
           if (!saved.matchedCount) return null;
-          return done({ text: answer.text, speech: answer.speech, detailed: answer.detailed });
+          return { text: answer.text, speech: answer.speech, detailed: answer.detailed, options: answer.options || [] };
         }
       } catch { console.warn('[mi-coach-whatsapp] Coach agent unavailable; using fixed phrases.'); }
     }
@@ -261,7 +273,37 @@ export function createCoachWaInbox({ config, bindings, jobs, transport, voice, v
       saveCall: (ref, day) => bindings.updateOne({ _id: binding._id, contact }, { $set: { nextCall: ref, callDay: day } }) };
     const result = await callReply(text, context) || await inboxReply(text, context);
     if (!await bindings.exists({ _id: binding._id, contact })) return null;
-    return done({ text: result });
+    return { text: result, options: [] };
+  }
+
+  // Vendedor vinculado y activo para el número que llama, o null. No dice por qué no (vinculación, cuenta o piloto).
+  async function caller(from) {
+    if (!available || !phonePattern.test(String(from || ''))) return null;
+    const contact = contactOf(from);
+    const binding = await bindings.findOne({ contact }).lean();
+    const user = binding ? await getUser(binding._id) : null;
+    if (!seller(user?.email) || !await eligible(user)) return null;
+    return { binding, user, contact };
+  }
+
+  // Un turno de la llamada. No abre la ventana de 24 h de WhatsApp (una llamada no cuenta para Meta).
+  async function talk(from, text) {
+    const who = await caller(from);
+    if (!who) return null;
+    const answer = await respond(who.binding, who.user, who.contact, text);
+    if (!answer) return null;
+    // Teléfonos, enlaces u opciones largas se mandan también por WhatsApp, solo si la ventana de 24 h está abierta.
+    const fresh = await bindings.findOne({ _id: who.binding._id, contact: who.contact }).lean();
+    const open = fresh?.phone && fresh.lastInbound && now() - new Date(fresh.lastInbound).getTime() < SERVICE_WINDOW;
+    let copied = false;
+    if (open && (answer.detailed || /https?:\/\/|\+\d{8,15}/.test(answer.text)) && lineOnline()) {
+      try {
+        const to = openToken(fresh.phone, config.key, phoneAad(who.binding._id));
+        for (const part of splitMessage(answer.text)) await transport.send(to, part);
+        copied = true;
+      } catch { console.warn('[mi-coach-llamada] WhatsApp copy not sent.'); }
+    }
+    return { ...answer, copied };
   }
 
   // Un recordatorio por vuelta y por vendedor: se aparta antes de enviarlo para que dos servidores no lo repitan.
@@ -360,6 +402,6 @@ export function createCoachWaInbox({ config, bindings, jobs, transport, voice, v
     reminderTimer = setInterval(() => void remind(), MINUTE);
     reminderTimer.unref();
   }
-  return { registerWebhook, registerConnections, state, start, remind,
+  return { registerWebhook, registerConnections, state, start, remind, caller, talk,
     stop: () => { clearInterval(worker); clearInterval(monitor); clearInterval(reminderTimer); worker = undefined; }, busy: () => running || reminding };
 }

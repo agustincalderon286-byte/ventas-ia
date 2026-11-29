@@ -63,9 +63,12 @@ export function linkOf(action) {
 // Respuesta del vendedor a las opciones guardadas: número, o «sí» cuando hay una sola confirmación.
 export function chosenOption(text, options = []) {
   if (!options.length) return null;
-  const phrase = fold(text);
-  const number = /^(?:opcion |la |el )?([1-9])$/.exec(phrase);
-  if (number) return options[Number(number[1]) - 1] || null;
+  // En una llamada o una nota de voz el número llega en palabras («la dos», «opción uno»).
+  const spoken = { uno: 1, una: 1, primera: 1, primero: 1, dos: 2, segunda: 2, segundo: 2, tres: 3, tercera: 3, tercero: 3,
+    cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9 };
+  const phrase = fold(text).replace(/^(?:la |el )?(?:opcion |numero )?(?:la |el )?/, '');
+  const number = /^([1-9])$/.exec(phrase)?.[1] || spoken[phrase];
+  if (number) return options[Number(number) - 1] || null;
   if (/^(?:si|sip|claro|ok|okay|va|dale|confirmo|confirmalo|confirmala|confirmar|si confirmo|si confirmala|si confirmalo|adelante|hazlo|guardalo|guardala)$/.test(phrase)) {
     const confirms = options.filter(option => /^(?:confirmar|registrar)/i.test(option.label));
     return confirms.length === 1 ? confirms[0] : null;
@@ -156,7 +159,8 @@ export function createWaAgent({ runAgent, key, now = Date.now }) {
         '\nResponde con el número' + (options.some(option => /^(?:confirmar|registrar)/i.test(option.label)) ? ' (o «sí» para confirmar)' : '') + '.');
     }
     // speech: lo que se dice en la nota de voz (sin números de opción ni enlaces).
-    return { text: lines.join('\n\n'), speech: result.respuesta.trim(), detailed: lines.length > 1, sealed: seal({ ...next, options }, owner, contact) };
+    return { text: lines.join('\n\n'), speech: result.respuesta.trim(), detailed: lines.length > 1, options: options.map(option => option.label),
+      sealed: seal({ ...next, options }, owner, contact) };
   };
 }
 

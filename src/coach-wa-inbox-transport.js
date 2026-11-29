@@ -42,6 +42,23 @@ export function coachWaInboxTransport(config, { env = process.env, fetcher = fet
     return response.json();
   }
 
+  async function speak(text, type, timeout) {
+    const region = env.AZURE_SPEECH_REGION;
+    if (!env.AZURE_SPEECH_KEY || !/^[a-z0-9]+$/.test(region || '')) return null;
+    const audio = await readAudio(await fetcher('https://' + region + '.tts.speech.microsoft.com/cognitiveservices/v1', {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(timeout),
+      headers: {
+        'Ocp-Apim-Subscription-Key': env.AZURE_SPEECH_KEY,
+        'Content-Type': 'application/ssml+xml',
+        'X-Microsoft-OutputFormat': type === 'mp3' ? 'audio-24khz-48kbitrate-mono-mp3' : 'ogg-24khz-16bit-mono-opus',
+        'User-Agent': 'TEC-Coach'
+      },
+      body: jorgeSpeechDocument(speechText(text))
+    }));
+    if (type === 'mp3' && audio.mime !== 'audio/mpeg') throw failure();
+    return storeAudio(audio.buffer, type);
+  }
+
   return {
     async lineStatus() {
       const response = await request('https://messaging.twilio.com/v2/Channels/Senders?Channel=whatsapp&PageSize=100');
@@ -80,21 +97,9 @@ export function coachWaInboxTransport(config, { env = process.env, fetcher = fet
       }
       return readAudio(response);
     },
-    async voice(text) {
-      const region = env.AZURE_SPEECH_REGION;
-      if (!env.AZURE_SPEECH_KEY || !/^[a-z0-9]+$/.test(region || '')) return null;
-      const audio = await readAudio(await fetcher('https://' + region + '.tts.speech.microsoft.com/cognitiveservices/v1', {
-        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(12000),
-        headers: {
-          'Ocp-Apim-Subscription-Key': env.AZURE_SPEECH_KEY,
-          'Content-Type': 'application/ssml+xml',
-          'X-Microsoft-OutputFormat': 'ogg-24khz-16bit-mono-opus',
-          'User-Agent': 'TEC-Coach'
-        },
-        body: jorgeSpeechDocument(speechText(text))
-      }));
-      return storeAudio(audio.buffer);
-    },
+    async voice(text) { return speak(text, 'ogg', 12000); },
+    // La voz de Jorge para la llamada: mp3, con poco tiempo de espera para que Twilio no cuelgue.
+    async callVoice(text) { return speak(text, 'mp3', 5000); },
     // Mensaje con plantilla aprobada por Meta (fuera de la ventana de 24 h). variables: {"1": "...", ...}.
     async template(to, contentSid, variables) {
       if (!/^HX[a-f0-9]{32}$/i.test(contentSid || '')) throw failure();
