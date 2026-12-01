@@ -1,5 +1,5 @@
 {
-  "cache": "tec-coach-shell-20261126-dosbotones1",
+  "cache": "tec-coach-shell-20261130-visitachat1",
   "files": {
     "/audiolibros/audio-delivery.js": {
       "versions": [
@@ -408,9 +408,9 @@
     },
     "/coach/visit-questions.js": {
       "versions": [
-        "v=20261126-dosbotones1"
+        "v=20261130-visitachat1"
       ],
-      "sha": "76624063ce9f4460"
+      "sha": "734f721d7090ca9e"
     }
   }
 }

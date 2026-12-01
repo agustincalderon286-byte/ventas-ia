@@ -1,5 +1,5 @@
-const TEC_CACHE_VERSION = "tec-coach-shell-20261126-dosbotones1";
-const TEC_RUNTIME_CACHE = "tec-coach-runtime-20261126-dosbotones1";
+const TEC_CACHE_VERSION = "tec-coach-shell-20261130-visitachat1";
+const TEC_RUNTIME_CACHE = "tec-coach-runtime-20261130-visitachat1";
 const TEC_CATALOG_CACHE = "tec-coach-catalog-20261021-pwa1";
 const TEC_DOCUMENT_CACHE = "tec-coach-documents-v1";
 const TEC_PDF_CACHE = "tec-coach-pdfjs-6.4.299";
@@ -79,7 +79,7 @@ const TEC_CORE_ASSETS = [
   "/coach/ui-coherence.js?v=20261025-native-offline2",
   "/coach/vendor/leaflet/leaflet.css",
   "/coach/vendor/leaflet/leaflet.js",
-  "/coach/visit-questions.js?v=20261126-dosbotones1",
+  "/coach/visit-questions.js?v=20261130-visitachat1",
   "/coach/assets/audiobooks/acres-de-diamantes-ilustrada-v2.jpg",
   "/coach/assets/audiobooks/como-un-hombre-piensa-ilustrada-v2.jpg",
   "/coach/",
