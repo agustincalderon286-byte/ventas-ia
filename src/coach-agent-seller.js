@@ -166,7 +166,7 @@ export function createSellerAgent({config,bindTools,memory,plans,mailContext,inb
       const screen=screenNote(body);
       const input=[...state.turns.flatMap(turn=>[{role:'user',content:turn.user},{role:'assistant',content:turn.assistant}]),...openNote,
         ...(screen ? [{role:'developer',content:screen}] : []),{role:'user',content:text.trim()}];
-      const calculator=Boolean(config.codeTool);
+      const calculator=config.codeTool===true || (Array.isArray(config.codeTool) && config.codeTool.includes(email));
       const instructions=sellerInstructions({name:actor.name,zone,now:now(),calculator});
       const hosted=calculator ? [{type:'code_interpreter',container:{type:'auto',memory_limit:'1g'}}] : [];
       const usage={inputTokens:0,cachedInputTokens:0,cacheWriteTokens:0,longCacheWriteTokens:0,outputTokens:0};

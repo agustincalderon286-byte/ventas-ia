@@ -37,3 +37,10 @@ test('las instrucciones de la calculadora solo van cuando está activa y protege
   assert.match(calculatorRules, /no escribas nombres, teléfonos, direcciones ni correos/);
   assert.match(calculatorRules, /nunca inventes tasas de interés/);
 });
+
+test('la calculadora se puede activar solo para ciertos correos', async () => {
+  const { connectionConfig } = await import('../src/coach-connections.js');
+  assert.equal(connectionConfig({ COACH_AGENT_CODE: '1' }).codeTool, true);
+  assert.deepEqual(connectionConfig({ COACH_AGENT_CODE: 'Vendedora@Example.com, mal' }).codeTool, ['vendedora@example.com']);
+  assert.equal(connectionConfig({}).codeTool, false);
+});
