@@ -51,7 +51,7 @@ export async function runAgentLoop({model='gpt-6.2-sol', instructions, input, to
   const started=now();
   const items=[...input];
   const trace=[];
-  const usage={inputTokens:0,cachedInputTokens:0,cacheWriteTokens:0,longCacheWriteTokens:0,outputTokens:0,requests:0,containers:0};
+  const usage={inputTokens:0,cachedInputTokens:0,cacheWriteTokens:0,longCacheWriteTokens:0,outputTokens:0,requests:0,containers:0,searches:0};
   const containers=new Set();
   const definitions=tools.map(({name,description,parameters})=>({type:'function',name,description,strict:true,parameters}));
   for (let step=1; step<=maxSteps+1; step++) {
@@ -73,6 +73,7 @@ export async function runAgentLoop({model='gpt-6.2-sol', instructions, input, to
     addUsage(usage,body.usage);
     for (const item of Array.isArray(body.output) ? body.output : []) {
       if (item?.type==='code_interpreter_call') containers.add(String(item.container_id || item.id || containers.size));
+      if (item?.type==='web_search_call') usage.searches++;
     }
     usage.containers=containers.size;
     // Entrega el consumo acumulado incluso si un paso posterior no termina.
@@ -80,9 +81,14 @@ export async function runAgentLoop({model='gpt-6.2-sol', instructions, input, to
     if (body.status!=='completed' || !Array.isArray(body.output)) throw unavailable('El modelo no completó la respuesta');
     const calls=body.output.filter(item=>item.type==='function_call');
     if (!calls.length) {
-      const text=body.output.filter(item=>item.type==='message').flatMap(item=>item.content || [])
-        .filter(part=>part.type==='output_text' && typeof part.text==='string').map(part=>part.text).join('\n').trim();
+      const parts=body.output.filter(item=>item.type==='message').flatMap(item=>item.content || [])
+        .filter(part=>part.type==='output_text' && typeof part.text==='string');
+      let text=parts.map(part=>part.text).join('\n').trim();
       if (!text) throw unavailable('El modelo no redactó una respuesta');
+      // Lo que salió de internet lleva su fuente: hasta tres enlaces al final.
+      const sources=[...new Set(parts.flatMap(part=>Array.isArray(part.annotations) ? part.annotations : [])
+        .filter(note=>note?.type==='url_citation' && /^https:\/\/[^\s]+$/.test(note.url || '')).map(note=>note.url.replace(/[?&]utm_[^&]*/g,'')))].slice(0,3);
+      if (sources.length && !sources.every(url=>text.includes(url))) text+='\n\nFuentes: '+sources.join(' · ');
       return {text,trace,steps:step,usage};
     }
     if (last || calls.length>MAX_CALLS_PER_STEP) throw unavailable('El modelo pidió demasiadas herramientas');

@@ -54,9 +54,10 @@ const schema = new mongoose.Schema({
 }, { versionKey: false });
 const Store = mongoose.models.CoachPersonalGmail || mongoose.model('CoachPersonalGmail', schema);
 
-// COACH_AGENT_CODE: «1» activa la calculadora para todo el piloto del asistente; una lista de correos, solo para ellos.
-function codeSellers(env) {
-  const value=String(env.COACH_AGENT_CODE || '').trim().toLowerCase();
+// COACH_AGENT_CODE (calculadora) y COACH_AGENT_WEB (búsqueda en internet): «1» la activa para todo el piloto del
+// asistente; una lista de correos, solo para ellos.
+function codeSellers(env, name = 'COACH_AGENT_CODE') {
+  const value=String(env[name] || '').trim().toLowerCase();
   if (value==='1') return true;
   const emails=value.split(',').map(item=>item.trim()).filter(item=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(item));
   return emails.length ? emails : false;
@@ -81,7 +82,7 @@ export function connectionConfig(env) {
   // para que el revisor no vea un permiso que no se mandó a revisar.
   const contactsPilot = [...new Set(planPilot)].filter(email => !demo.includes(email));
   const loopMicros=Number(env.COACH_AGENT_LOOP_MONTHLY_MICROS ?? 5_000_000);
-  return { key, origin, pilot, calendarPilot, planPilot, contactsPilot, loopPilot:loopSellers(env), loopMonthlyMicros:Number.isSafeInteger(loopMicros) && loopMicros>0 ? loopMicros : 0, agentModel:env.COACH_AGENT_PILOT_MODEL ?? 'gpt-6.2-sol', codeTool:codeSellers(env), domains, mapsRoutesKey:env.COACH_MAPS_ROUTES_KEY || '', mapsFreeMonth:env.COACH_MAPS_FREE_MONTH, mapsFreeRequests:env.COACH_MAPS_FREE_REQUESTS, contactsReady:Boolean(clientId && secret && key.length===32), clientId, secret, sheetsPickerKey, sheetsAppId, sheetsPilot:[...new Set([...sheetsPilot, ...demo])], sheetsReady, calendarReady: Boolean(clientId && secret && key.length === 32), ready: Boolean(clientId && secret && key.length === 32 && domains.length) };
+  return { key, origin, pilot, calendarPilot, planPilot, contactsPilot, loopPilot:loopSellers(env), loopMonthlyMicros:Number.isSafeInteger(loopMicros) && loopMicros>0 ? loopMicros : 0, agentModel:env.COACH_AGENT_PILOT_MODEL ?? 'gpt-6.2-sol', codeTool:codeSellers(env), webTool:codeSellers(env,'COACH_AGENT_WEB'), domains, mapsRoutesKey:env.COACH_MAPS_ROUTES_KEY || '', mapsFreeMonth:env.COACH_MAPS_FREE_MONTH, mapsFreeRequests:env.COACH_MAPS_FREE_REQUESTS, contactsReady:Boolean(clientId && secret && key.length===32), clientId, secret, sheetsPickerKey, sheetsAppId, sheetsPilot:[...new Set([...sheetsPilot, ...demo])], sheetsReady, calendarReady: Boolean(clientId && secret && key.length === 32), ready: Boolean(clientId && secret && key.length === 32 && domains.length) };
 }
 
 export function registerCoachConnections(app, { requireActive, switched, config = connectionConfig(process.env), store = Store, gmail = gmailClient(config), drafts = createMailDrafts({key:config.key}),

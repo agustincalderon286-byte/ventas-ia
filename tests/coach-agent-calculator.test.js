@@ -52,3 +52,33 @@ test('precios y productos pasan al Coach con catálogo; si además pide una acci
   for (const q of ['Mándale a Ana el precio de la olla por correo', 'Agenda una cita para enseñarle el purificador', '¿Qué citas tengo hoy?'])
     assert.ok(!catalogOnly(q), q);
 });
+
+test('la búsqueda en internet se cuenta, cuesta un centavo y la respuesta lleva sus fuentes', async () => {
+  const bodies = [];
+  const fetchImpl = async (_url, init) => {
+    bodies.push(JSON.parse(init.body));
+    return Response.json({ status: 'completed', usage: { input_tokens: 100, output_tokens: 20 }, output: [
+      { type: 'web_search_call', id: 'ws_1', status: 'completed' },
+      { type: 'message', content: [{ type: 'output_text', text: 'Mañana en Elgin hay 20% de lluvia.',
+        annotations: [{ type: 'url_citation', url: 'https://weather.example.com/elgin?utm_source=openai' }] }] }
+    ] });
+  };
+  const result = await runAgentLoop({ model: 'gpt-6-luna', instructions: 'x', input: [], tools: [], execute: async () => ({}),
+    hosted: [{ type: 'web_search' }], fetchImpl, apiKey: 'clave-de-prueba' });
+  assert.deepEqual(bodies[0].tools, [{ type: 'web_search' }]);
+  assert.equal(result.usage.searches, 1);
+  assert.equal(result.text, 'Mañana en Elgin hay 20% de lluvia.\n\nFuentes: https://weather.example.com/elgin');
+  const base = { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 };
+  assert.equal(turnMicros('gpt-6-luna', { ...base, searches: 3 }) - turnMicros('gpt-6-luna', base), 30_000);
+});
+
+test('la búsqueda se prende aparte, nunca para precios de Royal Prestige ni con datos de clientes', async () => {
+  const { connectionConfig } = await import('../src/coach-connections.js');
+  const { webRules } = await import('../src/coach-agent-seller.js');
+  assert.equal(connectionConfig({ COACH_AGENT_WEB: '1' }).webTool, true);
+  assert.equal(connectionConfig({ COACH_AGENT_CODE: '1' }).webTool, false);
+  const base = { name: 'Ana', zone: 'America/Chicago', now: Date.parse('2026-11-30T15:00:00Z') };
+  assert.ok(sellerInstructions({ ...base, web: true }).endsWith(webRules));
+  assert.match(webRules, /Nunca la uses para precios, garantías/);
+  assert.match(webRules, /no escribas nombres, teléfonos, direcciones ni correos/);
+});
