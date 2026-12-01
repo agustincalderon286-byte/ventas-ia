@@ -112,27 +112,27 @@ export const bookEditorial = {
   "viaje-al-oeste": {
   "summary": [
     "Un mono nacido de una piedra descubre un mundo de montañas, palacios submarinos y funcionarios celestiales. Su ambición de vencer a la muerte lo lleva en busca de un maestro y de poderes que pronto pondrán a prueba el orden del Cielo. Sun Wukong combina ingenio, impaciencia y una fuerza extraordinaria: sus decisiones convierten su aprendizaje en una cadena de aventuras y enfrentamientos.",
-    "Esta primera entrega reúne los cinco capítulos iniciales, desde el nacimiento del Rey Mono hasta el alboroto de la fiesta de los duraznos y la movilización de los dioses para capturarlo. Son unas tres horas y media de narración y diálogos, con los poemas de estos capítulos traducidos al español. La obra original tiene cien capítulos; esta ficha irá reuniendo nuevas entregas conforme estén listas. El índice permite retomar cualquiera de los cinco capítulos publicados y la lectura sincronizada acompaña cada intervención."
+    "Los primeros veinte capítulos abarcan el nacimiento y las primeras hazañas del Rey Mono, su desafío al Cielo y el comienzo de la peregrinación del monje Tang. Puedes retomar la narración en cualquiera de estos capítulos y seguir los diálogos y poemas con la lectura sincronizada. La misma ficha irá incorporando los demás capítulos."
   ],
   "ideas": [
     "El deseo de inmortalidad y el aprendizaje de Sun Wukong.",
     "El ingenio del Rey Mono ante los poderes del mar, el mundo de los muertos y el Cielo.",
     "La ambición, las jerarquías y las consecuencias de desafiar al orden celestial."
   ],
-  "audience": "Para quienes disfrutan las aventuras fantásticas, los personajes ingeniosos y los clásicos de otras tradiciones. Puedes repartir los cinco capítulos disponibles entre varias sesiones y volver a sus poemas y diálogos con la lectura sincronizada.",
+  "audience": "Para quienes disfrutan las aventuras fantásticas, los personajes ingeniosos y los clásicos de otras tradiciones. Puedes repartir los veinte capítulos disponibles entre varias sesiones y volver a sus poemas y diálogos con la lectura sincronizada.",
   "tip": "Comienza por el nacimiento del Rey Mono y sigue el orden del índice para conocer su aprendizaje y sus primeros desafíos. Guarda tu avance para retomar la escucha; la muestra gratuita ofrece el primer diez por ciento de esta entrega.",
   "questions": [
     [
       "¿Está disponible todo Viaje al Oeste?",
-      "Por ahora están publicados los capítulos 1–5 de los 100 de la obra, reunidos en un solo audiolibro. Los capítulos posteriores se incorporarán más adelante a esta misma ficha."
+      "Por ahora están publicados los capítulos 1–20 de los 100 de la obra, reunidos en un solo audiolibro. Los capítulos posteriores se incorporarán más adelante a esta misma ficha."
     ],
     [
       "¿En qué texto se basa esta edición en español?",
-      "TEC realiza una traducción propia directamente del original chino, cotejado con los testimonios de Wikisource y Project Gutenberg. Esta entrega conserva el relato, los diálogos y los poemas de los cinco capítulos publicados."
+      "TEC realiza una traducción propia directamente del original chino, cotejado con los testimonios de Wikisource y Project Gutenberg. Esta entrega conserva el relato, los diálogos y los poemas de los veinte capítulos publicados."
     ],
     [
       "¿Cómo puedo escuchar y seguir el texto?",
-      "Puedes probar gratis el primer diez por ciento de la entrega con su lectura sincronizada. La membresía de Audiolibros TEC permite continuar con los cinco capítulos publicados y navegar por su índice."
+      "Puedes probar gratis el primer diez por ciento de la entrega con su lectura sincronizada. La membresía de Audiolibros TEC permite continuar con los veinte capítulos publicados y navegar por su índice."
     ]
   ]
 },

@@ -77,11 +77,11 @@
     "r2ETag": "\"50a56dba6515ad68f0cf708b7804cb9b\""
   },
   "viaje-al-oeste": {
-    "filename": "viaje-al-oeste-d3e6d5d4f4a95ec7.m4a",
-    "r2Key": "direct-audio-v1/viaje-al-oeste-d3e6d5d4f4a95ec7.m4a",
-    "bytes": 16590582,
-    "sha256": "d3e6d5d4f4a95ec7e5e8e87f6502ed1b5e4125168608cd963ad0cec7e6627c0c",
-    "r2ETag": "\"a2ce7013b13be439d6f6e6a6a02aff3e\""
+    "filename": "viaje-al-oeste-f9250684406e1765.m4a",
+    "r2Key": "direct-audio-v1/viaje-al-oeste-f9250684406e1765.m4a",
+    "bytes": 64497727,
+    "sha256": "f9250684406e176560cff22b76db9554cc1058dfa840b04d4d6cf5c335532552",
+    "r2ETag": "\"59e8e596e1cd3400b587b7d8ad7a0f6a\""
   },
   "la-epopeya-de-gilgamesh": {
     "filename": "la-epopeya-de-gilgamesh-bf6b34c9df0b14a1.m4a",

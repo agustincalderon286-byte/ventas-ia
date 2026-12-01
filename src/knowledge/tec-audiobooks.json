@@ -1319,15 +1319,15 @@
       "Aventura",
       "Literatura china"
     ],
-    "description": "El nacimiento del Rey Mono, su búsqueda de la inmortalidad y su desafío al orden celestial abren este clásico de aventuras de la literatura china. Traducción propia de TEC directamente del chino, con narrador, voces para los personajes y lectura sincronizada. Esta entrega reúne los capítulos 1–5 de los 100 de la obra en un solo audiolibro; los demás capítulos se incorporarán más adelante a esta misma ficha.",
-    "edition": "Entrega parcial · Capítulos 1–5 de 100 · Traducción propia del chino · TEC",
+    "description": "El nacimiento del Rey Mono, su búsqueda de la inmortalidad y su desafío al orden celestial abren este clásico de aventuras. Los capítulos 1–20 de los 100 de la obra siguen a Sun Wukong hasta su viaje con el monje Tang. Traducción propia de TEC directamente del chino, con narrador, voces para los personajes y lectura sincronizada.",
+    "edition": "Entrega parcial · Capítulos 1–20 de 100 · Traducción propia del chino · TEC",
     "narrator": "Narrador y reparto fijo de voces de TEC",
-    "credits": "Wu Cheng’en, atribución tradicional de Viaje al Oeste. Traducción propia de TEC directamente del original chino cotejado en Wikisource y Project Gutenberg, libro 23962. Esta entrega contiene únicamente los capítulos 1–5 de los 100 de la obra, con sus relatos y poemas. Producción con voces sintéticas de TEC, una referencia fija por personaje. Sin música ni efectos.",
-    "duration": 12583.035,
+    "credits": "Wu Cheng’en, atribución tradicional de Viaje al Oeste. Traducción propia de TEC directamente del original chino cotejado en Wikisource y Project Gutenberg, libro 23962. Esta entrega contiene los capítulos 1–20 de los 100 de la obra, con sus relatos y poemas. Producción con voces sintéticas de TEC, una referencia fija por personaje. Sin música ni efectos.",
+    "duration": 49502.435,
     "cover": "/coach/assets/audiobooks/viaje-al-oeste-v1.jpg",
     "mediaArtwork": "/audiolibros/portadas/viaje-al-oeste-v1.png",
     "voiceDisclosure": "",
-    "releaseLabel": "Capítulos 1–5 de 100",
+    "releaseLabel": "Capítulos 1–20 de 100",
     "chapters": [
       {
         "title": "Capítulo 1. La raíz espiritual se gesta y surge la fuente; al cultivar la mente y la naturaleza, nace el Gran Camino.",
@@ -1353,16 +1353,90 @@
         "title": "Capítulo 5. El Gran Sabio alborota la fiesta de los duraznos y roba el elixir; se rebela contra el palacio celestial y los dioses salen a capturarlo.",
         "start": 10273.855,
         "duration": 2309.18
+      },
+      {
+        "title": "Capítulo 6. Guanyin acude a la fiesta y pregunta por la causa;",
+        "start": 12583.035,
+        "duration": 2379.25
+      },
+      {
+        "title": "Capítulo 7. El Gran Sabio escapa del Horno de los Ocho Trigramas;",
+        "start": 14962.285,
+        "duration": 2092.42
+      },
+      {
+        "title": "Capítulo 8. Nuestro Buda prepara las escrituras para transmitir la Felicidad Suprema;",
+        "start": 17054.705,
+        "duration": 2413.25
+      },
+      {
+        "title": "Capítulo 9. Chen Guangrui encuentra la desgracia al acudir a su cargo;",
+        "start": 19467.955,
+        "duration": 2395.295
+      },
+      {
+        "title": "Capítulo 10. El viejo Rey Dragón viola las leyes del Cielo con un plan torpe;",
+        "start": 21863.25,
+        "duration": 3056.45
+      },
+      {
+        "title": "Capítulo 11. Taizong recorre el mundo subterráneo y recupera la vida;",
+        "start": 24919.7,
+        "duration": 2530.86
+      },
+      {
+        "title": "Capítulo 12. El soberano Tang celebra con sinceridad la gran asamblea;",
+        "start": 27450.56,
+        "duration": 3477.77
+      },
+      {
+        "title": "Capítulo 13. La Estrella de Oro rescata al monje de la guarida del tigre;",
+        "start": 30928.33,
+        "duration": 2168.785
+      },
+      {
+        "title": "Capítulo 14. El mono de la mente vuelve al camino recto;",
+        "start": 33097.115,
+        "duration": 2507.17
+      },
+      {
+        "title": "Capítulo 15. Los dioses protegen en secreto en la Montaña de la Serpiente Enroscada;",
+        "start": 35604.285,
+        "duration": 2149.54
+      },
+      {
+        "title": "Capítulo 16. En el Monasterio de Guanyin, los monjes traman apoderarse del tesoro; en la Montaña del Viento Negro, un monstruo roba la túnica.",
+        "start": 37753.825,
+        "duration": 2500.64
+      },
+      {
+        "title": "Capítulo 17. Sun el Peregrino causa un gran alboroto en la Montaña del Viento Negro; Guanshiyin somete al monstruo oso.",
+        "start": 40254.465,
+        "duration": 2738.455
+      },
+      {
+        "title": "Capítulo 18. En el Monasterio de Guanyin, el monje Tang se libra de una desgracia; en la Aldea de los Gao, el Gran Sabio somete al monstruo.",
+        "start": 42992.92,
+        "duration": 1807.185
+      },
+      {
+        "title": "Capítulo 19. En la Cueva de la Pasarela entre Nubes, Wukong recibe a Bajie; en la Montaña de la Pagoda, Xuanzang recibe el Sutra del Corazón.",
+        "start": 44800.105,
+        "duration": 2450.24
+      },
+      {
+        "title": "Capítulo 20. En la Cresta del Viento Amarillo, el monje Tang encuentra una desgracia; a media montaña, Bajie se adelanta a combatir.",
+        "start": 47250.345,
+        "duration": 2252.09
       }
     ],
     "audio": {
-      "filename": "Viaje-al-Oeste-capitulos-001-005-v1.m4b",
-      "r2Key": "Viaje-al-Oeste-capitulos-001-005-v1.m4b",
-      "bytes": 164260157,
-      "sha256": "f37bf8ca66eef8dc358c9014ca492b98419d234f09d6f464b4b13b84e80c6429",
+      "filename": "Viaje-al-Oeste-capitulos-001-020-web-v1.m4b",
+      "r2Key": "Viaje-al-Oeste-capitulos-001-020-web-v1.m4b",
+      "bytes": 284491234,
+      "sha256": "7c9b61cdeb386ebd8b908d3558958b98fdc326b284b28f2908cc42986c4d48c9",
       "contentType": "audio/mp4",
-      "md5": "40c8c22219cb8261c9a62c2c49bb2050",
-      "r2ETag": "\"40c8c22219cb8261c9a62c2c49bb2050\""
+      "r2ETag": "\"f4bc32d158ba84495f414108db3f42d4\""
     }
   },
   {
