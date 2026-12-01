@@ -476,3 +476,26 @@ test('si el modelo no termina el turno, el asistente se aparta pero cobra lo que
   assert.equal(await ask('que tengo mañana'),null);
   assert.deepEqual(charged,[{inputTokens:900,cachedInputTokens:0,cacheWriteTokens:50,longCacheWriteTokens:0,outputTokens:40}]);
 });
+
+test('una respuesta del clima que salió de internet no se rehace como si no hubiera consultado nada', async()=>{
+  const runs=[];
+  const long='Mañana en Blue Island se espera un día nublado con máxima de 4 °C y 30% de probabilidad de lluvia por la tarde; '+
+    'si tu visita es a las 6, lleva paraguas. El dato es del pronóstico de hoy y puede cambiar.\n\nFuentes: https://weather.example.com/blue-island';
+  const s=seller({config:{webTool:true},run:async options=>{runs.push(options);return done(long,[{name:'buscar_en_internet',args:null,estado:'ok'}]);}});
+  const reply=await s.ask('Y como va esta el clima mañana en blue island');
+  assert.equal(runs.length,1,'no se pide una segunda respuesta');
+  assert.deepEqual(runs[0].hosted,[{type:'web_search'}]);
+  assert.match(runs[0].instructions,/Internet: tienes una herramienta para buscar en la web/);
+  assert.match(reply.respuesta,/Blue Island/);
+});
+
+test('el ciclo anota la búsqueda y la calculadora entre lo consultado', async()=>{
+  const fetchImpl=async()=>Response.json({status:'completed',usage:{input_tokens:5,output_tokens:5},output:[
+    {type:'web_search_call',id:'ws',status:'completed'},{type:'code_interpreter_call',id:'ci',container_id:'c1'},
+    {type:'message',content:[{type:'output_text',text:'Listo.'}]}]});
+  const result=await runAgentLoop({model:'gpt-6-luna',instructions:'x',input:[],tools:[],execute:async()=>({}),fetchImpl,apiKey:'k'});
+  assert.deepEqual(result.trace.map(step=>step.name),['buscar_en_internet','calculadora'],'en el orden en que corrieron');
+  const rejected=async()=>new Response(JSON.stringify({error:{code:'invalid_tool',param:'tools[1]',message:'texto que no se registra'}}),{status:400});
+  await assert.rejects(runAgentLoop({model:'gpt-6-luna',instructions:'x',input:[],tools:[],execute:async()=>({}),fetchImpl:rejected,apiKey:'k'}),
+    error=>error.status===400 && error.code==='invalid_tool' && error.param==='tools[1]' && !JSON.stringify(error).includes('texto'));
+});

@@ -266,6 +266,7 @@ export function createSellerAgent({config,bindTools,memory,plans,mailContext,inb
       return reply(answer,[...mailLinks,...actions],ids.length ? inboxToken({owner,session,grant,ids}) : undefined,keepPlan,links);
     } catch (error) {
       if (!(error instanceof AgentUnavailable)) log('TEC agent loop',{name:error?.name,status:Number(error?.status) || undefined});
+      else if (error.status) log('TEC agent loop: OpenAI rejected the request',{status:error.status,code:error.code || undefined,param:error.param || undefined});
       return null;
     }
   };

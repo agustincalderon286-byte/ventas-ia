@@ -67,13 +67,20 @@ export async function runAgentLoop({model='gpt-6.2-sol', instructions, input, to
           instructions,input:items,tools:[...definitions,...hosted],tool_choice:last?'none':'auto',parallel_tool_calls:true})
       });
     } catch { throw unavailable('No se pudo consultar el modelo'); }
-    if (!response.ok) { await response.body?.cancel?.(); throw unavailable('No se pudo consultar el modelo'); }
+    if (!response.ok) {
+      // Only the HTTP status and OpenAI's error code and parameter name: never the request or the conversation.
+      let detail={};
+      try { const error=(await response.json())?.error || {}; detail={code:String(error.code || error.type || '').slice(0,60),param:String(error.param || '').slice(0,60)}; }
+      catch { await response.body?.cancel?.(); }
+      throw Object.assign(unavailable('No se pudo consultar el modelo'),{status:response.status,...detail});
+    }
     const body=await response.json();
     usage.requests++;
     addUsage(usage,body.usage);
     for (const item of Array.isArray(body.output) ? body.output : []) {
-      if (item?.type==='code_interpreter_call') containers.add(String(item.container_id || item.id || containers.size));
-      if (item?.type==='web_search_call') usage.searches++;
+      // Las herramientas que corre OpenAI también cuentan como consultadas (la revisión de la respuesta las ve).
+      if (item?.type==='code_interpreter_call') { containers.add(String(item.container_id || item.id || containers.size)); trace.push({name:'calculadora',args:null,estado:'ok'}); }
+      if (item?.type==='web_search_call') { usage.searches++; trace.push({name:'buscar_en_internet',args:null,estado:item.status==='failed' ? 'fallo' : 'ok'}); }
     }
     usage.containers=containers.size;
     // Entrega el consumo acumulado incluso si un paso posterior no termina.
