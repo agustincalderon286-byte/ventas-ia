@@ -53,7 +53,9 @@ export async function callReply(input, { actor, binding, myDay, now, saveCall })
   return base + ' Tu Hoja TEC y el CRM no cambiaron.' + extra + ' Dime «A quién le marco» para la siguiente.';
 }
 
-// Appointment changes need the Coach's confirm step; WhatsApp must not pretend it did them.
+// Appointment changes need the Coach's confirm step; the fixed phrases must not pretend they did them.
+// Only used when the Coach agent could not answer: the agent itself proposes, confirms, moves and cancels.
+export const APPOINTMENT_REFUSAL = 'No pude confirmar, mover ni cancelar esa cita, así que no cambié nada. Pídemelo otra vez o hazlo en el Coach: ' + appLink;
 const appointmentChange = /^(?:ya )?(?:(?:me |le |nos )?(?:confirmo|confirmaron|cancelo|cancelaron|reagendo|reagendaron|movio|movieron|cambio|cambiaron|pospuso)|(?:confirma|cancela|reagenda|mueve|cambia|agenda|agendame|apunta) (?:la |una |mi )?cita)\b/;
 
 export async function inboxReply(input, { actor, myDay, latestDemo }) {
@@ -95,8 +97,6 @@ export async function inboxReply(input, { actor, myDay, latestDemo }) {
     if (next) return 'Tu próxima cita es ' + next.title + ' · ' + next.when + '.';
     return citas.notes?.length ? 'No pude consultar toda tu agenda. Revísala en Mi día. ' + appLink : 'No encontré citas próximas. Si vas a llamar, dime «A quién le marco».';
   }
-  if (appointmentChange.test(phrase)) {
-    return 'Todavía no puedo confirmar, mover ni cancelar citas desde WhatsApp, así que no cambié nada. Hazlo en el Coach: ' + appLink;
-  }
+  if (appointmentChange.test(phrase)) return APPOINTMENT_REFUSAL;
   return FIXED_HELP;
 }

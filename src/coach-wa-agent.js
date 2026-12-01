@@ -60,6 +60,11 @@ export function linkOf(action) {
   return '';
 }
 
+// «sí», «confírmala», «sí, agéndala por favor», «está bien, guárdala»…: aceptar la única propuesta que se puede confirmar.
+const confirmPhrase = new RegExp('^(?:(?:si|sip|claro|ok|okay|va|vale|dale|sale|perfecto|esta bien|de acuerdo|adelante|correcto|exacto|asi es)(?: (?:si|claro|por favor))?)?' +
+  '(?: ?(?:confirm[a-z]*|agend[a-z]*|guard[a-z]*|registr[a-z]*|apunt[a-z]*|anot[a-z]*|hazlo|hazla|ponla|ponlo))?' +
+  '(?: (?:la|el|esa|ese|esta|este|mi) (?:cita|propuesta|seguimiento|nota))?(?: (?:por favor|porfa|ya))?$');
+
 // Respuesta del vendedor a las opciones guardadas: número, o «sí» cuando hay una sola confirmación.
 export function chosenOption(text, options = []) {
   if (!options.length) return null;
@@ -67,9 +72,10 @@ export function chosenOption(text, options = []) {
   const spoken = { uno: 1, una: 1, primera: 1, primero: 1, dos: 2, segunda: 2, segundo: 2, tres: 3, tercera: 3, tercero: 3,
     cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9 };
   const phrase = fold(text).replace(/^(?:la |el )?(?:opcion |numero )?(?:la |el )?/, '');
+  if (!phrase) return null;
   const number = /^([1-9])$/.exec(phrase)?.[1] || spoken[phrase];
   if (number) return options[Number(number) - 1] || null;
-  if (/^(?:si|sip|claro|ok|okay|va|dale|confirmo|confirmalo|confirmala|confirmar|si confirmo|si confirmala|si confirmalo|adelante|hazlo|guardalo|guardala)$/.test(phrase)) {
+  if (confirmPhrase.test(phrase) && !/\b(?:no|nunca|todavia no|aun no|espera|cancela|cambia|mueve)\b/.test(phrase)) {
     const confirms = options.filter(option => /^(?:confirmar|registrar)/i.test(option.label));
     return confirms.length === 1 ? confirms[0] : null;
   }

@@ -44,3 +44,11 @@ test('la calculadora se puede activar solo para ciertos correos', async () => {
   assert.deepEqual(connectionConfig({ COACH_AGENT_CODE: 'Vendedora@Example.com, mal' }).codeTool, ['vendedora@example.com']);
   assert.equal(connectionConfig({}).codeTool, false);
 });
+
+test('precios y productos pasan al Coach con catálogo; si además pide una acción, se queda con el asistente', async () => {
+  const { catalogOnly } = await import('../src/coach-agent-seller.js');
+  for (const q of ['¿Cuánto cuesta la Power Blender Max?', 'Dame el total de la Power Blender Max, la chocolatera y el extractor de jugos', '¿Qué garantía tienen las ollas?'])
+    assert.ok(catalogOnly(q), q);
+  for (const q of ['Mándale a Ana el precio de la olla por correo', 'Agenda una cita para enseñarle el purificador', '¿Qué citas tengo hoy?'])
+    assert.ok(!catalogOnly(q), q);
+});

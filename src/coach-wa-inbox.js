@@ -2,7 +2,7 @@ import { createHash, createHmac, randomBytes } from 'node:crypto';
 import express from 'express';
 import { openToken, sealToken } from './coach-hycite-gmail.js';
 import { localClock, validZone } from './coach-my-day-push.js';
-import { callReply, FIXED_HELP, inboxReply } from './coach-wa-inbox-actions.js';
+import { APPOINTMENT_REFUSAL, callReply, FIXED_HELP, inboxReply } from './coach-wa-inbox-actions.js';
 import { splitMessage } from './coach-wa-agent.js';
 import { isProductQuestion } from './coach-wa-knowledge.js';
 
@@ -271,7 +271,8 @@ export function createCoachWaInbox({ config, bindings, jobs, transport, voice, v
     // En la llamada, las frases fijas («A quién le marco», «No contestó», «Qué tengo hoy») contestan al instante.
     if (fixedFirst) {
       const fixed = await callReply(text, context) || await inboxReply(text, context);
-      if (fixed && fixed !== FIXED_HELP) {
+      // An appointment request («confírmala», «muévela») goes to the agent: it has the proposal to confirm.
+      if (fixed && fixed !== FIXED_HELP && fixed !== APPOINTMENT_REFUSAL) {
         if (!await bindings.exists({ _id: binding._id, contact })) return null;
         return { text: fixed, options: [] };
       }

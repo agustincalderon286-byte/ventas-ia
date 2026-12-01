@@ -5,6 +5,7 @@
 // existente: consejo de ventas, correos, WhatsApp, contactos, trayectos y postventa.
 import {createHash} from 'node:crypto';
 import {runAgentLoop, AgentUnavailable} from './coach-agent-loop.js';
+import {isProductQuestion} from './coach-wa-knowledge.js';
 import {agentTools, localStamp, markerPattern} from './coach-agent-tools.js';
 import {excludedReads} from './coach-plan-responses.js';
 import {initialPlan, planView} from './coach-conversation-plan.js';
@@ -111,6 +112,12 @@ Respuesta: breve y útil. Empieza por lo que encontraste. Usa listas cortas con 
 // consent.accepted(owner) → fecha del permiso vigente o null.
 // mailContext(owner,session,token) → tipo de la ficha de Gmail pendiente. inboxToken(...) crea la ficha de una bandeja leída.
 // reviewLog.record(...) guarda el intercambio 30 días, sin datos de contacto, para la revisión del administrador (coach-chat-review.js).
+const actionWords=/\b(?:mand[a-z]*|envi[a-z]*|correos?|mails?|whatsapp|mensajes?|textos?|agend[a-z]*|citas?|recuerd[a-z]*|recordatorios?|hojas?|anot[a-z]*|guard[a-z]*|apunt[a-z]*|llam[a-z]*|contactos?|ruta|referidos?|seguimientos?)\b/;
+export function catalogOnly(text) {
+  const folded=String(text || '').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
+  return isProductQuestion(text) && !actionWords.test(folded);
+}
+
 export function createSellerAgent({config,bindTools,memory,plans,mailContext,inboxToken,budget,consent,reviewLog,readSession,switched,run=runAgentLoop,now=Date.now,log=console.warn}) {
   // Con un borrador, una pregunta o una propuesta abierta del flujo existente, el mensaje pertenece a ese flujo.
   // Una propuesta que preparó este asistente la sigue atendiendo él, salvo mientras se confirma o si una
@@ -131,6 +138,9 @@ export function createSellerAgent({config,bindTools,memory,plans,mailContext,inb
     if (!config.loopPilot?.some(item=>item==='*' || item===email)) return null;
     if (body.coachPlanVersion!==1 || !direct(auth) || !sessionId || switched(req) || body.accountId!==String(auth.user._id)) return null;
     if (typeof text!=='string' || !text.trim() || text.length>2000) return null;
+    // Precios, productos y garantías los contesta el Coach con el catálogo; este asistente no lo tiene.
+    // Si además pide una acción (mandar, agendar, anotar…), sí le toca a este asistente.
+    if (catalogOnly(text)) return null;
     const zone=validTimeZone(body.coachTimeZone);
     if (!zone) return null;
     const excluded=excludedReads(text);

@@ -263,3 +263,21 @@ test('en la llamada, precios y garantías los contesta lo que sabe el Coach', as
   assert.equal(asked[0].channel, 'call');
   assert.equal(asked[0].history.length, 1);
 });
+
+test('por teléfono, «confírmala» llega al agente con la propuesta; no contesta la frase fija de citas', async () => {
+  const { createCoachWaInbox } = await import('../src/coach-wa-inbox.js');
+  const key = Buffer.alloc(32, 7);
+  const user = { _id: 'owner1', email: 'vendedora@example.com', name: 'Ana Prueba' };
+  const config = waInboxConfig({ COACH_WA_INBOX_ENABLED: '1', COACH_WA_INBOX_SELLERS: user.email, COACH_WA_INBOX_PHONE: '12025550111',
+    TWILIO_ACCOUNT_SID: 'AC' + '1'.repeat(32), TWILIO_AUTH_TOKEN: 'firma-ficticia-para-pruebas' }, key);
+  const bindings = { findOne: query => ({ lean: async () => ({ _id: 'owner1', contact: query.contact, zone: 'America/Chicago' }) }),
+    exists: async () => true, updateOne: async () => ({ matchedCount: 1 }) };
+  const asked = [];
+  const inbox = createCoachWaInbox({ config, bindings, jobs: {}, transport: {}, validate: () => true, getUser: async () => user, eligible: async () => true,
+    myDay: () => null, agent: async ({ text }) => { asked.push(text); return { text: 'Cita: ✓ guardada en Seguimientos TEC.', options: [] }; } });
+  for (const phrase of ['Confírmala', 'Sí, confirma la cita', 'Agéndame la cita']) {
+    const reply = await inbox.talk('13125550199', phrase, { fixedFirst: true });
+    assert.equal(reply.text, 'Cita: ✓ guardada en Seguimientos TEC.', phrase);
+  }
+  assert.equal(asked.length, 3);
+});

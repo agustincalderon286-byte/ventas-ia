@@ -139,3 +139,11 @@ test('Twilio recibe la plantilla con ContentSid y variables', async () => {
   assert.equal(form.get('Body'), null);
   await assert.rejects(transport.template('13125550199', 'mal', {}));
 });
+
+test('«confírmala», «sí, agéndala por favor» o «está bien» aceptan la única propuesta; «no», «cámbiala» o una fecha no', () => {
+  const options = [{ label: 'Confirmar cita', text: 'A' }, { label: 'Cerrar propuesta', text: 'B' }];
+  for (const yes of ['Confírmala', 'Sí, confírmala', 'Sí, agéndala por favor', 'Está bien', 'Dale, guárdala', 'Confirma la cita', 'Perfecto, confírmala ya', 'ok'])
+    assert.equal(chosenOption(yes, options)?.text, 'A', yes);
+  for (const no of ['No la confirmes', 'Cámbiala a las 4', 'Confirmó el sábado', 'Todavía no', 'Espera'])
+    assert.equal(chosenOption(no, options), null, no);
+});

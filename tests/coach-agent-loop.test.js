@@ -384,7 +384,7 @@ test('el asistente se aparta cuando no le toca: piloto, flujos abiertos, exclusi
   assert.ok(filtered[0].includes('consultar_agenda'));
 
   const handed=seller({run:async()=>({handoff:'consejo',trace:[],usage:{inputTokens:8,cachedInputTokens:0,outputTokens:2}})});
-  assert.equal(await handed.ask('que le digo a un cliente que dice que esta caro'),null);
+  assert.equal(await handed.ask('que le digo a un cliente que lo va a pensar'),null);
   assert.equal(handed.charged.length,1);
   assert.equal(handed.saved.length,0);
   assert.equal(await seller({run:async()=>{throw new AgentUnavailable('x');}}).ask('que tengo mañana'),null);
