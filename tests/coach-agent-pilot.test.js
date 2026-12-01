@@ -143,3 +143,17 @@ test('una selección errónea del modelo respeta «no revises mi calendario»',a
   }
   assert.deepEqual(f.calls.provider,[]);assert.deepEqual(f.calls.writes,[]);
 });
+
+test('«¿Cuánto cuesta la chocolatera?» y las dudas de venta salen de los asistentes de conexiones para que conteste el Coach con catálogo',async()=>{
+  const f=fixture();
+  f.decide('unsupported');
+  for (const owner of Object.keys(sellers)) {
+    const models=f.calls.model.length;
+    assert.equal(await f.ask(owner,'Cuanto cuesta la chocolatera'),null);
+    assert.equal(await f.ask(owner,'Dame el total de la Power Blender Max, la chocolatera y el extractor de jugos'),null);
+    assert.equal(f.calls.model.length,models,'una pregunta de precio ni siquiera llama al clasificador');
+    assert.equal(await f.ask(owner,'Que le digo si el cliente dice que lo va a pensar'),null,'una duda de venta la contesta el Coach');
+    const action=await f.ask(owner,'Mándale un fax a Ana');
+    assert.match(action.respuesta,/Esto es lo que tengo conectado/,'una acción que no existe sí recibe la lista de conexiones');
+  }
+});

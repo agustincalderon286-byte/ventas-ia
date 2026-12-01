@@ -6,7 +6,7 @@ import {createAssistantLog} from './coach-chat-review.js';
 import {createPostSaleReader} from './coach-postsale.js';
 import {createConversationPlan} from './coach-conversation-plan.js';
 import {agentConnectionReader,sellerAgentModel} from './coach-agent-pilot.js';
-import {createSellerAgent,loopSellers} from './coach-agent-seller.js';
+import {catalogOnly,createSellerAgent,loopSellers} from './coach-agent-seller.js';
 import {createAgentTools} from './coach-agent-tools.js';
 import {createAgentBudget} from './coach-agent-budget.js';
 import {createAgentConsent} from './coach-agent-consent.js';
@@ -348,6 +348,9 @@ export function registerCoachConnections(app, { requireActive, switched, config 
         return {mode:'coach',coachMailAgent:true,respuesta:'Abre tu propia sesión del Coach para consultar o cambiar tus conexiones.'};
       }
     }
+    // Precios, productos y garantías sin otra acción: ningún asistente de conexiones los contesta (no tienen el
+    // catálogo). Se devuelve null para que responda el Coach con el catálogo oficial.
+    if (!/^TEC(?:PLAN|PERSON|ROUTE) /.test(args.text || '') && catalogOnly(args.text)) return null;
     const planFocused = body?.coachPlanVersion === 1 && body.coachPlanPending && body.coachQuestionFocus === 'plan';
     const direct = directDraftInput(body,args.text);
     if (direct && !(direct.literal && planFocused)) {

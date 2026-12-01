@@ -118,6 +118,10 @@ Respuesta: breve y útil. Empieza por lo que encontraste. Usa listas cortas con 
 // mailContext(owner,session,token) → tipo de la ficha de Gmail pendiente. inboxToken(...) crea la ficha de una bandeja leída.
 // reviewLog.record(...) guarda el intercambio 30 días, sin datos de contacto, para la revisión del administrador (coach-chat-review.js).
 const actionWords=/\b(?:mand[a-z]*|envi[a-z]*|correos?|mails?|whatsapp|mensajes?|textos?|agend[a-z]*|citas?|recuerd[a-z]*|recordatorios?|hojas?|anot[a-z]*|guard[a-z]*|apunt[a-z]*|llam[a-z]*|contactos?|ruta|referidos?|seguimientos?)\b/;
+// Si el mensaje pide algo de sus cuentas: mandar, agendar, anotar, llamar…
+export function connectionAction(text) {
+  return actionWords.test(String(text || '').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase());
+}
 export function catalogOnly(text) {
   const folded=String(text || '').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
   return isProductQuestion(text) && !actionWords.test(folded);

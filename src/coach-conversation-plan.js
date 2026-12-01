@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto';
 import {interpretCoachPlan,interpretPilotPlan} from './coach-plan-language.js';
 import {describeAgentConnections,offlineRead,sellerAgentModel} from './coach-agent-pilot.js';
 import {excludedReads} from './coach-plan-responses.js';
+import {connectionAction} from './coach-agent-seller.js';
 import {validTimeZone,readFollowup} from './coach-followup-input.js';
 import {salePeriod} from './coach-postsale.js';
 import {sheetsToday} from './coach-sheets-followup-input.js';
@@ -208,6 +209,8 @@ export function createConversationPlan({config,plans,sheets,sheetTools,channels,
           if (intent.kind==='capabilities') return reply(describeAgentConnections(context.connections),client,[{type:'connections',label:'Mis conexiones'}]);
           if (intent.kind==='unsupported') {
             if (args.legacyFocus && !client) return null;
+            // Una pregunta de venta, producto u objeción sin propuesta abierta: la contesta el Coach, no la lista de conexiones.
+            if (!client && !connectionAction(text)) return null;
             return reply('Eso todavía no lo puedo hacer tal como me lo pides. Esto es lo que tengo conectado en tu cuenta:\n'+describeAgentConnections(context.connections)+'\n¿Con cuál de estas te ayudo?',client);
           }
           if (intent.kind==='unavailable' && (client || /\b(?:hoja|referidos|pendientes|boletas|calendario|agenda|gmail|correos?|ventas)\b/i.test(text)) && !args.legacyFocus) {
