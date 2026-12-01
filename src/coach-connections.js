@@ -77,7 +77,9 @@ export function connectionConfig(env) {
     'agustincalderon286@gmail.com,calderonrigoberto51@gmail.com').toLowerCase().split(',').map(v=>v.trim()).filter(Boolean);
   const sheetsReady = Boolean(clientId && secret && key.length===32 && sheetsPickerKey && /^\d+$/.test(sheetsAppId));
   const planPilot=(env.COACH_PLAN_PILOT_EMAILS ?? 'agustincalderon286@gmail.com,calderonrigoberto51@gmail.com').toLowerCase().split(',').map(v=>v.trim()).filter(Boolean);
-  const contactsPilot = [...new Set([...planPilot, ...demo])];
+  // Contactos salió de la verificación de Google (30-nov-2026): solo el piloto, nunca la cuenta de demostración,
+  // para que el revisor no vea un permiso que no se mandó a revisar.
+  const contactsPilot = [...new Set(planPilot)].filter(email => !demo.includes(email));
   const loopMicros=Number(env.COACH_AGENT_LOOP_MONTHLY_MICROS ?? 5_000_000);
   return { key, origin, pilot, calendarPilot, planPilot, contactsPilot, loopPilot:loopSellers(env), loopMonthlyMicros:Number.isSafeInteger(loopMicros) && loopMicros>0 ? loopMicros : 0, agentModel:env.COACH_AGENT_PILOT_MODEL ?? 'gpt-6.2-sol', codeTool:codeSellers(env), domains, mapsRoutesKey:env.COACH_MAPS_ROUTES_KEY || '', mapsFreeMonth:env.COACH_MAPS_FREE_MONTH, mapsFreeRequests:env.COACH_MAPS_FREE_REQUESTS, contactsReady:Boolean(clientId && secret && key.length===32), clientId, secret, sheetsPickerKey, sheetsAppId, sheetsPilot:[...new Set([...sheetsPilot, ...demo])], sheetsReady, calendarReady: Boolean(clientId && secret && key.length === 32), ready: Boolean(clientId && secret && key.length === 32 && domains.length) };
 }

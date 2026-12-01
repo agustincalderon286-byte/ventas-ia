@@ -236,7 +236,8 @@ test('Mis conexiones y callback compartido conservan las barreras de sesión, pi
 
   const calendarOnly=await run('get',page,'c');
   assert.match(calendarOnly.body,/Conectar mi Google Calendar/);
-  assert.match(calendarOnly.body,/Conectar mis Contactos de Google/);
+  // Contactos salió de la verificación de Google: la cuenta de demostración ya no lo ve.
+  assert.doesNotMatch(calendarOnly.body,/Contactos de Google/);
   assert.match(calendarOnly.body,/Google Sheets/);
   assert.ok(!project.planPilot.includes('c@example.com'));
   assert.doesNotMatch(calendarOnly.body,/Conectar mi Gmail|Autorizar envío en Google/);
