@@ -1,0 +1,39 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { runAgentLoop } from '../src/coach-agent-loop.js';
+import { turnMicros } from '../src/coach-agent-budget.js';
+import { calculatorRules, sellerInstructions } from '../src/coach-agent-seller.js';
+
+test('el agente puede usar la calculadora de OpenAI y se cuentan sus sesiones', async () => {
+  const bodies = [];
+  const fetchImpl = async (_url, init) => {
+    bodies.push(JSON.parse(init.body));
+    return Response.json({ status: 'completed', usage: { input_tokens: 100, output_tokens: 20 }, output: [
+      { type: 'code_interpreter_call', id: 'ci_1', container_id: 'cntr_1', code: 'print(3200*0.05)' },
+      { type: 'message', content: [{ type: 'output_text', text: 'La mensualidad estimada es de $176.' }] }
+    ] });
+  };
+  const hosted = [{ type: 'code_interpreter', container: { type: 'auto', memory_limit: '1g' } }];
+  const result = await runAgentLoop({ model: 'gpt-6-luna', instructions: 'x', input: [{ role: 'user', content: '¿mensualidad de 3,200?' }],
+    tools: [], execute: async () => ({}), hosted, fetchImpl, apiKey: 'clave-de-prueba' });
+  assert.equal(result.text, 'La mensualidad estimada es de $176.');
+  assert.deepEqual(bodies[0].tools, hosted);
+  assert.equal(result.usage.containers, 1);
+  const plain = await runAgentLoop({ model: 'gpt-6-luna', instructions: 'x', input: [], tools: [], execute: async () => ({}), fetchImpl, apiKey: 'clave-de-prueba' });
+  assert.deepEqual(bodies[1].tools, [], 'sin activarla no se manda la calculadora');
+  assert.equal(plain.usage.containers, 1, 'el conteo viene de lo que corrió el modelo');
+});
+
+test('cada sesión de la calculadora suma 3 centavos al presupuesto del vendedor', () => {
+  const usage = { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 };
+  assert.equal(turnMicros('gpt-6-luna', { ...usage, containers: 2 }) - turnMicros('gpt-6-luna', usage), 60_000);
+});
+
+test('las instrucciones de la calculadora solo van cuando está activa y protegen los datos de contacto', () => {
+  const base = { name: 'Ana', zone: 'America/Chicago', now: Date.parse('2026-11-30T15:00:00Z') };
+  assert.ok(!sellerInstructions(base).includes('Calculadora:'));
+  const on = sellerInstructions({ ...base, calculator: true });
+  assert.ok(on.endsWith(calculatorRules));
+  assert.match(calculatorRules, /no escribas nombres, teléfonos, direcciones ni correos/);
+  assert.match(calculatorRules, /nunca inventes tasas de interés/);
+});
