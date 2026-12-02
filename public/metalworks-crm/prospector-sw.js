@@ -60,7 +60,7 @@ self.addEventListener("activate", (event) => {
       .then((keys) =>
         Promise.all(
           keys.map((key) => {
-            if (key !== CACHE_NAME) {
+            if (key !== CACHE_NAME && key.startsWith("cmwf-prospector-shell")) {
               return caches.delete(key);
             }
 

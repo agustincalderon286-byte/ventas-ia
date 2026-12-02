@@ -3,7 +3,7 @@
   "short_name": "CMW Field",
   "description": "Field prospector portal with offline lead capture and automatic CRM sync when signal returns.",
   "start_url": "/metalworks-crm/prospector/",
-  "scope": "/metalworks-crm/",
+  "scope": "/metalworks-crm/prospector/",
   "display": "standalone",
   "background_color": "#edf2f7",
   "theme_color": "#14263d",

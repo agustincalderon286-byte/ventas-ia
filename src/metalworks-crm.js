@@ -145,6 +145,10 @@ const METALWORKS_APPLICANT_NOTES_MARKER = "[Agustin Applicant Notes]";
 const METALWORKS_ASSISTANT_PLACEHOLDER_NAME = "Website chat lead";
 const METALWORKS_APPLICANT_PLACEHOLDER_NAME = "Job applicant";
 const METALWORKS_WEBSITE_CHAT_SOURCE_TYPE = "website_live_chat";
+const METALWORKS_CHAT_SOURCE_TYPES = new Set(["assistant_chat", METALWORKS_WEBSITE_CHAT_SOURCE_TYPE]);
+const METALWORKS_CLOSED_LEAD_STATUSES = ["won", "lost", "archived"];
+const METALWORKS_CONVERSATION_CONTACT_MATCH_WINDOW_MS = 60 * 24 * 60 * 60 * 1000;
+const METALWORKS_OPENAI_TIMEOUT_MS = 20000;
 const METALWORKS_WEBSITE_CHAT_PLACEHOLDER_NAME = "Website chat visitor";
 const METALWORKS_WEBSITE_CHAT_PLACEHOLDER_PREFIX = "Website chat";
 const METALWORKS_LEAD_ASSET_MAX_FILES = 4;
@@ -552,13 +556,10 @@ function parseBasicAuthorizationHeader(header = "") {
   }
 }
 
-function getClientIp(req) {
-  const forwarded = String(req.headers["x-forwarded-for"] || "")
-    .split(",")
-    .map((item) => item.trim())
-    .filter(Boolean)[0];
-
-  return forwarded || req.ip || req.socket?.remoteAddress || "";
+export function getClientIp(req) {
+  // Express resolves req.ip from X-Forwarded-For using the "trust proxy" setting (1 hop on
+  // Render). Reading the first header value directly would let a client spoof its IP.
+  return req.ip || req.socket?.remoteAddress || "";
 }
 
 function getCrmLoginAttemptKeys(req, email = "") {
@@ -1568,19 +1569,17 @@ function resolveMetalworksJobMapPoint(lead = null) {
   };
 }
 
-function getMetalworksJobMapWindow(range = "week", now = new Date()) {
+export function getMetalworksJobMapWindow(range = "week", now = new Date()) {
   const safeRange = cleanText(range || "week", 24).toLowerCase();
-  const start = new Date(now);
-  start.setHours(0, 0, 0, 0);
 
   if (safeRange === "all") {
     return { range: "all", start: null, end: null };
   }
 
+  // Day boundaries follow Chicago time, not the server's UTC clock.
   const days = safeRange === "today" ? 1 : safeRange === "month" ? 31 : 7;
-  const end = new Date(start);
-  end.setDate(end.getDate() + days);
-  end.setMilliseconds(end.getMilliseconds() - 1);
+  const start = getMetalworksBusinessDayStart(now, 0);
+  const end = new Date(getMetalworksBusinessDayStart(now, days).getTime() - 1);
 
   return {
     range: ["today", "week", "month"].includes(safeRange) ? safeRange : "week",
@@ -1968,10 +1967,12 @@ function formatDateLabel(value = "") {
     month: "short",
     day: "numeric",
     year: "numeric",
+    timeZone: METALWORKS_CALLBACK_TIME_ZONE,
   });
 }
 
-function formatDateTimeLabel(value = "", timeZone = "") {
+// Render runs in UTC; without an explicit zone, labels must still use Chicago time.
+export function formatDateTimeLabel(value = "", timeZone = METALWORKS_CALLBACK_TIME_ZONE) {
   if (!value) {
     return "";
   }
@@ -1990,16 +1991,24 @@ function formatDateTimeLabel(value = "", timeZone = "") {
     minute: "2-digit",
   };
 
-  if (timeZone) {
-    try {
-      return date.toLocaleString("en-US", {
-        ...options,
-        timeZone,
-      });
-    } catch {}
-  }
+  try {
+    return date.toLocaleString("en-US", {
+      ...options,
+      timeZone: timeZone || METALWORKS_CALLBACK_TIME_ZONE,
+    });
+  } catch {}
 
-  return date.toLocaleString("en-US", options);
+  return date.toLocaleString("en-US", {
+    ...options,
+    timeZone: METALWORKS_CALLBACK_TIME_ZONE,
+  });
+}
+
+// Midnight in Chicago for the business day containing `now`, shifted by `dayOffset` days.
+function getMetalworksBusinessDayStart(now = new Date(), dayOffset = 0) {
+  const parts = getAssistantZonedParts(now, METALWORKS_CALLBACK_TIME_ZONE);
+  const day = addAssistantCalendarDays(parts, dayOffset);
+  return buildAssistantZonedDate({ ...day, hour: 0, minute: 0 }, METALWORKS_CALLBACK_TIME_ZONE);
 }
 
 function getMetalworksSalesWindowBoundaries(
@@ -6824,6 +6833,28 @@ function parseAssistantLeadAssetUpload(payload = {}) {
   };
 }
 
+// Parse photos without letting one bad file (wrong type, too large) reject the whole lead.
+export function parseLeadAssetUploadsSkippingInvalid(items = [], limit = METALWORKS_LEAD_ASSET_MAX_FILES) {
+  if (!Array.isArray(items)) {
+    return [];
+  }
+
+  const parsed = [];
+
+  items.forEach((item) => {
+    try {
+      const asset = parseAssistantLeadAssetUpload(item);
+      if (asset) {
+        parsed.push(asset);
+      }
+    } catch (error) {
+      console.warn("Skipping invalid Metal Works lead photo:", error.message);
+    }
+  });
+
+  return parsed.slice(0, limit);
+}
+
 function cleanLeadAsset(doc = null) {
   if (!doc) {
     return null;
@@ -7005,6 +7036,8 @@ async function generateAssistantReply({
         "Content-Type": "application/json",
         Authorization: `Bearer ${apiKey}`,
       },
+      // A slow upstream must not hold the chat reply and the new-lead alerts sent after it.
+      signal: AbortSignal.timeout(METALWORKS_OPENAI_TIMEOUT_MS),
       body: JSON.stringify({
         model: "gpt-5-mini",
         max_output_tokens: 420,
@@ -8311,6 +8344,7 @@ async function generateMetalworksOperatorReply({
         "Content-Type": "application/json",
         Authorization: `Bearer ${apiKey}`,
       },
+      signal: AbortSignal.timeout(METALWORKS_OPENAI_TIMEOUT_MS),
       body: JSON.stringify({
         model: "gpt-5-mini",
         max_output_tokens: 240,
@@ -9021,6 +9055,13 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir }) 
       return { session: null, email: "" };
     }
 
+    // A user removed from the allowed list loses access right away, not when the session expires.
+    const allowedEmails = new Set(getAllowedEmails().map((item) => normalizeEmail(item)));
+    if (!allowedEmails.has(normalizeEmail(session.adminEmail))) {
+      await MetalworksCrmSession.deleteOne({ _id: session._id }).catch(() => null);
+      return { session: null, email: "" };
+    }
+
     if (touch) {
       await MetalworksCrmSession.updateOne(
         { _id: session._id },
@@ -9048,7 +9089,17 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir }) 
       return null;
     }
 
-    const auth = await getAuth(req);
+    let auth;
+
+    // Most routes await this helper outside their own try/catch; a rejected promise here
+    // (e.g. a MongoDB blip) would be unhandled and could take the whole process down.
+    try {
+      auth = await getAuth(req);
+    } catch (error) {
+      console.error("Error checking Metal Works CRM session:", error.message);
+      respondError(res, 503, "No pude verificar tu sesion. Intenta de nuevo.");
+      return null;
+    }
 
     if (!auth.email) {
       respondError(res, 401, "Necesitas iniciar sesion.");
@@ -9132,7 +9183,15 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir }) 
   }
 
   async function requireProspectorAuth(req, res) {
-    const auth = await getProspectorAuth(req);
+    let auth;
+
+    try {
+      auth = await getProspectorAuth(req);
+    } catch (error) {
+      console.error("Error checking Metal Works prospector session:", error.message);
+      respondError(res, 503, "We could not verify your session. Please try again.");
+      return null;
+    }
 
     if (!auth.email || !auth.name) {
       respondError(res, 401, "You need to sign in as a prospector.");
@@ -10148,13 +10207,19 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir }) 
 
   async function resolveConversationLead({ visitorId = "", sessionId = "", email = "", phone = "" } = {}) {
     const conditions = [];
+    // A returning customer with a closed lead (won/lost/archived) gets a fresh lead so it
+    // shows up in the active inbox; phone/email matches also only reuse recent leads so a
+    // visitor cannot attach a chat to someone else's old record by typing their number.
+    const contactMatchSince = new Date(
+      Date.now() - METALWORKS_CONVERSATION_CONTACT_MATCH_WINDOW_MS,
+    );
 
     if (phone) {
-      conditions.push({ phone });
+      conditions.push({ phone, updatedAt: { $gte: contactMatchSince } });
     }
 
     if (email) {
-      conditions.push({ email });
+      conditions.push({ email, updatedAt: { $gte: contactMatchSince } });
     }
 
     if (visitorId) {
@@ -10169,7 +10234,10 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir }) 
       return null;
     }
 
-    return MetalworksLead.findOne({ $or: conditions }).sort({ updatedAt: -1, createdAt: -1 });
+    return MetalworksLead.findOne({
+      $or: conditions,
+      status: { $nin: METALWORKS_CLOSED_LEAD_STATUSES },
+    }).sort({ updatedAt: -1, createdAt: -1 });
   }
 
   async function resolveWebsiteLiveChatLead({
@@ -10383,10 +10451,8 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir }) 
       return "booked";
     }
 
-    if (state?.callbackIntent === "yes" || state?.phone || state?.email) {
-      return "contacted";
-    }
-
+    // Leaving a phone or email in the chat is not a human contact: keep the lead "new"
+    // so it stays in the follow-up queue until someone on the team reaches out.
     return currentStatus || "new";
   }
 
@@ -10499,8 +10565,14 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir }) 
       },
       mergedHistory,
     );
-    leadDoc.sourceType =
-      cleanText(sourceType || currentLead?.sourceType || "", 80) || "assistant_chat";
+    const currentSourceType = cleanText(currentLead?.sourceType || "", 80);
+    // Keep the original source (Thumbtack, website form, manual...) when a chat attaches to an
+    // existing lead; only chat-created leads may switch between chat source types.
+    const keepCurrentSource =
+      Boolean(currentLead?._id) && currentSourceType && !METALWORKS_CHAT_SOURCE_TYPES.has(currentSourceType);
+    leadDoc.sourceType = keepCurrentSource
+      ? currentSourceType
+      : cleanText(sourceType || currentSourceType || "", 80) || "assistant_chat";
     leadDoc.pageTitle = cleanText(pageTitle || currentLead?.pageTitle || "", 160);
     leadDoc.pagePath = cleanText(pagePath || currentLead?.pagePath || "", 240);
     leadDoc.pageUrl = cleanText(pageUrl || currentLead?.pageUrl || "", 500);
@@ -10509,7 +10581,9 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir }) 
     leadDoc.userAgent = req
       ? cleanText(req.headers["user-agent"] || "", 400)
       : cleanText(currentLead?.userAgent || "", 400);
-    leadDoc.tracking = buildTrackingPayload(tracking || currentLead?.tracking || {});
+    leadDoc.tracking = keepCurrentSource && currentLead?.tracking
+      ? currentLead.tracking
+      : buildTrackingPayload(tracking || currentLead?.tracking || {});
     leadDoc.visitorIds = mergeAssistantUniqueValues(currentLead?.visitorIds || [], state?.visitorId || "");
     leadDoc.sessionIds = mergeAssistantUniqueValues(currentLead?.sessionIds || [], state?.sessionId || "");
     leadDoc.conversationHistory = mergedHistory;
@@ -10942,8 +11016,7 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir }) 
       };
     }
 
-    const startOfDay = new Date();
-    startOfDay.setHours(0, 0, 0, 0);
+    const startOfDay = getMetalworksBusinessDayStart(new Date(), 0);
 
     const usedToday = safeVisitorId
       ? await MetalworksLeadActivity.countDocuments({
@@ -11731,12 +11804,7 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir }) 
         [addressLine, city, zipCode].filter(Boolean).join(", "),
         160,
       );
-      const parsedFiles = Array.isArray(req.body?.photos)
-        ? req.body.photos
-            .map((item) => parseAssistantLeadAssetUpload(item))
-            .filter(Boolean)
-            .slice(0, 8)
-        : [];
+      const parsedFiles = parseLeadAssetUploadsSkippingInvalid(req.body?.photos, 8);
       const totalSizeBytes = parsedFiles.reduce(
         (sum, item) => sum + Number(item?.sizeBytes || 0),
         0,
@@ -12020,7 +12088,22 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir }) 
 
   app.get(["/metalworks-crm", "/metalworks-crm/"], async (req, res) => {
     res.set("Cache-Control", "no-store");
-    const auth = await getAuth(req, { touch: false });
+
+    // Without the trailing slash the page sits outside the service worker scope and the
+    // dashboard waits forever for navigator.serviceWorker.ready.
+    if (req.path === "/metalworks-crm") {
+      const queryIndex = req.originalUrl.indexOf("?");
+      const query = queryIndex >= 0 ? req.originalUrl.slice(queryIndex) : "";
+      return res.redirect(301, `/metalworks-crm/${query}`);
+    }
+
+    let auth;
+    try {
+      auth = await getAuth(req, { touch: false });
+    } catch (error) {
+      console.error("Error checking Metal Works CRM session:", error.message);
+      return respondError(res, 503, "No pude verificar tu sesion. Intenta de nuevo.");
+    }
 
     if (!auth.email) {
       return res.redirect("/metalworks-crm/login/");
@@ -12087,14 +12170,25 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir }) 
   app.get("/api/metalworks-crm/me", async (req, res) => {
     try {
       const auth = await getAuth(req, { touch: true });
-      const fallbackEmail =
-        auth.email || getAllowedEmails()[0] || METALWORKS_CRM_DEFAULT_EMAIL;
+
+      // Without a session, don't reveal the admin login email, profile or internal resources.
+      if (!auth.email) {
+        return res.json({
+          authenticated: false,
+          configured: metalworksCrmConfigured(),
+          email: "",
+          allowedEmail: "",
+          profile: null,
+          resourceSections: [],
+        });
+      }
+
       res.json({
-        authenticated: Boolean(auth.email),
+        authenticated: true,
         configured: metalworksCrmConfigured(),
-        email: auth.email || "",
-        allowedEmail: fallbackEmail,
-        profile: getMetalworksCrmProfile(fallbackEmail),
+        email: auth.email,
+        allowedEmail: auth.email,
+        profile: getMetalworksCrmProfile(auth.email),
         resourceSections: buildMetalworksCrmResourceSections(),
       });
     } catch (error) {
@@ -12753,9 +12847,15 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir }) 
             null,
           ];
       const agendaSnapshot = buildMetalworksOperatorSnapshot(agendaSource || snapshot);
+      // The "operational leads" cards describe the whole inbox; a list filter (e.g. "won")
+      // must not change what those cards count.
+      const summary = agendaSource?.summary?.operational
+        ? { ...snapshot.summary, operational: agendaSource.summary.operational }
+        : snapshot.summary;
 
       res.json({
         ...snapshot,
+        summary,
         agendaLeads: Array.isArray(agendaSnapshot?.agendaLeads) ? agendaSnapshot.agendaLeads : [],
         agendaEvents: Array.isArray(agendaSnapshot?.agendaEvents) ? agendaSnapshot.agendaEvents : [],
         agendaSummary:
@@ -13172,6 +13272,7 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir }) 
     MetalworksLead,
     MetalworksLeadActivity,
     MetalworksLeadAsset,
+    MetalworksPublicChatWebPushDevice,
     cleanText,
     cleanMultilineText,
     normalizeEmail,
@@ -13232,7 +13333,8 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir }) 
       const email = normalizeEmail(req.body?.email || "");
       const projectType = cleanText(req.body?.projectType || "", 120);
       const location = cleanText(req.body?.location || "", 160);
-      const details = cleanText(req.body?.details || "", 3000);
+      const details = cleanMultilineText(req.body?.details || "", 3000);
+      const zipCode = cleanText(req.body?.zipCode || "", 20);
       const pageTitle = cleanText(req.body?.pageTitle || "", 160);
       const pagePath = cleanText(req.body?.pagePath || "", 240);
       const pageUrl = cleanText(req.body?.pageUrl || "", 500);
@@ -13281,10 +13383,7 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir }) 
         return respondError(res, 400, "El telefono es requerido.");
       }
 
-      if (!email) {
-        return respondError(res, 400, "El correo es requerido.");
-      }
-
+      // The website quote form asks for name, phone and ZIP; email is optional.
       if (!details) {
         return respondError(res, 400, "Los detalles del proyecto son requeridos.");
       }
@@ -13293,7 +13392,7 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir }) 
       const duplicateQuery = {
         createdAt: { $gte: fourteenDaysAgo },
         details,
-        $or: [{ phone }, { email }],
+        $or: email ? [{ phone }, { email }] : [{ phone }],
       };
 
       let leadDoc = await MetalworksLead.findOne(duplicateQuery).sort({
@@ -13330,6 +13429,7 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir }) 
           email,
           projectType,
           location,
+          zipCode,
           details,
           photoFileNames,
           status: "new",
@@ -13504,12 +13604,10 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir }) 
       const referrer = cleanText(req.body?.referrer || "", 500);
       const tracking = buildTrackingPayload(req.body?.tracking || {});
       const hasTracking = Object.values(tracking).some(Boolean);
-      const parsedFiles = Array.isArray(req.body?.photos)
-        ? req.body.photos
-            .map((item) => parseAssistantLeadAssetUpload(item))
-            .filter(Boolean)
-            .slice(0, METALWORKS_LEAD_ASSET_MAX_FILES)
-        : [];
+      const parsedFiles = parseLeadAssetUploadsSkippingInvalid(
+        req.body?.photos,
+        METALWORKS_LEAD_ASSET_MAX_FILES,
+      );
       const rawPhotoFileNames = Array.isArray(req.body?.photoFileNames)
         ? req.body.photoFileNames
             .map((item) => cleanText(item, 120))
@@ -13796,6 +13894,12 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir }) 
   );
 
   app.post("/api/public/metalworks/appointments", async (req, res) => {
+    // Unauthenticated and unused by the sites: anyone who knows a customer's phone could mark
+    // their lead "booked" and overwrite it. Keep it off unless explicitly re-enabled.
+    if (String(process.env.METALWORKS_PUBLIC_APPOINTMENTS_ENABLED || "").trim() !== "true") {
+      return respondError(res, 404, "Not found.");
+    }
+
     try {
       const fullName = cleanText(req.body?.name || "", 120);
       const phone = normalizePhone(req.body?.phone || "");

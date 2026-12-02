@@ -183,8 +183,32 @@ function applyCachedTheme() {
   return true;
 }
 
+const CRM_DEFAULT_DESTINATION = "/metalworks-crm/";
+
+// Honors ?next= only for same-origin CRM paths, so the login page can't be used as an open redirect.
 function getPostLoginDestination() {
-  return "/metalworks-crm/";
+  try {
+    const rawNext = String(new URLSearchParams(window.location.search || "").get("next") || "").trim();
+
+    if (!rawNext || !rawNext.startsWith("/") || rawNext.startsWith("//")) {
+      return CRM_DEFAULT_DESTINATION;
+    }
+
+    const target = new URL(rawNext, window.location.origin);
+    const pathname = target.pathname;
+
+    if (
+      target.origin !== window.location.origin ||
+      (pathname !== "/metalworks-crm" && !pathname.startsWith("/metalworks-crm/")) ||
+      pathname.startsWith("/metalworks-crm/login")
+    ) {
+      return CRM_DEFAULT_DESTINATION;
+    }
+
+    return `${pathname}${target.search}${target.hash}`;
+  } catch {
+    return CRM_DEFAULT_DESTINATION;
+  }
 }
 
 async function init() {
@@ -206,11 +230,7 @@ async function init() {
       return;
     }
 
-    if (loginForm?.elements?.email && me.allowedEmail) {
-      loginForm.elements.email.value = me.allowedEmail;
-    }
-
-    applyThemePreview(me.email || me.allowedEmail || "");
+    applyThemePreview(me.email || loginForm?.elements?.email?.value || "");
   } catch (error) {
     setFeedback(
       TRANSIENT_STATUS_CODES.has(Number(error?.status || 0))

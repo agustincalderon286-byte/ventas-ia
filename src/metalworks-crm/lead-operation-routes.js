@@ -11,6 +11,7 @@ export function registerMetalworksCrmLeadOperationRoutes(app, dependencies) {
     MetalworksLead,
     MetalworksLeadActivity,
     MetalworksLeadAsset,
+    MetalworksPublicChatWebPushDevice,
     cleanText,
     cleanMultilineText,
     normalizeEmail,
@@ -138,7 +139,7 @@ export function registerMetalworksCrmLeadOperationRoutes(app, dependencies) {
         : null;
       const sourceGroup = sourceGroupRaw ? normalizeLeadSourceGroup(sourceGroupRaw) : null;
       const details = Object.prototype.hasOwnProperty.call(req.body || {}, "details")
-        ? cleanText(req.body?.details || "", 3000)
+        ? cleanMultilineText(req.body?.details || "", 3000)
         : null;
       const bestContactDay = Object.prototype.hasOwnProperty.call(req.body || {}, "bestContactDay")
         ? cleanText(req.body?.bestContactDay || "", 80)
@@ -210,7 +211,7 @@ export function registerMetalworksCrmLeadOperationRoutes(app, dependencies) {
         ? cleanText(req.body?.estimateTitle || "", 160)
         : null;
       const estimateScope = Object.prototype.hasOwnProperty.call(req.body || {}, "estimateScope")
-        ? cleanText(req.body?.estimateScope || "", 2400)
+        ? cleanMultilineText(req.body?.estimateScope || "", 2400)
         : null;
       const estimateMaterialsCost = Object.prototype.hasOwnProperty.call(req.body || {}, "estimateMaterialsCost")
         ? normalizeMoney(req.body?.estimateMaterialsCost || 0)
@@ -236,13 +237,13 @@ export function registerMetalworksCrmLeadOperationRoutes(app, dependencies) {
           ? parseDateOnly(estimateValidUntilRaw)
           : null;
       const estimateNotes = Object.prototype.hasOwnProperty.call(req.body || {}, "estimateNotes")
-        ? cleanText(req.body?.estimateNotes || "", 2400)
+        ? cleanMultilineText(req.body?.estimateNotes || "", 2400)
         : null;
       const clientDocumentType = Object.prototype.hasOwnProperty.call(req.body || {}, "clientDocumentType")
         ? normalizeClientDocumentType(req.body?.clientDocumentType || "estimate")
         : null;
       const clientDocumentDescription = Object.prototype.hasOwnProperty.call(req.body || {}, "clientDocumentDescription")
-        ? cleanText(req.body?.clientDocumentDescription || "", 3200)
+        ? cleanMultilineText(req.body?.clientDocumentDescription || "", 3200)
         : null;
       const clientDocumentWorkDateRaw = Object.prototype.hasOwnProperty.call(req.body || {}, "clientDocumentWorkDate")
         ? String(req.body?.clientDocumentWorkDate || "").trim()
@@ -253,7 +254,7 @@ export function registerMetalworksCrmLeadOperationRoutes(app, dependencies) {
           ? parseDateOnly(clientDocumentWorkDateRaw)
           : null;
       const clientDocumentWarranty = Object.prototype.hasOwnProperty.call(req.body || {}, "clientDocumentWarranty")
-        ? cleanText(req.body?.clientDocumentWarranty || "", 2400)
+        ? cleanMultilineText(req.body?.clientDocumentWarranty || "", 2400)
         : null;
       const note = cleanText(req.body?.note || "", 600);
       let estimateChanged = false;

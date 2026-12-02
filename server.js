@@ -93,6 +93,7 @@ const CORS_ALLOWED_ORIGINS = new Set(
   [
     "https://www.chicagometalworksandfencing.com",
     "https://chicagometalworksandfencing.com",
+    "https://chicago-metal-works-fencing.onrender.com",
     "https://cmwf-crm-api.onrender.com",
     "http://localhost:3000",
     "http://localhost:4173",

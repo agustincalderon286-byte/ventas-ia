@@ -520,8 +520,14 @@
       });
       const data = await response.json().catch(() => null);
 
+      if (response.status === 401) {
+        const returnTarget = `${window.location.pathname || ""}${window.location.search || ""}`;
+        window.location.href = `/metalworks-crm/login/?next=${encodeURIComponent(returnTarget)}`;
+        return;
+      }
+
       if (!response.ok) {
-        throw new Error(data?.message || "No pude cargar el mapa.");
+        throw new Error(data?.error || data?.message || "No pude cargar el mapa.");
       }
 
       state.data = data || {};

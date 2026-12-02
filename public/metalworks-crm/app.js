@@ -118,6 +118,29 @@ function readSelectedLeadFromQuery() {
   }
 }
 
+const CRM_LOGIN_PATH = "/metalworks-crm/login/";
+const CRM_CACHED_LEAD_DATA_KEYS = [
+  CRM_DASHBOARD_CACHE_KEY,
+  CRM_LEAD_DETAIL_CACHE_KEY,
+  CRM_SELECTED_LEAD_STORAGE_KEY,
+  CRM_SELECTED_APPLICANT_STORAGE_KEY,
+];
+const CRM_SERVICE_WORKER_READY_TIMEOUT_MS = 4000;
+
+function clearCachedCrmLeadData() {
+  CRM_CACHED_LEAD_DATA_KEYS.forEach((key) => writeStoredJson(key, null));
+}
+
+function redirectToCrmLogin() {
+  clearCachedCrmLeadData();
+  const returnTarget = `${window.location.pathname || ""}${window.location.search || ""}`;
+  window.location.href = `${CRM_LOGIN_PATH}?next=${encodeURIComponent(returnTarget)}`;
+}
+
+function isUnauthorizedError(error) {
+  return Number(error?.status || 0) === 401;
+}
+
 function syncSelectedLeadUrl(leadId = "") {
   try {
     const url = new URL(window.location.href);
@@ -307,6 +330,10 @@ function normalizeCrmMobilePane(value = "") {
   return "inbox";
 }
 
+// Lead requested via ?lead= on page load (e.g. from a push notification). It stays selected
+// even when the current filters hide it from the visible list.
+const CRM_DEEP_LINKED_LEAD_ID = readSelectedLeadFromQuery();
+
 const state = {
   me: null,
   dashboard: null,
@@ -340,6 +367,7 @@ const state = {
     status: "",
     role: "",
   },
+  leadFormDirty: false,
   pushConfig: null,
   pushRegistration: null,
   pushSubscription: null,
@@ -1038,7 +1066,11 @@ async function registerCrmServiceWorker() {
   const registration = await navigator.serviceWorker.register(CRM_SERVICE_WORKER_PATH, {
     scope: CRM_SERVICE_WORKER_SCOPE,
   });
-  state.pushRegistration = await navigator.serviceWorker.ready;
+  // serviceWorker.ready never resolves when this page is outside the worker scope.
+  state.pushRegistration = await Promise.race([
+    navigator.serviceWorker.ready,
+    wait(CRM_SERVICE_WORKER_READY_TIMEOUT_MS).then(() => registration),
+  ]);
   registration.update().catch(() => null);
   return state.pushRegistration;
 }
@@ -1235,7 +1267,13 @@ function rememberSelectedView(view = "leads") {
 }
 
 function rememberSelectedLead(leadId = "") {
-  state.selectedLeadId = String(leadId || "").trim();
+  const nextLeadId = String(leadId || "").trim();
+
+  if (nextLeadId !== state.selectedLeadId) {
+    state.leadFormDirty = false;
+  }
+
+  state.selectedLeadId = nextLeadId;
   writeStoredJson(CRM_SELECTED_LEAD_STORAGE_KEY, state.selectedLeadId || "");
   if (state.view === "leads") {
     syncSelectedLeadUrl(state.selectedLeadId);
@@ -1492,7 +1530,7 @@ function handleCrmError(error, { fallbackMessage = "", allowRedirect = true } = 
   console.error(error);
 
   if (Number(error?.status || 0) === 401 && allowRedirect) {
-    window.location.href = "/metalworks-crm/login/";
+    redirectToCrmLogin();
     return;
   }
 
@@ -3036,12 +3074,17 @@ function renderLeadFilters(dashboard) {
   }
 
   if (statusInput) {
+    const currentStatusValue = statusInput.value || state.leadDetail?.lead?.status || "";
     statusInput.innerHTML = statusOptions
       .map(
         (item) =>
           `<option value="${escapeHtml(item.value)}">${escapeHtml(item.label)}</option>`,
       )
       .join("");
+
+    if (statusOptions.some((item) => item.value === currentStatusValue)) {
+      statusInput.value = currentStatusValue;
+    }
   }
 
   if (serviceFilter) {
@@ -4000,6 +4043,15 @@ function renderApplicantDetail(detail = null) {
 }
 
 function renderLeadDetail(detail = null) {
+  const previousLeadId = state.leadDetail?.lead?.id || "";
+  // Keep unsaved edits when a background refresh re-renders the same lead.
+  const preserveFormFields =
+    state.leadFormDirty && Boolean(detail?.lead?.id) && detail.lead.id === previousLeadId;
+
+  if (!preserveFormFields) {
+    state.leadFormDirty = false;
+  }
+
   state.leadDetail = detail;
 
   if (!detail?.lead) {
@@ -4183,7 +4235,7 @@ function renderLeadDetail(detail = null) {
     }
   `;
 
-  if (detailForm) {
+  if (detailForm && !preserveFormFields) {
     detailForm.elements.fullName.value = lead.fullName || "";
     detailForm.elements.phoneDisplay.value = lead.phoneDisplay || lead.phone || "";
     detailForm.elements.email.value = lead.email || "";
@@ -4333,6 +4385,7 @@ async function saveLeadChanges(
     },
   );
 
+  state.leadFormDirty = false;
   renderLeadDetail(detail);
 
   if (successMessage) {
@@ -4354,10 +4407,13 @@ async function renderLeadSnapshot(dashboard, { fromCache = false } = {}) {
     .concat(Array.isArray(dashboard.leads) ? dashboard.leads : [])
     .concat(Array.isArray(dashboard.completedLeads) ? dashboard.completedLeads : []);
 
-  if (visibleLeads.length) {
+  const keepDeepLinkedLead =
+    Boolean(CRM_DEEP_LINKED_LEAD_ID) && state.selectedLeadId === CRM_DEEP_LINKED_LEAD_ID;
+
+  if (visibleLeads.length || keepDeepLinkedLead) {
     const selectedStillVisible = visibleLeads.some((lead) => lead.id === state.selectedLeadId);
 
-    if (!selectedStillVisible) {
+    if (!selectedStillVisible && !keepDeepLinkedLead) {
       rememberSelectedLead(visibleLeads[0].id);
     }
 
@@ -4370,7 +4426,17 @@ async function renderLeadSnapshot(dashboard, { fromCache = false } = {}) {
         renderLeadDetail(null);
       }
     } else {
-      await loadLeadDetail(state.selectedLeadId);
+      try {
+        await loadLeadDetail(state.selectedLeadId);
+      } catch (error) {
+        if (!keepDeepLinkedLead || selectedStillVisible || Number(error?.status || 0) !== 404) {
+          throw error;
+        }
+
+        // The deep-linked lead no longer exists: fall back to the first visible lead.
+        rememberSelectedLead(visibleLeads[0]?.id || "");
+        await loadLeadDetail(state.selectedLeadId);
+      }
     }
   } else {
     rememberSelectedLead("");
@@ -4498,6 +4564,11 @@ async function loadDashboard() {
     await renderDashboardSnapshot(dashboard);
     return dashboard;
   } catch (error) {
+    if (isUnauthorizedError(error)) {
+      redirectToCrmLogin();
+      throw error;
+    }
+
     if (renderCachedDashboard()) {
       return state.dashboard;
     }
@@ -4517,6 +4588,11 @@ async function loadLeadDetail(leadId) {
     renderLeadDetail(detail);
     return detail;
   } catch (error) {
+    if (isUnauthorizedError(error)) {
+      redirectToCrmLogin();
+      throw error;
+    }
+
     const cachedDetail = readCachedLeadDetail(leadId);
 
     if (cachedDetail?.data) {
@@ -4565,7 +4641,7 @@ async function handleMarkQuoted() {
   }
 
   try {
-    await saveLeadChanges({ status: "quoted" }, { successMessage: "Lead marcado como quoted." });
+    await saveLeadChanges({ status: "quoted" }, { successMessage: "Lead marcado como Cotizado." });
   } catch (error) {
     setDetailFeedback(error.message, "error");
   }
@@ -4884,10 +4960,11 @@ async function setCrmView(view = "leads") {
 }
 
 async function handleLogout() {
+  clearCachedCrmLeadData();
   await apiRequest("/api/metalworks-crm/logout", {
     method: "POST",
   });
-  window.location.href = "/metalworks-crm/login/";
+  window.location.href = CRM_LOGIN_PATH;
 }
 
 function bindFilters() {
@@ -4991,6 +5068,8 @@ function bindDetailActions() {
     }
   };
 
+  detailForm?.addEventListener("input", markLeadFormDirty);
+  detailForm?.addEventListener("change", markLeadFormDirty);
   detailForm?.addEventListener("input", syncDetailFormActions);
   detailForm?.addEventListener("change", syncDetailFormActions);
 
@@ -5005,6 +5084,13 @@ function bindDetailActions() {
       setApplicantDetailTab(button.dataset.crmApplicantDetailTab || "profile");
     });
   });
+}
+
+function markLeadFormDirty(event) {
+  // Any user edit in the lead form pauses re-rendering its fields until save or lead switch.
+  if (event?.target && state.leadDetail?.lead?.id) {
+    state.leadFormDirty = true;
+  }
 }
 
 async function refreshDashboardSafely() {
@@ -5335,7 +5421,7 @@ async function init() {
   }
 
   if (!me.authenticated) {
-    window.location.href = "/metalworks-crm/login/";
+    redirectToCrmLogin();
     return;
   }
 
@@ -5344,9 +5430,10 @@ async function init() {
   persistThemeProfile(me.profile || {}, me.email || "");
   renderResourceHub(me.resourceSections || []);
   renderProspectorCredentials();
-  await loadPushConfig();
   applyMobilePaneLayout();
   setSystemStatus("", "");
+  // Push setup must never block the dashboard (serviceWorker.ready can hang outside the SW scope).
+  loadPushConfig().catch((error) => console.error(error));
   await Promise.all([refreshDashboardSafely(), refreshProspectorsSafely()]);
 
   const refreshWhenSafe = () => {

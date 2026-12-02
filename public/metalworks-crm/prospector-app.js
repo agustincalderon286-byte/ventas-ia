@@ -7,7 +7,11 @@ const PROSPECTOR_QUEUE_DB_NAME = "cmwf_prospector_queue_v1";
 const PROSPECTOR_QUEUE_STORE_NAME = "leadQueue";
 const PROSPECTOR_QUEUE_DB_VERSION = 1;
 const PROSPECTOR_SERVICE_WORKER_PATH = "/metalworks-crm/prospector-sw.js";
-const PROSPECTOR_SERVICE_WORKER_SCOPE = "/metalworks-crm/";
+// Keep the prospector worker on its own scope so it never replaces operator-sw.js
+// (which owns the CRM push handler) on /metalworks-crm/.
+const PROSPECTOR_SERVICE_WORKER_SCOPE = "/metalworks-crm/prospector/";
+const LEGACY_SHARED_SERVICE_WORKER_SCOPE = "/metalworks-crm/";
+const OPERATOR_SERVICE_WORKER_PATH = "/metalworks-crm/operator-sw.js";
 const PROSPECTOR_FLYER_PATH = "/metalworks-crm/assets/prospector-flyer-broken-railing.png";
 const PROSPECTOR_SHELL_CACHE_URLS = [
   "/metalworks-crm/prospector/",
@@ -160,10 +164,37 @@ async function requestProspectorShellCaching(urls = PROSPECTOR_SHELL_CACHE_URLS)
   } catch {}
 }
 
+async function restoreLegacySharedServiceWorker() {
+  // Older builds registered prospector-sw.js on /metalworks-crm/, replacing operator-sw.js and
+  // silently dropping CRM push alerts. Put the operator worker back on that scope (keeps any
+  // existing push subscription, unlike unregistering).
+  try {
+    const legacyScopeUrl = new URL(LEGACY_SHARED_SERVICE_WORKER_SCOPE, window.location.origin).href;
+    const legacyRegistration = await navigator.serviceWorker.getRegistration(
+      LEGACY_SHARED_SERVICE_WORKER_SCOPE,
+    );
+
+    if (!legacyRegistration || legacyRegistration.scope !== legacyScopeUrl) {
+      return;
+    }
+
+    const worker =
+      legacyRegistration.active || legacyRegistration.waiting || legacyRegistration.installing;
+
+    if (worker && String(worker.scriptURL || "").endsWith("/prospector-sw.js")) {
+      await navigator.serviceWorker.register(OPERATOR_SERVICE_WORKER_PATH, {
+        scope: LEGACY_SHARED_SERVICE_WORKER_SCOPE,
+      });
+    }
+  } catch {}
+}
+
 async function registerProspectorServiceWorker() {
   if (!("serviceWorker" in navigator)) {
     return;
   }
+
+  await restoreLegacySharedServiceWorker();
 
   try {
     const registration = await navigator.serviceWorker.register(

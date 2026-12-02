@@ -7,14 +7,24 @@ const OPERATOR_CHAT_HISTORY_STORAGE_KEY = "cmwf_operator_chat_history_v1";
 const OPERATOR_SERVICE_WORKER_PATH = "/metalworks-crm/operator-sw.js";
 const OPERATOR_SERVICE_WORKER_SCOPE = "/metalworks-crm/";
 const OPERATOR_AUTO_REFRESH_MS = 60 * 1000;
+// Same Spanish labels the backend returns as lead.statusLabel.
 const OPERATOR_STATUS_OPTIONS = [
   { value: "new", label: "Nuevo" },
-  { value: "contacted", label: "Contacted" },
-  { value: "quoted", label: "Quoted" },
-  { value: "booked", label: "Booked" },
-  { value: "won", label: "Won" },
-  { value: "lost", label: "Lost" },
-  { value: "archived", label: "Archived" },
+  { value: "contacted", label: "Contactado" },
+  { value: "quoted", label: "Cotizado" },
+  { value: "booked", label: "Agendado" },
+  { value: "won", label: "Ganado" },
+  { value: "lost", label: "Perdido" },
+  { value: "archived", label: "Archivado" },
+];
+const CRM_BUSINESS_TIME_ZONE = "America/Chicago";
+const CRM_LOGIN_PATH = "/metalworks-crm/login/";
+const CRM_CACHED_LEAD_DATA_KEYS = [
+  "cmwf_crm_dashboard_v1",
+  "cmwf_crm_lead_detail_v1",
+  CRM_SELECTED_LEAD_STORAGE_KEY,
+  "cmwf_crm_selected_applicant_v1",
+  OPERATOR_CHAT_HISTORY_STORAGE_KEY,
 ];
 
 function wait(ms) {
@@ -56,6 +66,16 @@ function writeStoredJson(key, value) {
   } catch {}
 }
 
+function clearCachedCrmLeadData() {
+  CRM_CACHED_LEAD_DATA_KEYS.forEach((key) => writeStoredJson(key, null));
+}
+
+function redirectToCrmLogin() {
+  clearCachedCrmLeadData();
+  const returnTarget = `${window.location.pathname || ""}${window.location.search || ""}`;
+  window.location.href = `${CRM_LOGIN_PATH}?next=${encodeURIComponent(returnTarget)}`;
+}
+
 async function apiRequest(url, options = {}) {
   const method = String(options.method || "GET").toUpperCase();
   const retryDelays =
@@ -87,6 +107,10 @@ async function apiRequest(url, options = {}) {
         : {};
 
       if (!response.ok) {
+        if (response.status === 401) {
+          redirectToCrmLogin();
+        }
+
         throw createApiError(
           data.error ||
             (response.status === 401
@@ -141,6 +165,7 @@ function formatDate(value = "") {
   }
 
   return date.toLocaleString("en-US", {
+    timeZone: CRM_BUSINESS_TIME_ZONE,
     month: "short",
     day: "numeric",
     hour: "numeric",
@@ -210,22 +235,52 @@ function buildSmsHref(phoneDigits = "") {
   return phoneDigits ? `sms:+1${phoneDigits}` : "#";
 }
 
+// Copied from app.js: wall-clock parts in the business time zone (backend reads naive
+// datetime-local values as America/Chicago).
+function getBusinessDateTimeParts(value = new Date()) {
+  const date = value instanceof Date ? value : new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return null;
+  }
+
+  const formatter = new Intl.DateTimeFormat("en-US", {
+    timeZone: CRM_BUSINESS_TIME_ZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+  const parts = formatter.formatToParts(date);
+  const map = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+
+  return {
+    year: Number(map.year || 0),
+    month: Number(map.month || 0),
+    day: Number(map.day || 0),
+    hour: Number(map.hour || 0),
+    minute: Number(map.minute || 0),
+  };
+}
+
 function toDatetimeLocalValue(value = "") {
   if (!value) {
     return "";
   }
 
-  const date = new Date(value);
+  const parts = getBusinessDateTimeParts(value);
 
-  if (Number.isNaN(date.getTime())) {
+  if (!parts) {
     return "";
   }
 
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  const hours = String(date.getHours()).padStart(2, "0");
-  const minutes = String(date.getMinutes()).padStart(2, "0");
+  const year = String(parts.year).padStart(4, "0");
+  const month = String(parts.month).padStart(2, "0");
+  const day = String(parts.day).padStart(2, "0");
+  const hours = String(parts.hour).padStart(2, "0");
+  const minutes = String(parts.minute).padStart(2, "0");
   return `${year}-${month}-${day}T${hours}:${minutes}`;
 }
 
@@ -863,7 +918,24 @@ async function loadSnapshot({ silent = false } = {}) {
     }
 
     if (state.selectedLeadId) {
-      await loadLeadDetail(state.selectedLeadId);
+      try {
+        await loadLeadDetail(state.selectedLeadId);
+      } catch (error) {
+        if (Number(error?.status || 0) !== 404) {
+          throw error;
+        }
+
+        // Stale selection (?lead= or localStorage) points at a deleted lead: drop it and continue.
+        try {
+          const url = new URL(window.location.href);
+          url.searchParams.delete("lead");
+          window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+        } catch {}
+        persistSelectedLead(
+          snapshot.focusLeads?.[0]?.id || snapshot.agendaLeads?.[0]?.id || "",
+        );
+        await loadLeadDetail(state.selectedLeadId);
+      }
     } else {
       renderDetail(null);
     }
@@ -1109,6 +1181,7 @@ async function handleChatSubmit(event) {
 }
 
 async function handleLogout() {
+  clearCachedCrmLeadData();
   await apiRequest("/api/metalworks-crm/logout", {
     method: "POST",
   });
@@ -1210,7 +1283,7 @@ async function init() {
     await loadPushConfig();
   } catch (error) {
     if (Number(error?.status || 0) === 401) {
-      window.location.href = "/metalworks-crm/login/";
+      redirectToCrmLogin();
       return;
     }
 
