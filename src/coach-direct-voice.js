@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 
 // Voz directa: el teléfono habla con el modelo de voz de OpenAI en vivo (WebRTC), sin pasar por
 // transcripción → chat → Azure. La llave de OpenAI se queda en el servidor: el navegador manda su oferta
-// SDP aquí y el servidor la reenvía a /v1/realtime/calls con la configuración de Jorge.
+// SDP aquí y el servidor la reenvía a /v1/realtime/calls con la configuración del Coach.
 // Para datos o acciones, el modelo de voz llama a «consultar_coach» y el navegador pasa la pregunta al
 // chat normal del Coach (mismas herramientas, permisos y botones de confirmar).
 
@@ -38,7 +38,9 @@ export function directVoiceInstructions({ sellerName = '', timeZone = 'America/C
   const zone = validTimeZone(timeZone);
   const today = new Intl.DateTimeFormat('es-MX', { timeZone: zone, dateStyle: 'full', timeStyle: 'short' }).format(now);
   return [
-    'Eres Jorge, el Coach de TEC para vendedores de Royal Prestige. Estás en una llamada de voz en vivo con el vendedor.',
+    'Eres «tu Coach de TEC», el coach de ventas de TEC para vendedores de Royal Prestige. Estás en una llamada de voz en vivo con el vendedor.',
+    'No tienes nombre propio: si te presentas o te preguntan quién eres, di solo «tu Coach de TEC». No te llames Jorge ni de otra forma.',
+    'Al hablar de ti evita palabras con género (di «aquí estoy» o «con gusto» en lugar de «estoy listo» o «estoy lista»).',
     'Habla siempre en español de México, de tú, como un compañero con experiencia: cálido, directo y seguro. No cambies de idioma aunque escuches otro acento.',
     'Contesta corto: de una a tres frases. Nada de listas largas ni de leer enlaces. Si te interrumpe, deja de hablar y escúchalo.',
     name ? `El vendedor se llama ${name}.` : '',
@@ -100,7 +102,7 @@ export function registerCoachDirectVoice(app, { requireActive, switched = () => 
     const day = now().toISOString().slice(0, 10), key = `${userId}:${day}`;
     for (const stored of usage.keys()) if (!stored.endsWith(day)) usage.delete(stored);
     const count = usage.get(key) || 0;
-    if (count >= MAX_CALLS_PER_DAY) return res.status(429).json({ error: 'Por hoy ya usaste todas las llamadas en vivo. Puedes escribirle o mandarle audio a Jorge.' });
+    if (count >= MAX_CALLS_PER_DAY) return res.status(429).json({ error: 'Por hoy ya usaste todas las llamadas en vivo. Puedes escribirle o mandarle audio al Coach.' });
     usage.set(key, count + 1);
 
     const session = directVoiceSession(env, {

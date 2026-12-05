@@ -1,5 +1,5 @@
-// Voz directa (llamada en vivo con Jorge): solo para las cuentas del piloto, la llave de OpenAI se queda en el
-// servidor y la sesión lleva la voz elegida, las instrucciones de Jorge y la herramienta que consulta al Coach.
+// Voz directa (llamada en vivo con tu Coach de TEC): solo para las cuentas del piloto, la llave de OpenAI se queda en el
+// servidor y la sesión lleva la voz elegida, las instrucciones del Coach y la herramienta que consulta al Coach.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -53,6 +53,9 @@ test('la voz pedida se valida contra la lista y si no, se usa la configurada o m
 test('las instrucciones fijan español, respuestas cortas, la hora del vendedor y no inventar', () => {
   const text = directVoiceInstructions({ sellerName: 'Ana <b>López</b>', timeZone: 'America/Chicago', now: new Date('2026-12-04T18:00:00Z') });
   assert.match(text, /español de México/);
+  assert.match(text, /tu Coach de TEC/);
+  assert.match(text, /No te llames Jorge/);
+  assert.doesNotMatch(text, /Eres Jorge/);
   assert.match(text, /consultar_coach/);
   assert.match(text, /Nunca inventes precios/);
   assert.match(text, /Ana bLópezb/);

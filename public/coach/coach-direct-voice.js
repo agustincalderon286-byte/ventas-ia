@@ -1,6 +1,6 @@
 (() => {
   'use strict';
-  // Llamada en vivo con Jorge: el teléfono habla directo con la voz de OpenAI (WebRTC). Un toque llama y otro
+  // Llamada en vivo con tu Coach de TEC: el teléfono habla directo con la voz de OpenAI (WebRTC). Un toque llama y otro
   // cuelga; se le puede interrumpir. Cuando hace falta un dato o una acción, la voz pide «consultar_coach» y aquí
   // se manda esa pregunta al chat normal del Coach, que contesta con sus herramientas y deja sus botones en el chat.
   const PATH = '/api/coach/voz-directa/llamada';
@@ -33,7 +33,7 @@
         item.button.classList.toggle('is-live', live);
         item.button.setAttribute('aria-pressed', live ? 'true' : 'false');
         item.button.disabled = !live && (demoRecording || recording);
-        item.button.title = live ? 'Colgar la llamada con Jorge' : demoRecording ? 'Mientras grabas la demo, escríbele a Jorge' : 'Hablar en vivo con Jorge';
+        item.button.title = live ? 'Colgar la llamada con tu Coach' : demoRecording ? 'Mientras grabas la demo, escríbele al Coach' : 'Hablar en vivo con tu Coach';
         item.button.setAttribute('aria-label', item.button.title);
         item.form.classList.toggle('is-live-call', live);
         item.panel.hidden = !live && !notice;
@@ -97,7 +97,7 @@
       }
       toolRunning = false; lastActivity = Date.now();
       send({ type: 'response.create' });
-      status('Jorge está hablando');
+      status('Tu Coach está hablando');
     }
 
     function onEvent(event) {
@@ -111,9 +111,9 @@
           break;
         case 'response.output_audio_transcript.delta':
           lastActivity = Date.now();
-          if (!caption.startsWith('Jorge: ')) caption = 'Jorge: ';
+          if (!caption.startsWith('Coach: ')) caption = 'Coach: ';
           caption += event.delta || '';
-          if (!toolRunning) statusText = 'Jorge está hablando';
+          if (!toolRunning) statusText = 'Tu Coach está hablando';
           render();
           break;
         case 'output_audio_buffer.stopped':
@@ -139,7 +139,7 @@
       if (phase !== 'idle' || demoRecording) return;
       const mine = ++token;
       notice = ''; phase = 'connecting'; handledCalls.clear(); caption = '';
-      status('Llamando a Jorge…');
+      status('Llamando a tu Coach…');
       onCallChange(true);
       // El reproductor se crea dentro del toque para que el navegador deje sonar la voz.
       player = document.createElement('audio');
@@ -161,7 +161,7 @@
           phase = 'live'; startedAt = lastActivity = Date.now();
           send({ type: 'session.update', event_id: TRANSCRIPTION_EVENT, session: { type: 'realtime', audio: { input: { transcription: { model: 'gpt-realtime-whisper', language: 'es' } } } } });
           send({ type: 'response.create', response: { instructions: 'Saluda al vendedor por su nombre en una sola frase corta y pregúntale en qué le ayudas.' } });
-          status('Jorge está hablando');
+          status('Tu Coach está hablando');
           keepAwake(mine);
           timer = window.setInterval(tick, 1000);
         });
@@ -238,7 +238,7 @@
 
     window.addEventListener('tec:demo-recording', event => {
       demoRecording = event.detail?.recording === true;
-      if (demoRecording && phase !== 'idle') hangup('Estás grabando la demo: colgué la llamada. Escríbele a Jorge mientras tanto.');
+      if (demoRecording && phase !== 'idle') hangup('Estás grabando la demo: colgué la llamada. Escríbele al Coach mientras tanto.');
       else render();
     });
     window.addEventListener('tec:coach-session-change', () => { if (phase !== 'idle') hangup('Cambiaste de conversación y colgué la llamada.'); });
