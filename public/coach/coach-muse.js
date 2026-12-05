@@ -4,15 +4,16 @@
   // · tarjetas «Conectar» dentro del chat que regresan al mismo chat y siguen con lo que pediste;
   // · «Tu día», la primera pantalla, con tarjetas que se arman solas con tus datos de TEC;
   // · una barra de abajo con cuatro botones: Tu día, Coach, Cierre y Más.
-  const RESUME_KEY = 'tec-muse-resume', LAST_KEY = 'tec-muse-last-question', SUMMARY_PATH = '/api/coach/conexiones/resumen';
+  const RESUME_KEY = 'tec-muse-resume', LAST_KEY = 'tec-muse-last-question', SUMMARY_PATH = '/api/coach/conexiones/resumen',
+    LOGO_PATH = '/coach/assets/google/', LOGO_VERSION = '20261206';
   // Las tarjetas ya no se esconden ni se califican: se borra lo que quedó guardado de antes para que todas vuelvan a salir.
   const OLD_KEYS = ['tec-muse-hidden', 'tec-muse-liked'];
   const RESUME_MS = 20 * 60 * 1000, REFRESH_MS = 5 * 60 * 1000, RETRY_FIRST_MS = 30 * 1000, RETRY_MS = 2 * 60 * 1000;
   const SERVICES = {
-    gmail: { name: 'Gmail', inline: 'tu Gmail', why: 'Para leer tus correos y los avisos de HyCite.', glyph: 'M4 7l8 6 8-6M4 6h16v12H4z' },
-    calendar: { name: 'Google Calendar', inline: 'tu Google Calendar', why: 'Para ver tus citas y agendar nuevas.', glyph: 'M5 6h14v13H5zM5 10h14M9 4v4M15 4v4' },
-    sheets: { name: 'Tu hoja de Google', inline: 'tu hoja de Google', why: 'Para leer tus leads, referidos y la agenda del telemarketing.', glyph: 'M5 4h14v16H5zM5 9h14M5 14h14M10 9v11' },
-    contacts: { name: 'Contactos de Google', inline: 'tus Contactos de Google', why: 'Para encontrar a tus clientes por su nombre.', glyph: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM5 20a7 7 0 0 1 14 0' }
+    gmail: { logo: 'gmail', name: 'Gmail', inline: 'tu Gmail', why: 'Para leer tus correos y los avisos de HyCite.', glyph: 'M4 7l8 6 8-6M4 6h16v12H4z' },
+    calendar: { logo: 'calendar', name: 'Google Calendar', inline: 'tu Google Calendar', why: 'Para ver tus citas y agendar nuevas.', glyph: 'M5 6h14v13H5zM5 10h14M9 4v4M15 4v4' },
+    sheets: { logo: 'sheets', name: 'Google Sheets', inline: 'tu hoja de Google', why: 'Para leer tus leads, referidos y la agenda del telemarketing.', glyph: 'M5 4h14v16H5zM5 9h14M5 14h14M10 9v11' },
+    contacts: { logo: 'contacts', name: 'Contactos de Google', inline: 'tus Contactos de Google', why: 'Para encontrar a tus clientes por su nombre.', glyph: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM5 20a7 7 0 0 1 14 0' }
   };
   const SERVICE_OF_RESULT = { connected: 'gmail', sendEnabled: 'gmail', calendarConnected: 'calendar', availabilityConnected: 'calendar',
     availabilityMissing: 'calendar', contactsConnected: 'contacts', sheetsConnected: 'sheets', sheetsCreated: 'sheets', sheetsMapped: 'sheets', sheetsImported: 'sheets' };
@@ -39,7 +40,11 @@
     for (const item of items.filter(entry => Object.hasOwn(SERVICES, entry.id)).slice(0, 4)) {
       const id = item.id, service = SERVICES[id];
       const card = el('div', 'muse-connect-card' + (item.connected ? ' is-connected' : ''));
-      const badge = el('span', 'muse-connect-icon'); badge.append(icon(service.glyph));
+      // El logo oficial de cada servicio de Google, guardado dentro de TEC (carga rápido y sin pedirle nada a Google).
+      const badge = el('span', 'muse-connect-icon is-logo');
+      const logo = el('img'); logo.src = LOGO_PATH + service.logo + '.png?v=' + LOGO_VERSION; logo.alt = ''; logo.width = 32; logo.height = 32; logo.decoding = 'async';
+      logo.addEventListener('error', () => { badge.classList.remove('is-logo'); badge.replaceChildren(icon(service.glyph)); }, { once: true });
+      badge.append(logo);
       const copy = el('div', 'muse-connect-copy');
       copy.append(el('strong', '', service.name), el('small', '', service.why));
       card.append(badge, copy);

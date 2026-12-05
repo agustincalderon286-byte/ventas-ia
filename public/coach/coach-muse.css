@@ -14,6 +14,9 @@
 .muse-connect-card{display:grid;grid-template-columns:40px minmax(0,1fr);align-items:center;gap:10px;padding:12px;border:1px solid #d5e0ed;border-radius:16px;background:#fff;text-align:left}
 .muse-connect-icon{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:#edf3fa;color:#18374f}
 .muse-connect-icon svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.muse-connect-icon.is-logo{background:#fff;box-shadow:inset 0 0 0 1px #e3e9f1}
+.muse-connect-icon img{display:block;width:28px;height:28px;object-fit:contain}
+.muse-connect-card.is-connected .muse-connect-icon.is-logo{background:#fff}
 .muse-connect-copy{display:grid;gap:2px;min-width:0}
 .muse-connect-copy strong{font-size:.92rem;line-height:1.25;color:#102b4e}
 .muse-connect-copy small{display:block;font-size:.76rem;color:#5d7287;line-height:1.35}
@@ -129,3 +132,11 @@ html[data-tec-muse-style] .coach-app-body.tec-compact-page{padding-top:env(safe-
 .muse-more{overflow-y:auto}
 .muse-resume-actions{display:grid;gap:8px;margin-top:10px}
 .muse-resume-actions .muse-feed-action{justify-content:center}
+/* Con espacio (≥ 320 px), cada cuenta va en una sola fila con el botón a la derecha, como la lista de Muse;
+   en un chat angosto el botón baja a su propia fila para que el texto no se encime. */
+.muse-connect-list{container-type:inline-size}
+@container (min-width:320px){
+  .muse-connect-card{grid-template-columns:40px minmax(0,1fr) auto}
+  .muse-connect-button{grid-column:auto;width:auto;min-height:44px;padding:8px 16px;white-space:nowrap}
+  .muse-connect-done{grid-column:auto;white-space:nowrap}
+}
