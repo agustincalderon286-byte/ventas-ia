@@ -215,3 +215,22 @@ test('la ficha por identidad entrega la versión vigente de la fila y el teléfo
   rows[0].fullName='Lidia Otra';
   await assert.rejects(tools.card(seller,first.identityKey),/fila/);
 });
+
+test('las fechas de la Agenda se leen día/mes/año como las escribe el telemarketing (auditoría 5-dic)', async () => {
+  const { agendaDate } = await import('../src/coach-sheets-tools.js');
+  assert.equal(agendaDate('5/12/26'), '2026-12-05');
+  assert.equal(agendaDate('15/12/26'), '2026-12-15');
+  assert.equal(agendaDate('15/12/2026'), '2026-12-15');
+  assert.equal(agendaDate('05-12-2026'), '2026-12-05');
+  assert.equal(agendaDate('5.12.26'), '2026-12-05');
+  assert.equal(agendaDate('2026-12-05'), '2026-12-05');
+  assert.equal(agendaDate(46361), '2026-12-05');
+  for (const bad of ['31/02/26', '12/13/26', 'mañana', '']) assert.equal(agendaDate(bad), '', bad);
+});
+
+test('la Hoja TEC nueva queda en español de México y valida la fecha de la Agenda', async () => {
+  const { tecSheetCreateBody, tecSheetRequests } = await import('../src/coach-sheets-template.js');
+  assert.equal(tecSheetCreateBody().properties.locale, 'es_MX');
+  const requests = typeof tecSheetRequests === 'function' ? tecSheetRequests() : [];
+  if (requests.length) assert.ok(requests.some(r => r.setDataValidation?.rule?.condition?.type === 'DATE_IS_VALID'));
+});

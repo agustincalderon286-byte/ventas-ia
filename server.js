@@ -4401,6 +4401,13 @@ function usuarioPuedeVerTorreControl(userDoc = null) {
   return CONTROL_TOWER_ACCESS_EMAILS.includes(email);
 }
 
+// Correos que dan acceso a datos de todos (Torre) o acceso completo sin pago (prueba): nadie puede crear
+// una cuenta o subcuenta nueva con ellos; se entregan por administración.
+function correoReservadoParaAdministracion(correo = "") {
+  const normalizado = normalizarEmail(correo);
+  return Boolean(normalizado) && (CONTROL_TOWER_ACCESS_EMAILS.includes(normalizado) || coachTieneAccesoDePrueba(normalizado));
+}
+
 function coachTieneAccesoTotal(userDoc = null) {
   if (!userDoc) {
     return false;
@@ -29436,6 +29443,12 @@ app.post("/api/coach/team/seats", async (req, res) => {
 
   if (!email) {
     return responderCoachError(res, 400, "El correo de la subcuenta es requerido.");
+  }
+
+  // Un correo de administrador o de prueba da permisos por sí solo: solo un administrador de la Torre
+  // puede crear una subcuenta con él.
+  if (correoReservadoParaAdministracion(email) && !usuarioPuedeVerTorreControl(auth.user)) {
+    return responderCoachError(res, 403, "Ese correo está reservado para administración. Usa otro correo para la subcuenta.");
   }
 
   try {

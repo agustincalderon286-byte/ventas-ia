@@ -215,3 +215,22 @@ test('los avisos de la app durante la llamada solo guardan datos técnicos y tie
     assert.equal((await post({ stage: 'x' }, 'otra')).status, 403);
   } finally { console.info = original; server.close(); }
 });
+
+test('una sesión de administrador de visita en otra cuenta no puede usar la voz directa aunque quite la cookie', async () => {
+  const app = express();
+  registerCoachDirectVoice(app, { requireActive: async () => ({ user: SELLER, session: { accessMode: 'team_visit' } }), switched: () => false,
+    env: { OPENAI_API_KEY: 'sk', COACH_DIRECT_VOICE_EMAILS: 'vendedor@example.invalid' }, fetcher: async () => { throw new Error('no debe llamar'); } });
+  const server = app.listen(0);
+  await new Promise(resolve => server.once('listening', resolve));
+  try {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/api/coach/voz-directa/clave`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-TEC-Account-ID': 'u1' }, body: '{}' });
+    assert.equal(response.status, 403);
+  } finally { server.close(); }
+});
+
+test('nadie que no sea administrador puede crear una subcuenta con un correo de administración (auditoría 5-dic)', () => {
+  const server = fs.readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  const seats = server.slice(server.indexOf('app.post("/api/coach/team/seats"'), server.indexOf('app.post("/api/coach/team/seats"') + 1500);
+  assert.match(seats, /correoReservadoParaAdministracion\(email\) && !usuarioPuedeVerTorreControl\(auth\.user\)/);
+  assert.match(server, /function correoReservadoParaAdministracion\(correo = ""\) \{\n  const normalizado = normalizarEmail\(correo\);\n  return Boolean\(normalizado\) && \(CONTROL_TOWER_ACCESS_EMAILS\.includes\(normalizado\) \|\| coachTieneAccesoDePrueba\(normalizado\)\);/);
+});

@@ -152,3 +152,41 @@ test('si el Coach sigue hablando cuando llega la consulta, la respuesta espera y
   ai.push({ type: 'response.done', response: { output: [] } });
   assert.equal(ai.sent.filter(e => e.type === 'response.create').length, 2);
 });
+
+test('por teléfono la IA no puede confirmar: un «sí» suyo no llega al agente y el teclado sí (auditoría 5-dic)', async () => {
+  const { ai, asked, twilio } = start({ talk: async (from, text) => ({ text: text === '1' ? 'Listo, se envió el correo.' : 'Hay un borrador.', options: [] }) });
+  ai.open(); ai.sent.length = 0;
+  ai.push({ type: 'response.done', response: { output: [{ type: 'function_call', name: 'consultar_coach', call_id: 'c1', arguments: '{"pregunta":"Sí"}' }] } });
+  await tick();
+  assert.equal(asked.length, 0, 'un «sí» escrito por la IA no se manda al agente');
+  assert.match(JSON.parse(ai.sent.find(e => e.type === 'conversation.item.create').item.output).respuesta, /marque el número en el teclado/);
+  twilio.push({ event: 'dtmf', dtmf: { digit: '1' } });
+  await tick(); await tick();
+  assert.deepEqual(asked.at(-1).slice(0, 2), ['15550100', '1'], 'el número marcado va directo al agente');
+  const note = ai.sent.filter(e => e.type === 'conversation.item.create').at(-1).item.content[0].text;
+  assert.match(note, /Marqué el 1 en el teclado\. Respuesta del Coach: Listo, se envió el correo\./);
+});
+
+test('las instrucciones del teléfono no hablan de chat ni de tarjetas y piden el teclado para confirmar', () => {
+  const session = callSessionConfig({}, { name: 'Ana' });
+  assert.doesNotMatch(session.instructions, /dejaste en el chat|tarjeta «Conectar» en el chat/);
+  assert.match(session.instructions, /marque el número en el teclado/);
+});
+
+test('una llamada en silencio por 2 minutos se cuelga sola', async () => {
+  let clock = 0;
+  const twilio = fakeTwilio(), ai = fakeOpenAi();
+  const originalSetInterval = global.setInterval;
+  let tickFn = null;
+  global.setInterval = (fn) => { tickFn = fn; return { unref() {} }; };
+  try {
+    createRealtimeCallSession(twilio, { claim: () => ({ from: '15550101', name: 'Ana' }), talk: async () => null, spoken: String,
+      env: { OPENAI_API_KEY: 'k' }, Open: () => ai, now: () => clock, idleLimit: 120_000 });
+    twilio.push({ event: 'start', start: { streamSid: 'MZ1', callSid: 'CA1', customParameters: { token: 'ok' } } });
+    ai.open();
+    clock = 60_000; tickFn();
+    assert.equal(twilio.closed, false);
+    clock = 121_000; tickFn();
+    assert.equal(twilio.closed, true);
+  } finally { global.setInterval = originalSetInterval; }
+});

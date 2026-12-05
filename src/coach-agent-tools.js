@@ -114,6 +114,8 @@ export function localStamp(value, zone) {
 
 function failure(error, conexion) {
   if (error?.reauthorize || error?.reconnect) return {estado:'renovar_permiso',conexion,nota:'Google pide volver a autorizar esta cuenta en Mis conexiones.'};
+  // Un 403 por límite de Google (rateLimitExceeded) no es «no conectado»: es esperar un momento.
+  if (error?.status===403 && /rate ?limit|quota|userRateLimitExceeded|rateLimitExceeded/i.test(String(error?.reason || error?.code || error?.message || ''))) return {estado:'fallo',nota:'Google alcanzó temporalmente su límite. No se leyó nada; intenta en un momento.'};
   if (error?.status===403) return missing(conexion,clean(error.message) || 'Esta cuenta no tiene acceso.');
   if (error?.status===422 || error?.status===409 || error?.status===400) return invalid(clean(error.message) || 'Google rechazó la consulta.');
   if (error?.status===429) return {estado:'fallo',nota:'Google alcanzó temporalmente su límite. No se leyó nada.'};
@@ -175,7 +177,9 @@ export function createAgentTools({config,calendar,store,gmail,syncSales,sheets,s
         catch (error) {
           console.warn('[sheets] Acceso a la hoja falló:', Number(error?.status) || 'sin estado', error?.reauthorize ? 'renovar permiso' : clean(error?.message,120));
           if (error?.reauthorize) return {problem:failure(error,'sheets')};
-          return {problem:missing('sheets',clean(error?.message) || 'El vendedor no ha conectado su hoja en Mis conexiones.')};
+          // Solo «no conectada» si de verdad no hay hoja conectada (409). Una falla de Google o de la red no lo es.
+          if (Number(error?.status)===409 || Number(error?.status)===404) return {problem:missing('sheets',clean(error?.message) || 'El vendedor no ha conectado su hoja en Mis conexiones.')};
+          return {problem:{estado:'fallo',nota:'No pude leer la hoja en este momento (Google o la red no respondieron). No se leyó nada; intenta de nuevo en un momento.'}};
         }
         const {token,grant,...workbook}=book;
         sheetContext={owner:actor.owner,session:actor.session,grant,workbook,access:token,sellerName:actor.name,
@@ -515,6 +519,8 @@ export function createAgentTools({config,calendar,store,gmail,syncSales,sheets,s
             direccion:r.address ? marker('dir','agenda:'+r.row,clean(r.address,240)) : 'sin dirección'});
         }
         return {estado:'ok',zona:actor.zone,total:data.rows.length,...(data.rows.length>25 && {omitidas:data.rows.length-25}),
+          ...(data.unreadable?.length && {fechasIlegibles:data.unreadable.map(item=>({fila:item.row,cliente:clean(item.client,80),escrito:clean(item.written,20)})),
+            notaFechas:'Estas citas sin resultado tienen una fecha que no se entiende (debe ser día/mes/año). Avísale al vendedor para que las corrijan en la hoja.'}),
           nota:'Una cita «nueva» es la que no tiene resultado y todavía no está en el calendario. Para pasarla al calendario usa preparar_cita con el nombre del cliente, su día y su hora (60 minutos, tipo demo). Para anotar cómo le fue usa preparar_resultado_cita con su ref. '+markerNote,citas};
       },
 

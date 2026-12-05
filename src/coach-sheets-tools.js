@@ -90,10 +90,17 @@ function contactOf({row,key,id},followup,withPhone=false) {
 }
 
 // Fecha y hora de la Agenda: Sheets entrega días desde el 30/12/1899 y horas como fracción del día.
-function agendaDate(value) {
+// El telemarketing escribe día/mes/año, a veces con el año en dos cifras («5/12/26») o con guiones o puntos.
+export function agendaDate(value) {
   if (typeof value==='number' && value>=1 && value<2958466) return new Date(Date.UTC(1899,11,30)+Math.floor(value)*86400000).toISOString().slice(0,10);
-  const m=/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text(value));
-  return m ? m[3]+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0') : '';
+  const raw=text(value);
+  const iso=/^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(raw);
+  const m=iso ? [null,iso[3],iso[2],iso[1]] : /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2}|\d{4})$/.exec(raw);
+  if (!m) return '';
+  const year=m[3].length===2 ? 2000+Number(m[3]) : Number(m[3]), month=Number(m[2]), day=Number(m[1]);
+  const date=new Date(Date.UTC(year,month-1,day));
+  if (month<1 || month>12 || date.getUTCDate()!==day) return '';
+  return date.toISOString().slice(0,10);
 }
 function agendaTime(value) {
   if (typeof value==='number' && value>=0) {
@@ -356,11 +363,13 @@ export function createCoachSheetTools({google=createSheetsGoogle(),transfer=crea
       const values=await google.rangeValues(ctx.access,ctx.workbook,"'Agenda'!A1:M"+Math.min(tabs.agenda.gridProperties?.rowCount || 2000,5000),true);
       await check(ctx);
       if (AGENDA_HEADERS.some((h,i)=>fold(values[0]?.[i])!==fold(h))) return null;
-      const rows=[];
+      const rows=[], unreadable=[];
       for (const [i,raw] of values.slice(1).entries()) {
         const cells=Array.from({length:13},(_,c)=>raw?.[c] ?? '');
         if (!text(cells[4])) continue;
         const date=agendaDate(cells[0]), time=agendaTime(cells[1]);
+        // Una cita con fecha que no se entiende no se esconde: se avisa para que la corrijan en la hoja.
+        if (!date && text(cells[0]) && !text(cells[9])) unreadable.push({row:i+2,client:text(cells[4]),written:text(cells[0]).slice(0,20)});
         if ((from && (!date || date<from)) || (to && (!date || date>to))) continue;
         const row={row:i+2,date,time,seller:text(cells[2]),telemarketer:text(cells[3]),client:text(cells[4]),phone:text(cells[5]),
           address:text(cells[6]),origin:text(cells[7]),notes:text(cells[8]).slice(0,400),result:text(cells[9]),
@@ -368,7 +377,7 @@ export function createCoachSheetTools({google=createSheetsGoogle(),transfer=crea
         row.key=hash([scope(ctx),row.row,row.client,row.date,row.time,row.result,row.sale,row.referrals,row.sellerNotes]);
         rows.push(row);
       }
-      return {sheetId:tabs.agenda.sheetId,rows};
+      return {sheetId:tabs.agenda.sheetId,rows,unreadable:unreadable.slice(0,10)};
     },
 
     // Prepara, sin escribir, el resultado de una cita de la Agenda: resultado, venta, referidos y una nota del vendedor.

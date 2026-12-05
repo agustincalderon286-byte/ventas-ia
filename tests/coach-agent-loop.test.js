@@ -372,7 +372,8 @@ test('el asistente se aparta cuando no le toca: piloto, flujos abiertos, exclusi
   assert.equal(await seller({run:never}).ask('que tengo mañana',{coachTimeZone:'Marte/Base'}),null);
   assert.equal(await seller({run:never}).ask('No leas nada de mis cuentas, no revises.'),null);
   assert.equal(await seller({run:never}).ask('x'.repeat(2001)),null);
-  assert.equal(await seller({run:never,allow:false}).ask('que tengo mañana'),null);
+  // Sin presupuesto: no llama al modelo y avisa en vez de apagarse en silencio.
+  assert.match((await seller({run:never,allow:false}).ask('que tengo mañana')).respuesta,/ya usaste todo el asistente/);
   assert.equal(await seller({run:never,consented:false}).ask('que tengo mañana'),null);
   assert.equal(await seller({run:never,live:false}).ask('que tengo mañana'),null);
   assert.equal(await seller({run:never}).ask('ponle que llevo el regalo',{coachDraftFocus:'mail'}),null);
@@ -387,7 +388,8 @@ test('el asistente se aparta cuando no le toca: piloto, flujos abiertos, exclusi
   assert.ok(filtered[0].includes('consultar_agenda'));
 
   const handed=seller({run:async()=>({handoff:'consejo',trace:[],usage:{inputTokens:8,cachedInputTokens:0,outputTokens:2}})});
-  assert.equal(await handed.ask('que le digo a un cliente que lo va a pensar'),null);
+  // Un consejo va directo al Coach clásico: el asistente avisa para que no se consulte a los demás asistentes.
+  assert.deepEqual(await handed.ask('que le digo a un cliente que lo va a pensar'),{coachAdvice:true});
   assert.equal(handed.charged.length,1);
   assert.equal(handed.saved.length,0);
   assert.equal(await seller({run:async()=>{throw new AgentUnavailable('x');}}).ask('que tengo mañana'),null);
@@ -501,4 +503,35 @@ test('el ciclo anota la búsqueda y la calculadora entre lo consultado', async()
   const rejected=async()=>new Response(JSON.stringify({error:{code:'invalid_tool',param:'tools[1]',message:'texto que no se registra'}}),{status:400});
   await assert.rejects(runAgentLoop({model:'gpt-6-luna',instructions:'x',input:[],tools:[],execute:async()=>({}),fetchImpl:rejected,apiKey:'k'}),
     error=>error.status===400 && error.code==='invalid_tool' && error.param==='tools[1]' && !JSON.stringify(error).includes('texto'));
+});
+
+test('un «ya lo anoté» falso se corrige aunque el asistente solo haya leído (auditoría 5-dic)',async()=>{
+  for (const [asked,claim] of [
+    ['anota que Ana no contestó','Listo, ya lo anoté en la ficha de Ana.'],
+    ['agéndale a Ana el jueves','Te agendé a Ana el jueves a las 5.'],
+    ['guarda la nota de Ana','Guardé la nota en su ficha.'],
+    ['manda el mensaje a Ana','Le envié el mensaje a Ana.'],
+    ['anota que Ana no contestó','Hecho, la nota está guardada en su ficha.'],
+    ['agenda la demo de Ana','Cita creada para el jueves.']
+  ]) {
+    const attempts=[];
+    const reply=await seller({run:async options=>{attempts.push(options.input);
+      return attempts.length===1 ? done(claim,[{name:'buscar_referidos',estado:'ok'}])
+        : done('Te dejé lista la nota para que la confirmes con el botón.',[{name:'buscar_referidos',estado:'ok'},{name:'preparar_nota',estado:'ok'}]);}}).ask(asked);
+    assert.equal(attempts.length,2,'se pidió corregir: '+claim);
+    assert.match(reply.respuesta,/^Te dejé lista la nota/);
+  }
+  // Preguntar o describir lo que ya existe no es un reclamo falso.
+  for (const [asked,text] of [['qué tengo mañana','Mañana tu cita con Ana quedó agendada a las 5.'],['busca a Ana','¿Quieres que lo anote en su ficha?']]) {
+    const attempts=[];
+    await seller({run:async options=>{attempts.push(1);return done(text,[{name:'consultar_agenda',estado:'ok'}]);}}).ask(asked);
+    assert.equal(attempts.length,1,text);
+  }
+});
+
+test('preguntas sobre sus propias ventas o agenda no se van al Coach del catálogo (auditoría 5-dic)', async () => {
+  const { catalogOnly } = await import('../src/coach-agent-seller.js');
+  for (const q of ['¿Cuántas ollas vendí este mes?','¿Quién compró filtro este mes?','¿Cuánto vale la venta de Hy Cite que me llegó hoy?','¿Cuánto enganche dio Pedro en su compra?','Vale, ¿qué tengo mañana?'])
+    assert.equal(catalogOnly(q), false, q);
+  for (const q of ['¿Cuánto cuesta la Power Blender?','¿Qué garantía tienen las ollas?']) assert.equal(catalogOnly(q), true, q);
 });

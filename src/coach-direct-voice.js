@@ -36,7 +36,9 @@ function validTimeZone(value) {
   try { new Intl.DateTimeFormat('es-MX', { timeZone: zone }); return zone; } catch { return 'America/Chicago'; }
 }
 
-export function directVoiceInstructions({ sellerName = '', timeZone = 'America/Chicago', now = new Date(), native = false } = {}) {
+// channel: 'web' (página), 'app' (app de iPhone) o 'phone' (línea telefónica: no hay pantalla ni chat).
+export function directVoiceInstructions({ sellerName = '', timeZone = 'America/Chicago', now = new Date(), native = false, channel = native ? 'app' : 'web' } = {}) {
+  const phone = channel === 'phone';
   const name = String(sellerName || '').replace(/[^\p{L}\p{M} .'-]/gu, '').trim().slice(0, 60);
   const zone = validTimeZone(timeZone);
   const today = new Intl.DateTimeFormat('es-MX', { timeZone: zone, dateStyle: 'full', timeStyle: 'short' }).format(now);
@@ -51,9 +53,15 @@ export function directVoiceInstructions({ sellerName = '', timeZone = 'America/C
     'Contesta tú directo cuando sea práctica o consejo general: ánimo, cómo abrir o llevar una demo, manejar objeciones, cerrar, practicar un diálogo haciendo de cliente.',
     'Usa la herramienta consultar_coach, con lo que pidió en sus propias palabras, cada vez que necesite un dato real o una acción: sus citas, agenda, leads, clientes, referidos, la hoja del 4 en 14, sus correos, Mi día, metas, ventas; precios, productos, garantías, planes de pago, promociones o el catálogo; o agendar, guardar, anotar, mover, borrar o preparar algo.',
     'Antes de usar la herramienta di algo muy corto, como «Déjame revisar». Nunca inventes precios, datos de clientes ni citas.',
-    'Cuando la herramienta conteste, resume en voz lo importante en máximo tres frases. Si trae una lista larga, opciones o botones para confirmar, di que se lo dejaste en el chat.',
-    'Nunca digas que algo quedó guardado, agendado o enviado si el resultado de la herramienta no lo dice. Si el resultado pide confirmar en el chat, díselo.',
-    native
+    phone
+      ? 'Cuando la herramienta conteste, resume en voz lo importante en máximo tres frases. Si trae opciones numeradas, dilas con su número y pídele que marque el número en el teclado del teléfono para elegir o confirmar.'
+      : 'Cuando la herramienta conteste, resume en voz lo importante en máximo tres frases. Si trae una lista larga, opciones o botones para confirmar, di que se lo dejaste en el chat.',
+    phone
+      ? 'Nunca digas que algo quedó guardado, agendado o enviado si el resultado de la herramienta no lo dice. Tú nunca confirmas un envío ni una cita: las confirmaciones solo valen marcadas en el teclado por el vendedor.'
+      : 'Nunca digas que algo quedó guardado, agendado o enviado si el resultado de la herramienta no lo dice. Si el resultado pide confirmar en el chat, díselo.',
+    phone
+      ? 'Si el resultado dice que falta conectar algo (su hoja, Gmail, Calendar o Contactos), dile que lo conecte desde la app de TEC en Mis conexiones.'
+      : native
       ? 'Si el resultado dice que falta conectar algo (su hoja, Gmail, Calendar o Contactos), dile que le dejaste la tarjeta «Conectar» en el chat de TEC; que la toque, que la llamada sigue mientras conecta y que al terminar le avisas y sigues con lo que pidió.'
       : 'Si el resultado dice que falta conectar algo (su hoja, Gmail, Calendar o Contactos), dile que le dejaste la tarjeta «Conectar» en el chat, que al tocarla se corta la llamada y que al volver la retoman donde iban.',
     'Calles y ciudades de Estados Unidos dilas como se pronuncian en inglés.'
@@ -101,7 +109,9 @@ export function registerCoachDirectVoice(app, { requireActive, switched = () => 
     res.set('Cache-Control', 'private, no-store');
     const userId = String(auth.user._id);
     if (req.get('X-TEC-Account-ID') !== userId) { res.status(403).json({ error: 'La cuenta cambió. Vuelve a abrir el Coach.' }); return null; }
-    if (!directVoiceAllowed(env, auth.user.email) || switched(req)) { res.status(403).json({ error: 'La voz directa todavía no está activa para esta cuenta.' }); return null; }
+    // Una sesión de administrador «de visita» en otra cuenta se reconoce por el servidor (accessMode), no solo por la cookie.
+    const visiting = switched(req) || auth.session?.accessMode === 'team_visit';
+    if (!directVoiceAllowed(env, auth.user.email) || visiting) { res.status(403).json({ error: 'La voz directa todavía no está activa para esta cuenta.' }); return null; }
     if (!env.OPENAI_API_KEY) { res.status(503).json({ error: 'La voz directa no está disponible en este momento.' }); return null; }
     const day = now().toISOString().slice(0, 10), key = `${userId}:${day}`;
     for (const stored of usage.keys()) if (!stored.endsWith(day)) usage.delete(stored);
@@ -168,7 +178,8 @@ export function registerCoachDirectVoice(app, { requireActive, switched = () => 
       if (!/^[a-z][a-z0-9]{0,24}$/i.test(name)) continue;
       if (typeof value === 'number' && Number.isFinite(value)) detail[name] = Math.round(value * 100) / 100;
       else if (typeof value === 'boolean') detail[name] = value;
-      else if (typeof value === 'string') detail[name] = value.replace(/[^\w .:/-]/g, '').slice(0, 60);
+      // Sin dígitos en el texto: así nunca queda un teléfono en el registro.
+      else if (typeof value === 'string') detail[name] = value.replace(/\d/g, '').replace(/[^\w .:/-]/g, '').slice(0, 60);
     }
     // En una sola línea para que el registro no la corte.
     console.info('Coach native call', stage, JSON.stringify(detail));

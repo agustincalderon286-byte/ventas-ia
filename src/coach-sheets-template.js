@@ -128,7 +128,8 @@ export function tecSheetCreateBody({title=TEC_SHEET_TITLE,timeZone='America/Chic
   const sheet = (sheetId,name,index,rowCount,columnCount,frozenRowCount=0,frozenColumnCount=0) =>
     ({properties:{sheetId,title:name,index,gridProperties:{rowCount,columnCount,frozenRowCount,frozenColumnCount}}});
   const id = TEC_SHEET_IDS;
-  return {properties:{title,locale:'en_US',timeZone},sheets:[
+  // Español de México: «5/12/26» es 5 de diciembre, como lo escribe el telemarketing (en_US lo leía como 12 de mayo).
+  return {properties:{title,locale:'es_MX',timeZone},sheets:[
     sheet(id.guide,'Cómo usar',0,40,1),sheet(id.summary,'Resumen',1,60,9,4),sheet(id.agenda,'Agenda',2,ROWS,13,1),
     sheet(id.referrals,'4 en 14',3,ROWS,17,3),sheet(id.tickets,'Boletas',4,ROWS,27,1,1),sheet(id.legend,'Leyenda de colores',5,20,2),
     sheet(id.lists,'Listas',6,50,8,1)]};
@@ -209,7 +210,8 @@ export function tecSheetRequests({sellerName=''}={}) {
     format(grid(A,1,ROWS,11,12),{numberFormat:{type:'NUMBER',pattern:'0'}},['numberFormat']));
   for (const c of [6,8,12]) req.push(format(grid(A,1,ROWS,c,c+1),{wrapStrategy:'WRAP'},['wrapStrategy']));
   req.push(validate(grid(A,1,ROWS,9,10),listRule('=Listas!$D$2:$D$30')), validate(grid(A,1,ROWS,3,4),listRule('=Listas!$G$2:$G$30')),
-    validate(grid(A,1,ROWS,2,3),listRule('=Listas!$H$2:$H$30')), validate(grid(A,1,ROWS,7,8),choice('4 en 14','Boletas')));
+    validate(grid(A,1,ROWS,2,3),listRule('=Listas!$H$2:$H$30')), validate(grid(A,1,ROWS,7,8),choice('4 en 14','Boletas')),
+    validate(grid(A,1,ROWS,0,1),{condition:{type:'DATE_IS_VALID'},strict:false,showCustomUi:true,inputMessage:'Escribe la fecha como día/mes/año, por ejemplo 15/12/2026.'}));
   [95,80,140,125,140,110,230,85,230,120,90,90,200].forEach((px,i)=>req.push(width(A,i,px)));
 
   // Resumen

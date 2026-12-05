@@ -115,7 +115,8 @@ export function registerCoachConnections(app, { requireActive, switched, config 
     try {
       const auth = await requireActive(req, res);
       if (!auth) return;
-      if (switched(req) || !auth.session?.tokenHash) return res.status(403).send('Abre Mis conexiones desde tu propia sesión.');
+      // «De visita» lo dice el servidor (accessMode); la cookie de regreso es solo una pista más.
+      if (switched(req) || auth.session?.accessMode === 'team_visit' || !auth.session?.tokenHash) return res.status(403).send('Abre Mis conexiones desde tu propia sesión.');
       const id = auth.user._id;
       const session = digest('coach-connections:' + auth.session.tokenHash);
       const email = String(auth.user.email || '').trim().toLowerCase();
@@ -364,6 +365,7 @@ export function registerCoachConnections(app, { requireActive, switched, config 
     }
     if (!direct?.literal && !/^TEC(?:PLAN|PERSON|ROUTE) /.test(args.text) && !/\b[a-f0-9]{12,32}[.!]?\s*$/i.test(args.text)) {
       const looped=await runLoop(args);
+      if (looped?.coachAdvice) return null;
       if (looped) return looped;
     }
     if (!direct?.literal && !/^TECPLAN /.test(args.text)) {

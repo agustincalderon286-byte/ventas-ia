@@ -39,6 +39,12 @@ export function workingStatus(names) {
 const unconfirmed = step => ['ready','retry'].includes(step?.status);
 // El asistente no escribe: cualquier frase en primera persona que dé algo por guardado, agendado o enviado es falsa.
 const claimsDone = /\b(?:ya|listo,?) (?:(?:lo|la|le|te|se|los|las) )?(?:guarde|agende|envie|mande|registre|anote|actualice|reserve|borre|elimine|cancele|movi|reagende|cambie|di de alta)\b|\b(?:ya )?qued(?:o|a|aron) (?:guardad|agendad|registrad|anotad|enviad|actualizad|reservad|borrad|eliminad|cancelad|movid|reagendad|dad[oa] de alta)|\b(?:he|ha sido|fue|fueron) (?:guardad|agendad|registrad|anotad|enviad|actualizad|reservad|borrad|eliminad|cancelad|movid|reagendad)/;
+// Primera persona con acento («anoté», «agendé», «te mandé»): el asistente nunca escribe, así que siempre es falso.
+// Se revisa sin quitar acentos para no confundir «que lo anote» (pregunta) con «lo anoté».
+const claimsDoneFirstPerson = /(?:^|[^\p{L}])(?:guardé|agendé|envié|mandé|registré|anoté|apunté|actualicé|reservé|borré|eliminé|cancelé|moví|reagendé|cambié|creé|di de alta)(?![\p{L}])/iu;
+// Frases sin persona («nota guardada», «está creada», «cita creada»): falsas si el vendedor pidió hacer algo y no se preparó.
+const claimsDonePlain = /\b(?:esta|quedo|queda|quedaron|ya esta|ya quedo) (?:guardad|agendad|registrad|anotad|enviad|actualizad|reservad|borrad|eliminad|cancelad|movid|reagendad|cread)|\b(?:cita|nota|mensaje|correo|alta|recordatorio|seguimiento|demo)s? (?:creada|creado|guardada|guardado|enviada|enviado|agendada|agendado|registrada|registrado|anotada|anotado)\b/;
+const asksToWrite = /\b(?:anota|anotale|apunta|guarda|agenda|agendale|manda|mandale|envia|enviale|registra|cambia|mueve|borra|cancela|da de alta|dale de alta|pon(?:le)?|crea|reagenda)\b/;
 const connectionProblem = ['sin_conexion','renovar_permiso'];
 // Qué conexión falta según la herramienta que no pudo leer: el chat muestra la tarjeta para conectarla ahí mismo.
 const connectionServices = {agenda:'calendar',slots:'calendar',appointment:'calendar',move:'calendar',cancel:'calendar',
@@ -141,9 +147,13 @@ const actionWords=/\b(?:mand[a-z]*|envi[a-z]*|correos?|mails?|whatsapp|mensajes?
 export function connectionAction(text) {
   return actionWords.test(String(text || '').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase());
 }
+// Preguntas sobre SUS ventas, clientes o agenda llevan datos de sus cuentas aunque mencionen un producto.
+const personalWords=/\b(?:vend(?:i|imos|ido|idos|ieron)|compr(?:o|aron)|mis? (?:ventas?|clientes?|pedidos?|ordenes|agenda|demos?)|mi cliente|hy ?cite|me llego|me llegaron|dio de enganche|enganche dio|que tengo|tengo (?:hoy|manana)|hoy|manana|ayer)\b/;
 export function catalogOnly(text) {
-  const folded=String(text || '').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
-  return isProductQuestion(text) && !actionWords.test(folded);
+  // «Vale», «ok» o «bueno» al inicio son muletillas, no el verbo «valer» (precio).
+  const cleaned=String(text || '').replace(/^\s*(?:vale|ok|okay|bueno|va|sale)\s*[,.!]?\s+/i,'');
+  const folded=cleaned.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
+  return isProductQuestion(cleaned) && !actionWords.test(folded) && !personalWords.test(folded);
 }
 
 export function createSellerAgent({config,bindTools,memory,plans,mailContext,inboxToken,budget,consent,reviewLog,readSession,switched,run=runAgentLoop,now=Date.now,log=console.warn}) {
@@ -189,7 +199,9 @@ export function createSellerAgent({config,bindTools,memory,plans,mailContext,inb
       // Sin el permiso vigente del vendedor en Mis conexiones no se envía nada de sus cuentas al modelo.
       if (!await current() || !await consent.accepted(owner)) return null;
       const planRecord=await plans.load(planScope);
-      if (await midFlow(body,owner,session,planRecord?.data) || !await budget.allow(owner)) return null;
+      if (await midFlow(body,owner,session,planRecord?.data)) return null;
+      // Sin presupuesto del mes no se apaga en silencio: se le avisa al vendedor.
+      if (!await budget.allow(owner)) return reply('Este mes ya usaste todo el asistente conectado a tus cuentas (citas, hoja y correo). Te sigo ayudando con consejos y el catálogo; tus cuentas se vuelven a consultar el próximo mes.');
       const record=await memory.load(scope);
       const state={turns:[],refs:{},secrets:{},labels:{},...record?.data};
       const refs={...state.refs};
@@ -228,18 +240,20 @@ export function createSellerAgent({config,bindTools,memory,plans,mailContext,inb
       let result;
       try {
         result=await attempt([]);
-        const problem=result.handoff ? '' : review(result,state);
+        const problem=result.handoff ? '' : review(result,state,text);
         if (problem) {
           const second=await attempt([{role:'assistant',content:result.text},{role:'developer',content:problem}]);
           second.trace=[...result.trace,...second.trace];
           // Una propuesta ya preparada es válida aunque el texto del modelo no lo sea: se entrega con un texto neutro.
-          result=second.handoff || !review(second,state) ? second
+          result=second.handoff || !review(second,state,text) ? second
             : turn.plan.changed || turn.messages?.length ? {...second,text:'Te dejé lista la propuesta.'} : null;
         }
       } finally {
         if (usage.inputTokens || usage.outputTokens) await budget.charge(owner,config.agentModel,usage).catch(()=>{});
       }
-      if (!result || result.handoff) return null;
+      if (!result) return null;
+      // Consejo de ventas: va directo al Coach clásico, sin pasar por los demás asistentes (ahorra dos llamadas de IA).
+      if (result.handoff) return result.handoff==='consejo' ? {coachAdvice:true} : null;
       if (!await current()) return reply('Tu sesión cambió. Abre de nuevo tu Coach.');
       const read=[...new Set(result.trace.filter(step=>step.estado==='ok').map(step=>sourceLabels[agentTools.find(t=>t.name===step.name)?.source]).filter(Boolean))];
       const needsConnection=result.trace.some(step=>connectionProblem.includes(step.estado));
@@ -293,11 +307,14 @@ export function createSellerAgent({config,bindTools,memory,plans,mailContext,inb
 }
 
 // Devuelve '' si la respuesta es aceptable, o la corrección que se le pide al modelo.
-function review(result, state) {
+function review(result, state, asked = '') {
   const text=fold(result.text);
   const calls=result.trace.filter(step=>step.name!=='desconocida');
   const prepared=calls.some(step=>proposalSources.includes(agentTools.find(tool=>tool.name===step.name)?.source));
-  if (claimsDone.test(text) && (prepared || !calls.some(step=>step.estado==='ok'))) {
+  const wantedWrite=asksToWrite.test(fold(asked));
+  const falseClaim=claimsDoneFirstPerson.test(String(result.text || '')) ||
+    ((claimsDone.test(text) || claimsDonePlain.test(text)) && (prepared || !calls.some(step=>step.estado==='ok') || (wantedWrite && !prepared)));
+  if (falseClaim) {
     return 'Tu respuesta da algo por guardado, agendado o enviado, y tú no puedes hacerlo: solo queda una propuesta que el vendedor confirma con su botón. Si todavía no la preparaste, prepárala ahora. Después corrige tu respuesta y di que quedó lista para que la revise y confirme.';
   }
   if (claimsDisconnected.test(text) && !result.trace.some(step=>connectionProblem.includes(step.estado) || step.name==='estado_conexiones')) {

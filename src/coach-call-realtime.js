@@ -7,6 +7,13 @@ import { directVoiceInstructions, directVoiceName, DIRECT_VOICE_TOOLS } from './
 // de WhatsApp y de la llamada de siempre. No se graba la llamada.
 
 const MINUTE = 60_000;
+const IDLE_LIMIT = 2 * MINUTE;
+const CALLS_PER_DAY = 40;
+const dailyCalls = new Map();
+// «Sí», «dale», «confirmo» o un número dichos por la IA no confirman nada: solo el teclado del teléfono.
+const bareConfirmation = /^(?:si|sí|ok|okay|dale|va|claro|adelante|de acuerdo|confirm[oa]r?|confirmo el envio|confirmar envio|[1-9]|opcion [1-9]|la [1-9])[.!]?$/i;
+const foldText = value => String(value || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
+const keypadOptions = text => String(text || '').replace('Di el número de la opción o márcalo.', 'Marca el número de la opción en el teclado del teléfono.');
 const DEFAULT_MODEL = 'gpt-realtime-2.1';
 const HANGUP_TOOL = Object.freeze({
   type: 'function',
@@ -15,7 +22,8 @@ const HANGUP_TOOL = Object.freeze({
   parameters: { type: 'object', properties: {}, additionalProperties: false }
 });
 const PHONE_RULES = [
-  'Esta conversación es una llamada de teléfono: no hay pantalla. Nunca digas que algo quedó en el chat; si la respuesta trae opciones, dilas con su número para que el vendedor diga o marque el número.',
+  'Esta conversación es una llamada de teléfono: no hay pantalla. Nunca digas que algo quedó en el chat.',
+  'Si el vendedor dice «sí», «confirma», «dale» o un número para elegir una opción, pídele que lo marque en el teclado del teléfono: solo así queda confirmado.',
   'Si el vendedor se despide («adiós», «es todo», «gracias, bye»), despídete en una frase corta y usa terminar_llamada.'
 ];
 
@@ -46,7 +54,7 @@ export function chooseCallSession(socket, { pick, sessions }) {
 export function callSessionConfig(env, { name = '', zone = 'America/Chicago', now = new Date() } = {}) {
   return {
     type: 'realtime',
-    instructions: [directVoiceInstructions({ sellerName: name, timeZone: zone, now }), ...PHONE_RULES].join('\n'),
+    instructions: [directVoiceInstructions({ sellerName: name, timeZone: zone, now, channel: 'phone' }), ...PHONE_RULES].join('\n'),
     output_modalities: ['audio'],
     max_output_tokens: 1024,
     audio: {
@@ -65,19 +73,22 @@ export function callSessionConfig(env, { name = '', zone = 'America/Chicago', no
 // socket: el WebSocket de Twilio ({ send, close, on }). claim(callSid, token) → la llamada verificada, una vez.
 // talk(from, text, history) → la respuesta del agente ({ text, options, copied }) o null si el número ya no está vinculado.
 // spoken(answer) → el texto para decir en voz. Open(url, options) abre el WebSocket hacia OpenAI.
-export function createRealtimeCallSession(socket, { claim, talk, spoken, env = process.env, Open, now = Date.now, limit = 30 * MINUTE, startWithin = 10_000 }) {
+export function createRealtimeCallSession(socket, { claim, talk, spoken, env = process.env, Open, now = Date.now, limit = 30 * MINUTE, startWithin = 10_000, idleLimit = IDLE_LIMIT }) {
   let call = null, streamSid = '', ai = null, closing = false, timer = null, opened = false, greeted = false;
-  let lastItem = '', responseStart = null, latest = 0, marks = [], responding = false, waiting = null;
+  let lastItem = '', responseStart = null, latest = 0, marks = [], responding = false, waiting = null, lastRequested = null;
+  let lastActivity = now(), watchdog = null, keypadBusy = Promise.resolve();
   const history = [], handled = new Set();
   const log = (...parts) => console.info('[mi-coach-llamada]', ...parts);
   const toTwilio = message => { try { socket.send(JSON.stringify(message)); } catch { /* llamada terminada */ } };
-  const toAi = event => { if (ai?.readyState === 1) ai.send(JSON.stringify(event)); };
+  const toAi = event => { if (ai?.readyState !== 1) return false; ai.send(JSON.stringify(event)); return true; };
   // OpenAI acepta una sola respuesta a la vez. Si ya está hablando (o el vendedor le acaba de hablar),
   // la respuesta pedida espera a que esa termine: así nunca se pierde lo que trajo una consulta.
   function respond(response) {
     if (responding) { waiting = response || waiting || {}; return; }
-    responding = true;
-    toAi(response ? { type: 'response.create', response } : { type: 'response.create' });
+    // Solo cuenta como «en curso» si de verdad se envió (antes de conectar se pierde y se pide al abrir).
+    lastRequested = response || {};
+    if (toAi(response ? { type: 'response.create', response } : { type: 'response.create' })) responding = true;
+    else waiting = lastRequested;
   }
 
   // Si la voz directa no arranca, la llamada sigue por turnos con la voz de siempre (Twilio vuelve a preguntar).
@@ -118,14 +129,16 @@ export function createRealtimeCallSession(socket, { claim, talk, spoken, env = p
         let question = '';
         try { question = String(JSON.parse(item.arguments || '{}').pregunta || '').trim().slice(0, 600); } catch {}
         if (!question) output = { ok: false, respuesta: 'No entendí qué consultar. Pídele que lo repita.' };
-        else {
+        else if (bareConfirmation.test(foldText(question))) {
+          output = { ok: false, respuesta: 'Para confirmar o elegir una opción, pídele que marque el número en el teclado del teléfono.' };
+        } else {
           const answer = await talk(call.from, question, history.slice(-4))
             .catch(() => ({ text: 'No pude terminar esa consulta. Revisa Mi día antes de repetirla, por si algo alcanzó a guardarse.', options: [] }));
           if (!answer) output = { ok: false, respuesta: 'Su número ya no está vinculado a Mi Coach. Dile que lo revise en Mis conexiones y despídete.' };
           else {
             history.push({ role: 'user', content: question }, { role: 'assistant', content: String(answer.text || '').slice(0, 1500) });
             if (history.length > 8) history.splice(0, history.length - 8);
-            output = { ok: true, respuesta: spoken(answer).slice(0, 4000) };
+            output = { ok: true, respuesta: keypadOptions(spoken(answer)).slice(0, 4000) };
           }
         }
       }
@@ -143,6 +156,7 @@ export function createRealtimeCallSession(socket, { claim, talk, spoken, env = p
       case 'response.output_audio.delta':
         if (!event.delta || closing) break;
         greeted = true;
+        lastActivity = now();
         toTwilio({ event: 'media', streamSid, media: { payload: event.delta } });
         if (responseStart === null) responseStart = latest;
         if (event.item_id) lastItem = event.item_id;
@@ -150,6 +164,7 @@ export function createRealtimeCallSession(socket, { claim, talk, spoken, env = p
         marks.push('r');
         break;
       case 'input_audio_buffer.speech_started':
+        lastActivity = now();
         interrupt();
         break;
       case 'response.created':
@@ -163,7 +178,7 @@ export function createRealtimeCallSession(socket, { claim, talk, spoken, env = p
       }
       case 'error':
         // Pidió una respuesta mientras otra seguía: se vuelve a pedir en cuanto termine.
-        if (event.error?.code === 'conversation_already_has_active_response') { responding = true; waiting ||= {}; break; }
+        if (event.error?.code === 'conversation_already_has_active_response') { responding = true; waiting ||= lastRequested || {}; break; }
         console.warn('[mi-coach-llamada] Direct voice error:', event.error?.code || event.error?.type || 'error');
         if (!greeted) fallback('error before greeting');
         break;
@@ -184,7 +199,9 @@ export function createRealtimeCallSession(socket, { claim, talk, spoken, env = p
       opened = true;
       clearTimeout(ready);
       toAi({ type: 'session.update', session: callSessionConfig(env, { name: call.name, zone: call.zone, now: new Date(now()) }) });
-      respond({ instructions: 'Saluda en una sola frase: «Hola' + (call.name ? ' ' + call.name : '') + ', soy tu Coach de TEC. ¿En qué te ayudo?»' });
+      // Si llegó algo antes de conectar, se pide ahora; si no, el saludo.
+      if (waiting) { const next = waiting; waiting = null; respond(Object.keys(next).length ? next : null); }
+      else respond({ instructions: 'Eres tu Coach de TEC y hablas en español de México. Saluda en una sola frase: «Hola' + (call.name ? ' ' + call.name : '') + ', soy tu Coach de TEC. ¿En qué te ayudo?»' });
       log('Direct voice started');
     });
     ai.on('message', onAi);
@@ -201,10 +218,27 @@ export function createRealtimeCallSession(socket, { claim, talk, spoken, env = p
       streamSid = String(message.start?.streamSid || message.streamSid || '');
       call = claim(message.start?.callSid, message.start?.customParameters?.token);
       if (!call || !streamSid) { log('Live audio refused: call not verified'); socket.close(); return; }
+      // Tope diario por número, igual que la app y la página.
+      const day = new Date(now()).toISOString().slice(0, 10), key = call.from + ':' + day;
+      for (const stored of dailyCalls.keys()) if (!stored.endsWith(day)) dailyCalls.delete(stored);
+      const count = (dailyCalls.get(key) || 0) + 1;
+      dailyCalls.set(key, count);
+      if (count > CALLS_PER_DAY) { call.ending = 'fallback'; log('Direct voice daily cap reached'); socket.close(); return; }
       timer = setTimeout(() => {
-        respond({ instructions: 'Dile que ya llevan un buen rato, despídete en una frase y usa terminar_llamada.' });
+        respond({ instructions: 'Eres tu Coach de TEC. Dile en español que ya llevan un buen rato, despídete en una frase y usa terminar_llamada.' });
+        // Si no se despide en un minuto (p. ej. le siguen hablando), se cuelga de todos modos.
+        const hard = setTimeout(() => { if (!closing) { log('Direct voice hard limit'); hangUp(); socket.close(); } }, MINUTE);
+        hard.unref?.();
       }, limit);
       timer.unref?.();
+      // Sin voz de nadie por 2 minutos (teléfono olvidado en el bolsillo): se despide y cuelga.
+      watchdog = setInterval(() => {
+        if (closing || !opened || now() - lastActivity < idleLimit) return;
+        log('Direct voice idle hang-up');
+        hangUp();
+        socket.close();
+      }, 15_000);
+      watchdog.unref?.();
       open();
       return;
     }
@@ -213,9 +247,22 @@ export function createRealtimeCallSession(socket, { claim, talk, spoken, env = p
       latest = Number(message.media.timestamp) || latest;
       if (opened && !closing) toAi({ type: 'input_audio_buffer.append', audio: message.media.payload });
     } else if (message.event === 'dtmf' && /^[0-9]$/.test(message.dtmf?.digit || '')) {
+      // El número marcado va directo al agente (es la confirmación real del vendedor) y la voz solo cuenta el resultado.
+      const digit = message.dtmf.digit;
+      lastActivity = now();
       interrupt();
-      toAi({ type: 'conversation.item.create', item: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Marqué el ' + message.dtmf.digit }] } });
-      respond();
+      keypadBusy = keypadBusy.then(async () => {
+        const answer = await talk(call.from, digit, history.slice(-4)).catch(() => null);
+        if (closing) return;
+        const result = answer ? keypadOptions(spoken(answer)).slice(0, 3000) : 'No pude completar esa opción. Que lo intente otra vez.';
+        if (answer) {
+          history.push({ role: 'user', content: digit }, { role: 'assistant', content: String(answer.text || '').slice(0, 1500) });
+          if (history.length > 8) history.splice(0, history.length - 8);
+        }
+        toAi({ type: 'conversation.item.create', item: { type: 'message', role: 'user', content: [{ type: 'input_text',
+          text: '[Marqué el ' + digit + ' en el teclado. Respuesta del Coach: ' + result + '] Dímelo en voz, corto.' }] } });
+        respond();
+      }).catch(() => {});
     } else if (message.event === 'mark') {
       marks.shift();
       if (!marks.length) responseStart = null;
@@ -223,7 +270,7 @@ export function createRealtimeCallSession(socket, { claim, talk, spoken, env = p
     } else if (message.event === 'stop') { log('Live audio stopped by Twilio'); socket.close(); }
   });
   socket.on('close', () => {
-    clearTimeout(unclaimed); clearTimeout(timer);
+    clearTimeout(unclaimed); clearTimeout(timer); clearInterval(watchdog);
     closing = true;
     try { ai?.close(); } catch {}
   });
