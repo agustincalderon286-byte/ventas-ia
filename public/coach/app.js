@@ -552,7 +552,7 @@ async function flushTecOfflineOutbox() {
     const recordingSync = await syncTecOfflineRecordings().catch(() => ({ synced: 0 }));
     synced += Number(recordingSync.synced || 0);
     window.dispatchEvent(new CustomEvent("tec:offline-status", { detail: { synced } }));
-    window.dispatchEvent(new CustomEvent("coach-crm-refresh-request"));
+    window.dispatchEvent(new CustomEvent("coach-crm-refresh-request", { detail: { synced } }));
     return { synced, pending: await getTecOfflinePendingCount() };
   })();
 
@@ -8527,8 +8527,11 @@ function initCoachCrmWorkspace(user = null) {
     renderProgramGroups();
   };
 
+  let workspaceLoading = null, workspaceLoadedAt = 0;
   const loadWorkspace = async (preserveActive = true) => {
-    await Promise.all([loadCrmWorkspace(preserveActive), loadProgramGroups()]);
+    const loading = Promise.all([loadCrmWorkspace(preserveActive), loadProgramGroups()]);
+    workspaceLoading = loading;
+    try { await loading; workspaceLoadedAt = Date.now(); } finally { if (workspaceLoading === loading) workspaceLoading = null; }
   };
 
   if (!user) {
@@ -9174,7 +9177,10 @@ function initCoachCrmWorkspace(user = null) {
     }
   });
 
-  window.addEventListener("coach-crm-refresh-request", () => {
+  window.addEventListener("coach-crm-refresh-request", event => {
+    // Al abrir, la cola sin conexión avisa aunque no haya subido nada: si el CRM se está cargando o se acaba de
+    // cargar, no se pide dos veces (sin envíos nuevos no cambió nada).
+    if (event.detail?.synced === 0 && (workspaceLoading || Date.now() - workspaceLoadedAt < 5000)) return;
     loadWorkspace(true).catch(error => {
       setWorkspaceFeedback(error.message || "No pude actualizar el CRM.", "error");
     });
@@ -15790,9 +15796,18 @@ function initCoachMarketingWorkspace(user = null, marketingModule = null) {
   });
 
   renderAll();
-  loadWorkspace().catch(error => {
-    setMessage(summaryFeedback, error.message || "No pude cargar el workspace de marketing.", "error");
-  });
+  // Marketing vive en una pestaña escondida: sus consultas se piden la primera vez que se abre, no al arrancar.
+  let marketingRequested = false;
+  const loadMarketingOnce = () => {
+    if (marketingRequested) return;
+    marketingRequested = true;
+    loadWorkspace().catch(error => {
+      marketingRequested = false;
+      setMessage(summaryFeedback, error.message || "No pude cargar el workspace de marketing.", "error");
+    });
+  };
+  window.addEventListener("coach:workspace-change", event => { if (event.detail?.workspace === "marketing") loadMarketingOnce(); });
+  if (document.querySelector('[data-coach-workspace-tab="marketing"].is-active')) loadMarketingOnce();
 }
 
 function buildCoachHealthSurveyContext(survey = null) {

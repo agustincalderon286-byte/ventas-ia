@@ -12,7 +12,6 @@ const TEC_CORE_ASSETS = [
   "/coach/analytics-events.js?v=20261104-analytics1",
   "/coach/analytics.css?v=20261104-analytics1",
   "/coach/analytics.js?v=20261104-analytics1",
-  "/coach/app.js?v=20261117-audit1",
   "/coach/app.js?v=20261206-nativa3",
   "/coach/audiobook-reader.js?v=20261103-readalong1",
   "/coach/audiobooks.css?v=20261103-readalong1",
@@ -74,7 +73,6 @@ const TEC_CORE_ASSETS = [
   "/coach/sheets-transfer.js?v=20261121-sheets1",
   "/coach/signup-ux.css?v=20261117-signup1",
   "/coach/signup-ux.js?v=20261117-signup1",
-  "/coach/styles.css?v=20261117-visor1",
   "/coach/styles.css?v=20261126-dosbotones1",
   "/coach/team-chat-media.js?v=20261117-push1",
   "/coach/team-chat-push-worker.js?v=20261117-push1",
@@ -197,6 +195,9 @@ async function cacheFirst(request, cacheName) {
   const cache = await caches.open(cacheName);
   // Historical HTML must retain its own versioned dependencies when offline.
   const cached = (await cache.match(request)) || (await caches.match(request));
+  // A versioned file (?v=…) never changes under the same address: serve it from the cache without
+  // downloading and rewriting it again on every launch. Unversioned files still refresh in the background.
+  if (cached && /[?&]v=/.test(typeof request === "string" ? request : request.url)) return cached;
   if (cached) {
     fetch(request)
       .then(response => {
