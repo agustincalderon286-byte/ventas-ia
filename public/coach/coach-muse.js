@@ -5,7 +5,7 @@
   // · «Tu día», la primera pantalla, con tarjetas que se arman solas con tus datos de TEC;
   // · una barra de abajo con cuatro botones: Tu día, Coach, Cierre y Más.
   const RESUME_KEY = 'tec-muse-resume', LAST_KEY = 'tec-muse-last-question', SUMMARY_PATH = '/api/coach/conexiones/resumen',
-    LOGO_PATH = '/coach/assets/google/', LOGO_VERSION = '20261206';
+    LOGO_PATH = '/coach/assets/conexiones/', LOGO_VERSION = '20261206';
   // Las tarjetas ya no se esconden ni se califican: se borra lo que quedó guardado de antes para que todas vuelvan a salir.
   const OLD_KEYS = ['tec-muse-hidden', 'tec-muse-liked'];
   const RESUME_MS = 20 * 60 * 1000, REFRESH_MS = 5 * 60 * 1000, RETRY_FIRST_MS = 30 * 1000, RETRY_MS = 2 * 60 * 1000;
@@ -13,6 +13,9 @@
     gmail: { logo: 'gmail', name: 'Gmail', inline: 'tu Gmail', why: 'Para leer tus correos y los avisos de HyCite.', glyph: 'M4 7l8 6 8-6M4 6h16v12H4z' },
     calendar: { logo: 'calendar', name: 'Google Calendar', inline: 'tu Google Calendar', why: 'Para ver tus citas y agendar nuevas.', glyph: 'M5 6h14v13H5zM5 10h14M9 4v4M15 4v4' },
     sheets: { logo: 'sheets', name: 'Google Sheets', inline: 'tu hoja de Google', why: 'Para leer tus leads, referidos y la agenda del telemarketing.', glyph: 'M5 4h14v16H5zM5 9h14M5 14h14M10 9v11' },
+    // Tu WhatsApp con tu Coach (para el negocio, nunca para escribir a clientes): se vincula en Mis conexiones con tu número.
+    whatsapp: { logo: 'whatsapp', name: 'Tu Coach en WhatsApp', inline: 'tu WhatsApp', why: 'Para escribirle o mandarle audios a tu Coach desde tu WhatsApp.',
+      page: '/mis-conexiones/#mi-coach-whatsapp', glyph: 'M5 19l1.3-3.9A7.5 7.5 0 1 1 9 18z' },
     contacts: { logo: 'contacts', name: 'Contactos de Google', inline: 'tus Contactos de Google', why: 'Para encontrar a tus clientes por su nombre.', glyph: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM5 20a7 7 0 0 1 14 0' }
   };
   const SERVICE_OF_RESULT = { connected: 'gmail', sendEnabled: 'gmail', calendarConnected: 'calendar', availabilityConnected: 'calendar',
@@ -37,7 +40,7 @@
   // `items` trae el estado de cada cuenta ({id, connected}); sin él, todas salen con su botón «Conectar».
   function connectList(items, { reconnect = false } = {}) {
     const wrap = el('div', 'muse-connect-list');
-    for (const item of items.filter(entry => Object.hasOwn(SERVICES, entry.id)).slice(0, 4)) {
+    for (const item of items.filter(entry => Object.hasOwn(SERVICES, entry.id)).slice(0, 5)) {
       const id = item.id, service = SERVICES[id];
       const card = el('div', 'muse-connect-card' + (item.connected ? ' is-connected' : ''));
       // El logo oficial de cada servicio de Google, guardado dentro de TEC (carga rápido y sin pedirle nada a Google).
@@ -53,6 +56,8 @@
         const button = el('button', 'muse-connect-button', reconnect ? 'Volver a conectar' : 'Conectar');
         button.type = 'button';
         button.addEventListener('click', () => {
+          // WhatsApp no pasa por Google: se vincula con tu número en su sección de Mis conexiones.
+          if (service.page) { window.location.href = service.page; return; }
           // Si estaba en llamada, al volver se ofrece seguirla (ir a Google corta la llamada).
           storage.set(RESUME_KEY, JSON.stringify({ question: storage.get(LAST_KEY) || '', service: id, at: Date.now(), inCall: Boolean(callActive()) }));
           window.location.href = '/mis-conexiones/?conectar=' + encodeURIComponent(id) + '&desde=chat';

@@ -52,6 +52,7 @@ test('pedir conectar una cuenta saca la tarjeta en el chat, también con «mánd
   assert.deepEqual(connectRequest('Mándamelo aquí', 'Cómo reconecto mi hoja de google sheets'), { services: ['sheets'], reconnect: true });
   assert.deepEqual(connectRequest('renueva el permiso del calendario'), { services: ['calendar'], reconnect: true });
   assert.deepEqual(connectRequest('conecta mi calendario y mi correo'), { services: ['calendar', 'gmail'], reconnect: false });
+  assert.deepEqual(connectRequest('¿Cómo conecto mi WhatsApp?'), { services: ['whatsapp'], reconnect: false });
   // No es pedir conexión: preguntar el estado, mandar el enlace de la hoja o consejos de venta.
   assert.equal(connectRequest('¿Está conectada mi hoja?'), null);
   assert.equal(connectRequest('Mándame el enlace de la hoja'), null);
@@ -135,5 +136,9 @@ test('la app carga Tu día, las tarjetas en el chat y la barra solo para el pilo
   assert.match(app, /me, request: myDayRequest\("tu-dia"\), setWorkspace/);
   assert.match(connections, /chatConnectReturn\(res, result\) \|\| page \+ '\?estado=' \+ result/);
   // Nada del flujo real que los vendedores no hacen: confirmar citas o escribir a clientes por WhatsApp.
-  assert.doesNotMatch(muse, /[Cc]onfirmar (la )?cita|WhatsApp/);
+  // El único WhatsApp es el del vendedor con su Coach.
+  assert.doesNotMatch(muse, /[Cc]onfirmar (la )?cita|WhatsApp (?:al|a tu|a los|con (?:el|tu|los)) client/);
+  assert.match(muse, /whatsapp: \{ logo: 'whatsapp', name: 'Tu Coach en WhatsApp'/);
+  for (const logo of ['gmail', 'calendar', 'sheets', 'contacts', 'whatsapp'])
+    assert.ok(fs.statSync(new URL('../public/coach/assets/conexiones/' + logo + '.png', import.meta.url)).size < 10_000, logo);
 });

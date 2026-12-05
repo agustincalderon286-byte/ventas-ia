@@ -1,5 +1,5 @@
-const TEC_CACHE_VERSION = "tec-coach-shell-20261206-conexiones2";
-const TEC_RUNTIME_CACHE = "tec-coach-runtime-20261206-conexiones2";
+const TEC_CACHE_VERSION = "tec-coach-shell-20261206-conexiones3";
+const TEC_RUNTIME_CACHE = "tec-coach-runtime-20261206-conexiones3";
 const TEC_CATALOG_CACHE = "tec-coach-catalog-20261021-pwa1";
 const TEC_DOCUMENT_CACHE = "tec-coach-documents-v1";
 const TEC_PDF_CACHE = "tec-coach-pdfjs-6.4.299";
@@ -25,7 +25,7 @@ const TEC_CORE_ASSETS = [
   "/coach/coach-install.css?v=20261206-auditoria1",
   "/coach/coach-install.js?v=20261206-auditoria1",
   "/coach/coach-muse.css?v=20261206-conexiones2",
-  "/coach/coach-muse.js?v=20261206-conexiones2",
+  "/coach/coach-muse.js?v=20261206-conexiones3",
   "/coach/coach-onboarding.css?v=20261117-welcome1",
   "/coach/coach-onboarding.js?v=20261206-auditoria1",
   "/coach/coach-public.css?v=20261117-audit1",

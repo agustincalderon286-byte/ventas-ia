@@ -1,5 +1,5 @@
 {
-  "cache": "tec-coach-shell-20261206-conexiones2",
+  "cache": "tec-coach-shell-20261206-conexiones3",
   "files": {
     "/audiolibros/audio-delivery.js": {
       "versions": [
@@ -111,9 +111,9 @@
     },
     "/coach/coach-muse.js": {
       "versions": [
-        "v=20261206-conexiones2"
+        "v=20261206-conexiones3"
       ],
-      "sha": "4ea3a84271fe3053"
+      "sha": "4d7e81706aab6d7d"
     },
     "/coach/coach-onboarding.css": {
       "versions": [

@@ -31,8 +31,8 @@ export const notices = {
   waProfileSaved: 'Guardaste tu número de referencia para los próximos borradores de WhatsApp.',
   waProfileRemoved: 'Borraste tu número de referencia para los próximos borradores de WhatsApp.',
   waInboxPhone: 'Escribe tu número con el prefijo del país. Ejemplo: +1 202 555 0100.',
-  waInboxPersonalPhone: 'Escribe el número de tu WhatsApp personal, desde el que le vas a escribir a Jorge.',
-  waInboxUnavailable: 'La línea de Jorge todavía no está disponible. Vuelve a intentar más tarde.',
+  waInboxPersonalPhone: 'Escribe el número de tu WhatsApp personal, desde el que le vas a escribir a tu Coach.',
+  waInboxUnavailable: 'La línea de tu Coach todavía no está disponible. Vuelve a intentar más tarde.',
   waInboxAlreadyLinked: 'Mi Coach ya está vinculado a esta cuenta.',
   waInboxUnlinked: 'Desvinculaste tu WhatsApp de Mi Coach.',
   waPhoneInvalid: 'Escribe un solo número de WhatsApp con el signo + y el prefijo del país.',
@@ -88,10 +88,10 @@ export function connectionsPage({ doc, cal, pilot, calendarPilot = pilot, ready,
   const form = (action, label, secondary = false, prefix = actions, fields = '') => `<form method="post" action="${prefix}${action}"><input type="hidden" name="csrf" value="${esc(csrf)}">${fields}<button class="${secondary ? 'secondary' : ''}" type="submit">${label}</button></form>`;
   const coachWhatsAppForm = (action, title, secondary, input = '') =>
     form(action, title, secondary, '/api/coach/conexiones/mi-coach-whatsapp/', input);
-  const personalCoachPanel = personalCoach ? `<section><h2>Mi Coach en WhatsApp</h2>
-    ${personalCoach.linked ? '<p>Tu WhatsApp está vinculado con Jorge.</p>' + coachWhatsAppForm('unlink','Desvincular WhatsApp',true)
-      : (personalCoach.online === false ? '<p>Estamos verificando la línea de Jorge en Twilio.</p>' : '') +
-        '<p>Usa tu WhatsApp personal. Confirma la vinculación enviando el mensaje que se abre. Si mandas audio, TEC usa OpenAI para transcribirlo y Microsoft para generar la voz de Jorge.</p>' +
+  const personalCoachPanel = personalCoach ? `<section id="mi-coach-whatsapp"><h2>Mi Coach en WhatsApp</h2>
+    ${personalCoach.linked ? '<p>Tu WhatsApp está vinculado con tu Coach de TEC.</p>' + coachWhatsAppForm('unlink','Desvincular WhatsApp',true)
+      : (personalCoach.online === false ? '<p>Estamos verificando la línea de tu Coach en Twilio.</p>' : '') +
+        '<p>Usa tu WhatsApp personal. Confirma la vinculación enviando el mensaje que se abre. Si mandas audio, TEC usa OpenAI para transcribirlo y Microsoft para generar la voz de tu Coach.</p>' +
         coachWhatsAppForm('link','Vincular WhatsApp',false,
          '<label>Tu número personal de WhatsApp con prefijo de país <input name="phone" type="tel" autocomplete="tel" placeholder="+1 202 555 0100" required></label>' +
          '<label>Zona horaria <select name="zone"><option value="America/Chicago">Centro</option><option value="America/New_York">Este</option><option value="America/Denver">Montaña</option><option value="America/Los_Angeles">Pacífico</option><option value="America/Mexico_City">Ciudad de México</option></select></label>')}

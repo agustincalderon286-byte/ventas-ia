@@ -27,7 +27,7 @@ function memoryPlans() {
     const revision=randomBytes(12).toString('hex');records.set(k,{revision,data:structuredClone(data)});return revision;
   }};
 }
-function fixture() {
+function fixture(extra={}) {
   const routes=new Map(), audit=[], writes=[], providerCalls=[],requests=[];
   const key=randomBytes(32),pilots=owners.map(email).join(',');
   const config={...connectionConfig({COACH_GMAIL_CLIENT_ID:'fake-id',COACH_GMAIL_CLIENT_SECRET:'test-only',
@@ -55,7 +55,7 @@ function fixture() {
     routeDependencies:{calendar,routes:{enabled:false},now:()=>now},
     contactsDependencies:{plans:memoryPlans(),contacts,infer:async()=>({name:'Elena',host:'',sheet:false,readOnly:false})},
     planDependencies:{plans:memoryPlans(),sheets,sheetTools:createCoachSheetTools({google:sheetsGoogle}),now:()=>now,
-      interpret:async t=>t===queue?{kind:'plan',operations:['call']}:t===sale?{kind:'plan',operations:['postSale'],salesPeriod:'week'}:{kind:'none'}}});
+      interpret:async t=>t===queue?{kind:'plan',operations:['call']}:t===sale?{kind:'plan',operations:['postSale'],salesPeriod:'week'}:{kind:'none'}},...extra});
   const empty=()=>null;
   const hooks={app,scopeCoachChat,runCoachConnectedAgent,requireCoachActivo:active,limpiarCoachHealthSurveyActiveContext:empty,
     limpiarCoachProgram414ActiveContext:empty,limpiarCoachDecisionContext:empty,limpiarCoachOrderCalcContext:empty,limpiarCoachDemoOutcomeContext:empty,limpiarCoachDemoEventPrompt:empty,
@@ -189,4 +189,13 @@ test('el resumen de conexiones dice qué cuentas puede conectar cada vendedor y 
   assert.deepEqual((await serve('GET','/api/coach/conexiones/resumen','rigoberto')).data.services.find(item=>item.id==='contacts'),{id:'contacts',connected:false});
   assert.doesNotMatch(JSON.stringify(agustin.data),/example|grant|token/);
   assert.equal((await serve('GET','/api/coach/conexiones/resumen','agustin',{},{switched:true})).status,403);
+  // Sin la línea de WhatsApp de su Coach configurada, WhatsApp no aparece en la lista.
+  assert.ok(!agustin.data.services.some(item=>item.id==='whatsapp'));
+});
+
+test('WhatsApp con tu Coach sale en la lista solo para quien tiene esa línea, con su estado',async()=>{
+  const waInbox={registerConnections(){},state:async owner=>owner==='agustin'?{online:true,linked:true}:null};
+  const {serve}=fixture({waInbox});
+  assert.deepEqual((await serve('GET','/api/coach/conexiones/resumen','agustin')).data.services.at(-1),{id:'whatsapp',connected:true});
+  assert.ok(!(await serve('GET','/api/coach/conexiones/resumen','rigoberto')).data.services.some(item=>item.id==='whatsapp'));
 });

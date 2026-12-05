@@ -137,7 +137,7 @@ export function registerCoachConnections(app, { requireActive, switched, config 
       const assistantRequest = req.path.startsWith(assistantApi);
       const waInboxRequest = req.path.startsWith(COACH_WA_INBOX_PATH);
       if (assistantRequest && !assistantPilot) return res.status(403).send('Esta cuenta aún no participa en el piloto del asistente.');
-      if (!calendarRequest && !sheetsRequest && !contactsRequest && !assistantRequest && !waInboxRequest && req.path !== page && req.path !== '/mis-conexiones' && !pilot) return res.status(403).send('Esta cuenta aún no participa en el piloto.');
+      if (!calendarRequest && !sheetsRequest && !contactsRequest && !assistantRequest && !waInboxRequest && req.path !== page && req.path !== '/mis-conexiones' && req.path !== connectionsSummaryPath && !pilot) return res.status(403).send('Esta cuenta aún no participa en el piloto.');
       if (req.method === 'POST' && req.body?.csrf !== session) return res.status(403).send('La sesión cambió. Vuelve a abrir Mis conexiones.');
       if (req.method === 'POST' && (sheetsRequest || contactsRequest || assistantRequest || waInboxRequest || req.path.startsWith(waProfileApi))) {
         const site = req.get('Sec-Fetch-Site');
@@ -227,16 +227,21 @@ export function registerCoachConnections(app, { requireActive, switched, config 
 
   // Lista para el chat y «Tu día»: qué cuentas puede conectar este vendedor y cuáles ya están conectadas,
   // como la hoja de «Connect» de Muse. Solo nombres de servicios y sí/no: nada de correos ni archivos.
-  app.get(connectionsSummaryPath, own(async (_req, res, { id, pilot, calendarPilot, sheetsPilot, contactsPilot }) => {
+  app.get(connectionsSummaryPath, own(async (_req, res, { id, pilot, calendarPilot, sheetsPilot, contactsPilot, email, direct }) => {
     const checks = [
       ['sheets', Boolean(sheetsPilot && config.sheetsReady), () => sheets.service.getConnection(id), doc => Boolean(doc?.spreadsheetId && doc.grant)],
       ['calendar', Boolean(calendarPilot && config.calendarReady), () => calendar.service.getConnection(id), doc => Boolean(doc?.calendarId && doc.grant)],
       ['gmail', Boolean(pilot && config.ready), () => store.findById(id, 'grant mailbox').lean(), doc => Boolean(doc?.grant && doc.mailbox)],
-      ['contacts', Boolean(contactsPilot && config.contactsReady), () => contacts.panel(id), doc => Boolean(doc?.connected)]
+      ['contacts', Boolean(contactsPilot && config.contactsReady), () => contacts.panel(id), doc => Boolean(doc?.connected)],
+      // Tu WhatsApp con tu Coach (para el negocio, no para clientes). Sin línea para esta cuenta, state() da null y no sale.
+      ['whatsapp', Boolean(direct && waInbox), () => waInbox.state(id, email), link => link && Boolean(link.linked)]
     ];
     const state = async ([service, available, load, usable]) => {
       if (!available) return null;
-      try { return { id: service, connected: usable(await load()) }; } catch { return { id: service, connected: false, unknown: true }; }
+      try {
+        const connected = usable(await load());
+        return connected === null ? null : { id: service, connected };
+      } catch { return { id: service, connected: false, unknown: true }; }
     };
     const services = (await Promise.all(checks.map(state))).filter(Boolean);
     res.json({ services });

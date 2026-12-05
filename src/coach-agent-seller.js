@@ -60,7 +60,8 @@ export function missingConnections(trace) {
 // «¿está conectada?» (eso lo contesta el asistente con estado_conexiones).
 const connectVerb = /\b(?:re)?conect(?:a|ar|ala|arla|alo|arlo|ame|o|e)\b|\b(?:vincul|autoriz)(?:a|ar|ala|arla|o|e)\b|\b(?:renov(?:ar|ame)?|renuev(?:a|ame|e))(?: (?:el|mi|los|mis))? permisos?\b/;
 const connectServiceWords = [['sheets',/\b(?:sheets?|hojas?(?: tec| de (?:google|calculo|referidos))?|4 en 14)\b/],
-  ['calendar',/\b(?:calendario|calendar)\b/],['gmail',/\b(?:gmail|mi correo|correo de google)\b/],['contacts',/\bcontactos\b/]];
+  ['calendar',/\b(?:calendario|calendar)\b/],['gmail',/\b(?:gmail|mi correo|correo de google)\b/],['contacts',/\bcontactos\b/],
+  ['whatsapp',/\b(?:mi |tu )?whats ?app\b/]];
 const connectFollowUp = /\b(?:mandame\w*|enviame\w*|pasame\w*|ponme\w*|dame\w*|aqui|por aqui|en el chat|el enlace|el link|la liga|la tarjeta|el boton)\b/;
 // «¿Qué puedo conectar?», «¿qué tengo conectado?», «conecta mis cuentas»: la lista completa con lo que ya está y lo que falta.
 const connectOverview = /\b(?:que|cuales) (?:conexiones|cuentas)\b.{0,30}\b(?:hay|tengo|tienes|puedo|puedes|podemos|existen|disponibles)\b|\bque (?:mas )?(?:puedo|puedes|se puede|podemos) conectar\b|\bque (?:tengo|esta|estan|hay) conectad|\bconexiones disponibles\b|\b(?:abre|abreme|muestrame|ensename|ver) (?:mis |las |tus )?conexiones\b/;
@@ -74,9 +75,9 @@ export function connectRequest(text, previous = '') {
   if (!found.length) return null;
   return {services:found,reconnect:/\b(?:reconect|renov|renuev)\w*/.test(direct.length ? asked : before)};
 }
-const connectNames = {sheets:'tu hoja de Google',calendar:'tu calendario de Google',gmail:'tu correo de Gmail',contacts:'tus contactos de Google'};
+const connectNames = {sheets:'tu hoja de Google',calendar:'tu calendario de Google',gmail:'tu correo de Gmail',contacts:'tus contactos de Google',whatsapp:'tu WhatsApp con tu Coach'};
 export function connectReply({services,reconnect,overview}) {
-  if (overview) return 'Estas son las cuentas que puedes conectar a tu Coach. Toca «Conectar» en la que te falte: autorizas en Google y regresas a este chat.';
+  if (overview) return 'Estas son las cuentas que puedes conectar a tu Coach. Toca «Conectar» en la que te falte.';
   const names=services.map(id=>connectNames[id]);
   const list=names.length>1 ? names.slice(0,-1).join(', ')+' y '+names.at(-1) : names[0];
   return 'Aquí lo tienes para '+(reconnect ? 'volver a conectar ' : 'conectar ')+list+'. Toca el botón de abajo, autoriza en Google y regresas a este chat.'+
