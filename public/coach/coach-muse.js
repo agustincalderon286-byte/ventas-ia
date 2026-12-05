@@ -55,11 +55,27 @@
       else {
         const button = el('button', 'muse-connect-button', reconnect ? 'Volver a conectar' : 'Conectar');
         button.type = 'button';
-        button.addEventListener('click', () => {
+        button.addEventListener('click', async () => {
           // WhatsApp no pasa por Google: se vincula con tu número en su sección de Mis conexiones.
           if (service.page) { window.location.href = service.page; return; }
           // Si estaba en llamada, al volver se ofrece seguirla (ir a Google corta la llamada).
-          storage.set(RESUME_KEY, JSON.stringify({ question: storage.get(LAST_KEY) || '', service: id, at: Date.now(), inCall: Boolean(callActive()) }));
+          const resume = { question: storage.get(LAST_KEY) || '', service: id, at: Date.now(), inCall: Boolean(callActive()) };
+          // En la app de iPhone, Google se abre en una ventana de Safari con un pase de un solo uso: ahí no está la
+          // sesión de la app. La app se queda abierta detrás y revisa sola cuándo quedó conectado.
+          if (nativeApp() && HANDOFF_SERVICES.includes(id) && summaryRequest) {
+            button.disabled = true; button.textContent = 'Abriendo Google…';
+            try {
+              const pass = await summaryRequest(HANDOFF_PATH, { method: 'POST', body: { service: id }, headers: { 'X-TEC-Account-ID': accountOf() }, timeoutMs: 12000 });
+              if (typeof pass?.url !== 'string' || !/^https:\/\//.test(pass.url)) throw new Error('sin pase');
+              storage.set(RESUME_KEY, JSON.stringify({ ...resume, inApp: true }));
+              watchConnection(id);
+              window.location.href = pass.url;
+            } catch {
+              button.textContent = 'No se pudo abrir Google. Toca para intentar otra vez';
+            } finally { window.setTimeout(() => { button.disabled = false; if (/Abriendo/.test(button.textContent)) button.textContent = 'Conectar'; }, 4000); }
+            return;
+          }
+          storage.set(RESUME_KEY, JSON.stringify(resume));
           window.location.href = '/mis-conexiones/?conectar=' + encodeURIComponent(id) + '&desde=chat';
         });
         card.append(button);
@@ -70,7 +86,23 @@
   }
 
   // Qué cuentas puede conectar este vendedor y cuáles ya tiene, como la hoja «Connect» de Muse.
-  let summaryRequest = null;
+  let summaryRequest = null, ownerId = '', onConnected = null, watchTimer = 0;
+  const accountOf = () => ownerId;
+  const HANDOFF_PATH = '/api/coach/conexiones/pase', HANDOFF_SERVICES = ['sheets', 'calendar', 'contacts'];
+  const WATCH_MS = 4000, WATCH_LIMIT_MS = 15 * 60 * 1000;
+  const nativeApp = () => Boolean(window.webkit?.messageHandlers?.tecCall) || /TEC-iOS/.test(navigator.userAgent || '');
+  // Mientras la ventana de Safari está abierta encima, la app sigue viva: cada 4 s pregunta si ya quedó conectado.
+  function watchConnection(service) {
+    window.clearTimeout(watchTimer);
+    const started = Date.now();
+    const tick = async () => {
+      let items = [];
+      try { items = await readSummary(); } catch {}
+      if (items.some(item => item.id === service && item.connected)) { if (onConnected) onConnected(service); return; }
+      if (Date.now() - started < WATCH_LIMIT_MS) watchTimer = window.setTimeout(tick, WATCH_MS);
+    };
+    watchTimer = window.setTimeout(tick, WATCH_MS);
+  }
   function readSummary() {
     if (!summaryRequest) return Promise.reject(new Error('sin lector'));
     return summaryRequest(SUMMARY_PATH, { timeoutMs: 12000 }).then(data => (Array.isArray(data?.services) ? data.services : [])
@@ -99,13 +131,21 @@
   }
 
   // Al volver de Google: avisa en el chat y, si todo salió bien, termina lo que habías pedido.
-  function resumeAfterConnect({ ask, openChat, addMessage, call, callLive }) {
+  function resumeAfterConnect(handlers) {
     const params = new URLSearchParams(window.location.search);
     const code = params.get('conexion');
+    // Desde la app de iPhone no se regresa con ?conexion=: la app avisa cuando ve la cuenta conectada.
+    onConnected = service => { window.clearTimeout(watchTimer); finishConnect(CONNECTED_CODE[service], handlers); };
     if (!code) return;
     params.delete('conexion');
     const url = new URL(window.location.href); url.search = params.toString();
     window.history.replaceState(null, '', url);
+    finishConnect(code, handlers);
+  }
+
+  const CONNECTED_CODE = { sheets: 'sheetsConnected', calendar: 'calendarConnected', contacts: 'contactsConnected' };
+  function finishConnect(code, { ask, openChat, addMessage, call, callLive }) {
+    if (!code) return;
     let resume = null;
     try { resume = JSON.parse(storage.get(RESUME_KEY) || 'null'); } catch {}
     storage.drop(RESUME_KEY);
@@ -393,6 +433,7 @@
   function init({ me, ask, openChat, addMessage, request, setWorkspace, call, resumeCall = null, callActive: callActiveFn = null, callLive = null, hasVisitPending = () => false }) {
     if (!enabled) return null;
     summaryRequest = request;
+    ownerId = String(me?.user?.id || '');
     const talk = text => { openChat(); if (text) ask(text); };
     if (typeof callActiveFn === 'function') callActive = callActiveFn;
     resumeAfterConnect({ ask, openChat, addMessage, call: resumeCall, callLive });

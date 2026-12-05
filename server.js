@@ -45,6 +45,7 @@ import { chooseCallSession, createRealtimeCallSession } from "./src/coach-call-r
 import { WebSocket as CoachCallSocket } from "ws";
 import { museStyleAllowed } from "./src/coach-chat-connect.js";
 import { marketingPilot } from "./src/coach-flyers.js";
+import { registerConnectHandoff, HANDOFF_SESSION_MS } from "./src/coach-connect-handoff.js";
 import { createLiveRecordReader } from "./src/coach-live-records.js";
 import { createLiveCoach, createLiveLedger, liveTurnBody, liveTurnPath, registerLiveJorge } from "./src/coach-live-jorge.js";
 import "express-async-errors";
@@ -30105,6 +30106,30 @@ registerCoachVoice(app, { requireActive: requireCoachActivo });
 registerCoachDirectVoice(app, {
   requireActive: requireCoachActivo,
   switched: req => Boolean(parsearCookies(req.headers.cookie || "")[COACH_RETURN_SESSION_COOKIE])
+});
+// Conectar Google desde la app de iPhone: pase de un solo uso para la ventana de Safari (ver src/coach-connect-handoff.js).
+// La sesión que abre dura 30 minutos, solo en esa ventana, y no cierra las sesiones de otros aparatos.
+registerConnectHandoff(app, {
+  requireActive: requireCoachActivo,
+  switched: req => Boolean(parsearCookies(req.headers.cookie || "")[COACH_RETURN_SESSION_COOKIE]),
+  origin: process.env.APP_BASE_URL || "https://totalelitecoaching.com",
+  async createSession(req, res, userId) {
+    const userDoc = await CoachUser.findById(userId);
+    if (!userDoc || !(await coachTieneAccesoOperativo(userDoc))) return false;
+    const token = generarTokenSeguro();
+    await CoachSession.create({
+      userId: userDoc._id,
+      tokenHash: hashTokenSeguro(token),
+      credentialVersion: String(userDoc.credentialVersion || ""),
+      accessMode: "direct",
+      ipAddress: obtenerCoachIp(req),
+      userAgent: String(req.headers["user-agent"] || "").slice(0, 400),
+      expiresAt: new Date(Date.now() + HANDOFF_SESSION_MS),
+      lastSeenAt: new Date()
+    });
+    res.cookie(COACH_SESSION_COOKIE, token, { httpOnly: true, sameSite: "lax", secure: requestEsSeguro(req), path: "/", maxAge: HANDOFF_SESSION_MS });
+    return true;
+  }
 });
 
 const liveHistorySchema = new mongoose.Schema({

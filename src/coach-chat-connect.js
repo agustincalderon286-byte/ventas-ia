@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { HANDOFF_COOKIE, HANDOFF_DONE } from './coach-connect-handoff.js';
 
 // Conectar desde el chat: la tarjeta «Conectar» del Coach abre /mis-conexiones/?conectar=<servicio>&desde=chat.
 // Esa página (con sus mismas comprobaciones de sesión y piloto) manda sola el formulario del servicio a Google,
@@ -56,5 +57,7 @@ export function chatConnectReturn(res, result) {
   const req = res?.req;
   if (!hasCookie(req) || !FINAL_RESULTS.has(result)) return '';
   res.append('Set-Cookie', cookie(0));
-  return CHAT_PAGE + '?conexion=' + encodeURIComponent(result);
+  // Desde la app de iPhone esto pasa en una ventana de Safari: ahí se dice «vuelve a TEC» en vez de abrir la app web.
+  const fromApp = String(req?.headers?.cookie || '').split(';').some(part => part.trim().startsWith(HANDOFF_COOKIE + '='));
+  return (fromApp ? HANDOFF_DONE : CHAT_PAGE) + '?conexion=' + encodeURIComponent(result);
 }
