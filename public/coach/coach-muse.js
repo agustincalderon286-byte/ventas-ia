@@ -231,8 +231,23 @@
     const list = el('div', 'muse-more-list');
     sheet.append(el('h2', '', 'Más'), list, close);
     sheet.addEventListener('click', event => { if (event.target === sheet) sheet.close(); });
+    // Lo que estaba en el encabezado: Nuevo cliente, Mensajes (con los que no has leído) y Torre.
+    const unread = () => { const badge = document.querySelector('[data-coach-unread-badge]'); return badge && !badge.hidden ? Number(badge.textContent) || 0 : 0; };
     function fillMore() {
       list.replaceChildren();
+      const newClient = document.querySelector('[data-coach-new-client]');
+      if (newClient && !newClient.hidden) {
+        const item = el('button', 'muse-more-item is-main', 'Nuevo cliente'); item.type = 'button';
+        item.addEventListener('click', () => { sheet.close(); newClient.click(); });
+        list.append(item);
+      }
+      const messages = document.querySelector('[data-coach-open-messages]');
+      if (messages && !messages.hidden) {
+        const item = el('button', 'muse-more-item', 'Mensajes'); item.type = 'button';
+        const count = unread(); if (count) item.append(el('span', 'muse-more-count', String(count)));
+        item.addEventListener('click', () => { sheet.close(); messages.click(); });
+        list.append(item);
+      }
       document.querySelectorAll('.coach-workspace-tabs [data-coach-workspace-tab]').forEach(tab => {
         const id = tab.dataset.coachWorkspaceTab;
         if (tab.hidden || ['tudia', 'cierre'].includes(id)) return;
@@ -241,7 +256,17 @@
         list.append(item);
       });
       const link = el('a', 'muse-more-item', 'Mis conexiones'); link.href = '/mis-conexiones/'; list.append(link);
+      if (document.querySelector('.coach-compact-actions [data-control-tower-link]:not([hidden])')) {
+        const tower = el('a', 'muse-more-item', 'Torre'); tower.href = '/control/'; list.append(tower);
+      }
     }
+    // Punto rojo en «Más» cuando hay mensajes sin leer.
+    const dot = el('span', 'muse-nav-dot'); dot.hidden = true; dot.setAttribute('aria-hidden', 'true'); buttons.mas.append(dot);
+    const syncDot = () => { const count = unread(); dot.hidden = !count; dot.textContent = count > 9 ? '9+' : String(count || '');
+      buttons.mas.setAttribute('aria-label', count ? 'Más, ' + count + ' mensajes sin leer' : 'Más'); };
+    const badge = document.querySelector('[data-coach-unread-badge]');
+    if (badge) new MutationObserver(syncDot).observe(badge, { attributes: true, attributeFilter: ['hidden'], childList: true, characterData: true, subtree: true });
+    syncDot();
     buttons.tudia.addEventListener('click', () => setWorkspace('tudia'));
     buttons.cierre.addEventListener('click', () => setWorkspace('cierre'));
     buttons.coach.addEventListener('click', () => openChat());
