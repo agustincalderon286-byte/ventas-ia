@@ -1,3 +1,4 @@
+import {coachLocation} from './coach-location.js';
 import {createHash} from 'node:crypto';
 import {openToken,sealToken} from './coach-hycite-gmail.js';
 import {readFollowup,resolveInstant,validTimeZone} from './coach-followup-input.js';
@@ -53,6 +54,10 @@ export function createCoachRouteAgent({config,calendar,switched,sheets,sheetsGoo
         } catch {return reply('Esa consulta de ruta venció o la conexión cambió. Pídeme el trayecto de nuevo.');}
         if (/^(?:cancela(?:r)?|descarta(?:r)?|olvidalo|ya no|no gracias)[.!]?$/.test(fold(text))) return reply('Cerré la consulta de ruta.');
       }
+      // La ubicación del teléfono (piloto de marketing) llega con la primera pregunta; se guarda solo dentro de esta
+      // consulta, cifrada y por 20 minutos, para usarla como salida si el vendedor no dice otra.
+      const hereNow=allowed(config.marketingPilot,String(auth.user.email || '').toLowerCase()) ? coachLocation(b) : '';
+      if (hereNow) state.here=hereNow;
       const ask=(field,msg,actions=[])=>reply(msg,actions,sealToken(JSON.stringify({state:{...state,waiting:field},until:timestamp+20*minute}),config.key,binding));
       const ctx={timeZone:zone,now:timestamp};
       if (active && !requested && !routeAnswer(text,state.waiting,ctx)) return null;
@@ -96,6 +101,7 @@ export function createCoachRouteAgent({config,calendar,switched,sheets,sheetsGoo
       if (!deadline || deadline<=timestamp) return ask('demoTime','Dime un día y una hora futura sin ambigüedad para la demo.');
       const target=state.destination || (usablePlace(selected?.location) && selected.location);
       if (!target) return ask('destination','¿Cuál es la dirección de la demo de las '+clockAt(deadline,zone)+'? Incluye calle, número y ciudad, o el nombre del lugar y la ciudad.');
+      if (!state.origin && state.here) { state.origin=state.here; state.originHere=true; }
       if (!state.origin) return ask('origin','¿Desde qué dirección vas a salir en auto? Incluye calle, número y ciudad.');
       if (state.visit && state.stopName && sheets && sheetsGoogle && (state.sheetStop || !state.stop && !state.lookedUp) && allowed(config.sheetsPilot,String(auth.user.email).toLowerCase())) {
         state.lookedUp=true;
@@ -151,7 +157,7 @@ export function createCoachRouteAgent({config,calendar,switched,sheets,sheetsGoo
       const fits=result.arrival<=deadline;
       const outcome=state.visit ? (fits?'Sí cabe la visita.':'Con esos tiempos, la visita no cabe en el intervalo libre anterior a la demo.') : fits?'Puedes llegar a tiempo.':'La salida queda demasiado tarde para la demo.';
       const info='\n'+dayAt(deadline,zone)+' ('+zone+') · '+(selected?selected.title:'Demo que indicaste')+' a las '+fmt(deadline)+' en '+target+'.';
-      const route='\nSalida de '+state.origin+' a las '+fmt(result.departure)+'. '+(state.visit?
+      const route='\nSalida de '+(state.originHere ? 'donde estás ahora' : state.origin)+' a las '+fmt(result.departure)+'. '+(state.visit?
         'Manejas '+result.first+' min hasta '+state.stop+(state.sheetStop?' (dirección de tu hoja)':'')+', haces la visita de '+state.visitMinutes+' min y manejas '+result.second+' min hasta la demo.':
         'Trayecto de '+result.first+' min en auto.')+' Llegada estimada a las '+fmt(result.arrival)+'.';
       return reply(outcome+info+route+'\nRevisé la disponibilidad del calendario principal y de Seguimientos TEC. '+

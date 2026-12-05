@@ -94,12 +94,15 @@ const answerSchema = {
       choice: { type: 'string', enum: ['', 'si', 'no', 'venta', 'follow_up', 'no_venta'] }, quote: { type: 'string' } } } },
   later: { type: 'boolean' }
 };
-const answerSystem = 'Eres Coach Jorge. Un vendedor contesta, casi siempre con un audio transcrito, las preguntas pendientes de una visita de venta. ' +
+const answerSystem = 'Eres el Coach de TEC. Un vendedor contesta, casi siempre con un audio transcrito, las preguntas pendientes de una visita de venta. ' +
   'Reparte su respuesta entre las preguntas: una misma respuesta puede contestar varias, en cualquier orden y con sus propias palabras. ' +
   'Para cada pregunta contestada devuelve su id y solo los datos que el vendedor dijo: fullName (nombre completo de la persona), phone (solo dígitos), ' +
   'when (la frase exacta del día y la hora, sin convertirla), amount (solo el número), choice (si/no ante una confirmación, y no también cuando dice que no hubo fecha; venta, follow_up o no_venta ante cómo terminó la visita). ' +
   'En quote copia el fragmento literal de su respuesta que lo dice. No inventes ni completes datos que no dijo; deja vacío lo que no aplica. ' +
-  'Si la respuesta no contesta ninguna pregunta devuelve answers vacío. later es true solo si pide dejarlo para después.';
+  'Si la respuesta no contesta ninguna pregunta devuelve answers vacío. later es true solo si pide con palabras dejar estas preguntas para después ' +
+  '(«después te digo», «ahorita no»). Un «gracias» o una petición nueva («dame mis clientes más cercanos») no es later: devuelve answers vacío y later false.';
+// «Gracias, ahora dame…» no es dejar la visita para después: sin palabras de aplazar, el mensaje sigue al chat normal.
+const postpones = folded => /\b(despues|luego|mas tarde|al rato|ahorita no|ahora no|manana|otro dia|otro momento|dejal[oa]|dejemosl[oa]|no tengo tiempo|estoy ocupad[oa]|no puedo ahorita)\b/.test(folded);
 
 const dateLine = (start, timeZone) => { try { return new Intl.DateTimeFormat('es-US', { timeZone, weekday: 'short', day: 'numeric', month: 'short',
   hour: 'numeric', minute: '2-digit' }).format(new Date(start)); } catch { return ''; } };
@@ -350,7 +353,7 @@ export function createVisit({ analyses, key, save, saveOutcome, saveSurvey, find
         state.saved.push(...lines);
         const saved = await analyses.updateOne({ _id: doc._id, ownerUserId: owner, 'visit.sealed': doc.visit.sealed }, { $set: await store(doc, state, receipt) });
         if (!saved.modifiedCount) return { understood: false, changed: true, saved: [], ...view(doc, open(await analyses.findOne({ _id: id }).lean()) || state) };
-      } else if (proposed?.later === true) {
+      } else if (proposed?.later === true && postpones(folded)) {
         await analyses.updateOne({ _id: doc._id, ownerUserId: owner }, { $set: { visitSnoozedUntil: new Date(now() + 3 * 3600_000) } });
         return { understood: true, later: true, saved: [], ...view(doc, state) };
       }

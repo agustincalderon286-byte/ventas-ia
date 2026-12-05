@@ -14,6 +14,7 @@ import {sheetsToday} from './coach-sheets-followup-input.js';
 import {openToken} from './coach-hycite-gmail.js';
 import {isGmailAddress} from './coach-mail-address.js';
 import {initialPlan} from './coach-conversation-plan.js';
+import {meansHere} from './coach-location.js';
 
 const day = {type:'string',maxLength:10,description:'Fecha AAAA-MM-DD en la zona del vendedor.'};
 const fichaRef = {type:'string',maxLength:8,description:'Referencia «ref» de la ficha, tal como llegó en una búsqueda de la hoja.'};
@@ -390,7 +391,9 @@ export function createAgentTools({config,calendar,store,gmail,syncSales,sheets,s
       },
 
       async leads_por_distancia({origen,zonas,tipo,maximo}) {
-        const origin=clean(origen,120), zones=zonas.map(zone=>zone.trim()).filter(Boolean);
+        // «mi ubicación» (o nada) con la ubicación del teléfono en este mensaje: se sale de donde está el vendedor.
+        const here=actor.here && meansHere(origen);
+        const origin=here ? actor.here : clean(origen,120), zones=zonas.map(zone=>zone.trim()).filter(Boolean);
         if (!origin || !zones.length) return invalid('Indica el lugar de salida y las zonas candidatas del catálogo de la hoja.');
         const fallback='Usa leads_por_zona y di que la cercanía es aproximada por ciudad.';
         if (!routes?.enabled) return {estado:'no_disponible',nota:'La medición con Google Maps no está activada este mes. '+fallback};
@@ -409,7 +412,7 @@ export function createAgentTools({config,calendar,store,gmail,syncSales,sheets,s
           if (measured.some(item=>item.error?.freeAllowance)) return {estado:'no_disponible',nota:'Se agotó el cupo gratuito de Google Maps de este mes. '+fallback};
           return {estado:'no_disponible',nota:(located.length ? 'Google Maps no reconoció el lugar de salida o las direcciones de esas fichas. Pide al vendedor una dirección o un cruce de calles con ciudad y estado, o ' : 'Las fichas de esas zonas no tienen calle y número. ')+fallback};
         }
-        return {estado:'ok',origen:origin,fichasEnEsasZonas:result.total,medidas:timed.length,sinMedir:result.contacts.length-timed.length,
+        return {estado:'ok',origen:here ? 'la ubicación actual del vendedor' : origin,fichasEnEsasZonas:result.total,medidas:timed.length,sinMedir:result.contacts.length-timed.length,
           nota:'Están ordenadas de menos a más minutos de manejo con el tráfico de ahora, según Google Maps. El tiempo llega como marcador en «manejo»: cópialo. Solo se midieron las fichas con calle y número; si quedaron fichas sin medir o fuera de las ocho revisadas, dilo. '+markerNote,
           fichas:timed.slice(0,maximo).map(({c,minutes})=>({...ficha(c,240),manejo:marker('min',c.identityKey+'\n'+origin,minutes+' min en auto')}))};
       },
@@ -440,7 +443,7 @@ export function createAgentTools({config,calendar,store,gmail,syncSales,sheets,s
         if (!inList(config.marketingPilot,email)) return {estado:'no_disponible',nota:'La búsqueda de lugares todavía no está activada para esta cuenta.'};
         if (!places?.enabled) return {estado:'no_disponible',nota:'La búsqueda con Google Maps no está activada este mes. No inventes lugares.'};
         try {
-          const found=await places.search(busqueda,cerca);
+          const found=await places.search(busqueda,meansHere(cerca) ? '' : cerca,actor.here || '');
           const shown=turn.places ||= [];
           for (const place of found) if (shown.length<5 && !shown.some(item=>item.address===place.address)) shown.push(place);
           return {estado:'ok',lugares:found.map(place=>({nombre:place.name,direccion:place.address,tipo:place.kind})),

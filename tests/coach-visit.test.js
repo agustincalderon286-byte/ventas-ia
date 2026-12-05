@@ -127,6 +127,11 @@ test('an invented value is ignored, a date that does not add up is asked again a
   reply = { later: false, answers: [] };
   result = await visit.answer('seller', doc._id, '¿Cuánto cuesta el extractor de jugos?');
   assert.equal(result.understood, false);
+  // «Gracias, ahora dame…» is a new request, even if the model calls it «later»: it goes to the normal chat.
+  reply = { later: true, answers: [] };
+  result = await visit.answer('seller', doc._id, 'Gracias, ahora dame los dos clientes más cercanos a mí');
+  assert.equal(result.understood, false);
+  assert.equal(result.later, undefined);
   // «Después» hides the questions for a while without exact words.
   reply = { later: true, answers: [] };
   result = await visit.answer('seller', doc._id, 'ahorita voy manejando, luego te digo');

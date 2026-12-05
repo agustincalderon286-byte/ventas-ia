@@ -151,3 +151,15 @@ test('si la dirección en la hoja deja de pertenecerle al vendedor, la siguiente
  assert.ok(!JSON.stringify(r).includes('300 Some St'));
  assert.equal(f.calls.length,0);
 });
+test('con la ubicación del teléfono (piloto de marketing) sale de donde está el vendedor sin preguntarle; sin piloto, pregunta',async()=>{
+ const here={coachLocation:{lat:41.65731,lon:-87.68012,accuracy:30}};
+ const pilot=fixture({extra:{config:{key,planPilot:['agustin@example.invalid'],sheetsPilot:['*'],marketingPilot:['agustin@example.invalid']}}});
+ const r=await pilot.send('¿A qué hora salgo para mi demo de las 5?',undefined,{body:here});
+ assert.match(r.respuesta,/Salida de donde estás ahora a las/);
+ assert.doesNotMatch(r.respuesta,/41\.|87\./,'nunca se muestran coordenadas');
+ assert.equal(pilot.calls[0].from,'41.657,-87.680');
+ const other=fixture();
+ assert.match((await other.send('¿A qué hora salgo para mi demo de las 5?',undefined,{body:here})).respuesta,/dirección vas a salir/);
+ const vague=fixture({extra:{config:{key,planPilot:['agustin@example.invalid'],sheetsPilot:['*'],marketingPilot:['agustin@example.invalid']}}});
+ assert.match((await vague.send('¿A qué hora salgo para mi demo de las 5?',undefined,{body:{coachLocation:{lat:41.6,lon:-87.6,accuracy:9000}}})).respuesta,/dirección vas a salir/);
+});

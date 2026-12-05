@@ -585,3 +585,16 @@ test('Zapier: el Coach lo recibe solo en la cuenta del experimento, con la regla
   assert.ok(!seen[0].hosted.some(tool=>tool.type==='mcp'));
   assert.ok(!seen[0].input.some(item=>item.role==='developer' && /Zapier/.test(item.content)));
 });
+
+test('la ubicación del teléfono llega al asistente solo con el piloto de marketing y sin coordenadas en el texto del modelo',async()=>{
+  const seen=[];
+  const run=async options=>{seen.push(options);return done('Hola.');};
+  const location={coachLocation:{lat:41.65731,lon:-87.68012,accuracy:20}};
+  await seller({config:{marketingPilot:['a@example.invalid']},run}).ask('dame los dos clientes más cercanos a mí',location);
+  const note=seen[0].input.find(item=>item.role==='developer' && /ubicación actual/.test(item.content));
+  assert.ok(note);
+  assert.doesNotMatch(JSON.stringify(seen[0].input),/41\.65|87\.68/);
+  seen.length=0;
+  await seller({config:{marketingPilot:['otra@example.invalid']},run}).ask('dame los dos clientes más cercanos a mí',location);
+  assert.ok(!seen[0].input.some(item=>item.role==='developer' && /ubicación actual/.test(item.content)));
+});

@@ -184,3 +184,52 @@ test('la imagen guardada sale con su tamaño real aunque la memoria de fondo sea
     assert.equal(found.image[0], 7);
   }
 });
+
+test('a Google Maps solo va la dirección, sin las notas de la hoja, y sus fallas quedan en el registro sin direcciones', async () => {
+  const { routableAddress, createTrafficRoutes } = await import('../src/coach-route-google.js');
+  assert.equal(routableAddress('5036 S Damen Ave, Chicago, IL 60609 / 1er piso.'), '5036 S Damen Ave, Chicago, IL 60609');
+  assert.equal(routableAddress('5039 S Rockwell St, Chicago, IL 60632 / casa'), '5039 S Rockwell St, Chicago, IL 60632');
+  assert.equal(routableAddress('Blue Island, IL'), 'Blue Island, IL');
+  assert.equal(routableAddress('123 Main St # casa azul'), '123 Main St');
+  assert.equal(routableAddress('123 Main St #4, Chicago'), '123 Main St #4, Chicago');
+  const logs = [], sent = [];
+  const allowance = { configured: () => true, reserve: async () => true };
+  const failing = createTrafficRoutes({ mapsRoutesKey: 'k' }, { allowance, now: () => NOW, log: (...args) => logs.push(args),
+    fetcher: async (url, options) => { sent.push(JSON.parse(options.body)); return { ok: false, status: 403, json: async () => ({ error: { status: 'PERMISSION_DENIED', details: [{ reason: 'API_KEY_SERVICE_BLOCKED' }] } }) }; } });
+  await assert.rejects(failing.minutes('Blue Island, IL', '5036 S Damen Ave, Chicago, IL 60609 / 1er piso.', NOW));
+  assert.equal(sent[0].destination.address, '5036 S Damen Ave, Chicago, IL 60609');
+  assert.deepEqual(logs[0], ['[maps] Google no calculó el trayecto:', 403, 'PERMISSION_DENIED', 'API_KEY_SERVICE_BLOCKED']);
+  assert.doesNotMatch(JSON.stringify(logs), /Damen|Blue Island/);
+});
+
+test('la ubicación del teléfono: se valida, se redondea, va a Google como coordenadas y los lugares se buscan cerca', async () => {
+  const { coachLocation, meansHere } = await import('../src/coach-location.js');
+  assert.equal(coachLocation({ coachLocation: { lat: 41.65731, lon: -87.68012, accuracy: 25 } }), '41.657,-87.680');
+  for (const bad of [{}, { lat: 0, lon: 0 }, { lat: 'x', lon: 1 }, { lat: 95, lon: 1 }, { lat: 41.6, lon: -87.6, accuracy: 5000 }])
+    assert.equal(coachLocation({ coachLocation: bad }), '', JSON.stringify(bad));
+  assert.equal(coachLocation({}), '');
+  for (const phrase of ['', 'mi ubicación', 'Aquí', 'donde estoy', 'Mi ubicación actual.']) assert.equal(meansHere(phrase), true, phrase);
+  assert.equal(meansHere('Blue Island, IL'), false);
+  const { createTrafficRoutes } = await import('../src/coach-route-google.js');
+  const sent = [];
+  const routes = createTrafficRoutes({ mapsRoutesKey: 'k' }, { allowance: { configured: () => true, reserve: async () => true }, now: () => NOW,
+    fetcher: async (url, options) => { sent.push(JSON.parse(options.body)); return { ok: true, json: async () => ({ routes: [{ duration: '600s' }] }) }; } });
+  assert.equal(await routes.minutes('41.657,-87.680', '5036 S Damen Ave, Chicago, IL', NOW), 10);
+  assert.deepEqual(sent[0].origin, { location: { latLng: { latitude: 41.657, longitude: -87.68 } } });
+  let body;
+  const search = createPlaceSearch({ mapsRoutesKey: 'k' }, { allowance: { configured: () => true, reserve: async () => true },
+    fetcher: async (url, options) => { body = JSON.parse(options.body); return { ok: true, json: async () => ({ places: [] }) }; } });
+  await search.search('mercado de pulgas', '', '41.657,-87.680');
+  assert.deepEqual(body.locationBias, { circle: { center: { latitude: 41.657, longitude: -87.68 }, radius: 20000 } });
+  await search.search('mercado de pulgas', 'Cicero, IL', '41.657,-87.680');
+  assert.equal(body.locationBias, undefined, 'si dijo dónde, se busca ahí');
+});
+
+test('la app manda la ubicación solo en mensajes de trayectos o de cosas cercanas, y solo con el piloto', () => {
+  const app = fs.readFileSync(new URL('../public/coach/app.js', import.meta.url), 'utf8');
+  assert.match(app, /if \(me\.locationPilot\) \{\n\s+const here = await coachPhoneLocation\(text\);/);
+  const words = new RegExp(/const COACH_LOCATION_WORDS = (\/.*\/);/.exec(app)[1].slice(1, -1));
+  const fold = text => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  for (const text of ['Dame los dos clientes más cercanos a mí', '¿A qué hora salgo para la demo?', 'Búscame mercados de pulgas cerca']) assert.ok(words.test(fold(text)), text);
+  for (const text of ['¿Cuánto cuesta la olla de 5 cuartos?', 'Hazme un flyer para el sábado']) assert.ok(!words.test(fold(text)), text);
+});

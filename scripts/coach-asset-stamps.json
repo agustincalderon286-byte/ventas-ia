@@ -1,5 +1,5 @@
 {
-  "cache": "tec-coach-shell-20261206-flyers1",
+  "cache": "tec-coach-shell-20261206-ubicacion1",
   "files": {
     "/audiolibros/audio-delivery.js": {
       "versions": [
@@ -33,9 +33,9 @@
     },
     "/coach/app.js": {
       "versions": [
-        "v=20261206-flyers1"
+        "v=20261206-ubicacion1"
       ],
-      "sha": "aa8d02a5f0d7b057"
+      "sha": "a89352f55e4b9c2f"
     },
     "/coach/audiobook-reader.js": {
       "versions": [

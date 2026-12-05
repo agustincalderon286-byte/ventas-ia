@@ -18230,6 +18230,23 @@ function createFloatingCoachSurface(panel) {
 // «Mi día» (Mi actividad) y «Tu día» leen lo mismo al abrir: la segunda lectura usa la que ya va en camino o
 // la que acaba de llegar (cada quien recibe su propia copia). Cualquier cambio (POST) olvida la lectura guardada,
 // y cada parte nunca reusa dos veces la misma, así que sus recargas siguen pidiendo datos nuevos.
+// Piloto de marketing: la ubicación del teléfono va solo en mensajes de trayectos o de lugares y clientes cercanos,
+// redondeada a unos 100 m, y no se guarda. La primera vez el teléfono pide permiso; si se niega, el Coach pregunta.
+const COACH_LOCATION_WORDS = /\b(?:cerca|cercan\w*|salgo|salir|llegar|llego|trayecto|ruta|manej\w*|distancia|aqui|aca|donde estoy|mi ubicacion|alrededor)\b/;
+function coachPhoneLocation(text) {
+  const folded = String(text || "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  if (!COACH_LOCATION_WORDS.test(folded) || !globalThis.navigator?.geolocation) return Promise.resolve(null);
+  return new Promise(resolve => {
+    // El límite de 6 s cuenta desde que hay permiso; el de 30 s deja tiempo para contestar el aviso del teléfono.
+    const timer = setTimeout(() => resolve(null), 30000);
+    const done = value => { clearTimeout(timer); resolve(value); };
+    navigator.geolocation.getCurrentPosition(
+      position => done({ lat: Math.round(position.coords.latitude * 1000) / 1000, lon: Math.round(position.coords.longitude * 1000) / 1000,
+        accuracy: Math.round(position.coords.accuracy || 0) }),
+      () => done(null), { enableHighAccuracy: false, maximumAge: 120000, timeout: 6000 });
+  });
+}
+
 function shareCoachGet(request, freshMs = 10000) {
   let last = null;
   const copy = data => (data && typeof data === "object" ? JSON.parse(JSON.stringify(data)) : data);
@@ -19010,6 +19027,10 @@ async function loadCoachAppPage() {
       // Piloto: el androide piensa mientras el Coach trabaja y habla mientras escribe la respuesta (en llamada lo mueve la llamada).
       const coachAvatar = state => { if (me.museStylePilot && options.replyMode !== "live") window.dispatchEvent(new CustomEvent("tec:coach-avatar", { detail: { state } })); };
       if (me.museStylePilot) { showCoachWorking(assistantMessageHandles, "Pensando…"); coachAvatar("pensando"); }
+      if (me.locationPilot) {
+        const here = await coachPhoneLocation(text);
+        if (here) requestBody.coachLocation = here;
+      }
       const data = await streamCoachChatReply(requestBody, {
         onStatus: message => {
           if (message) {

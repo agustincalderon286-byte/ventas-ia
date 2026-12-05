@@ -13,6 +13,7 @@ import {validTimeZone} from './coach-followup-input.js';
 import {dialNumber} from './coach-postsale.js';
 import {placeDirections} from './coach-places-google.js';
 import {zapierAllowed, zapierTool, zapierNote} from './coach-zapier.js';
+import {coachLocation, locationNote} from './coach-location.js';
 
 const hash = value => createHash('sha256').update(value).digest('hex');
 const direct = auth => !!(auth?.user && auth.session?.tokenHash) &&
@@ -246,7 +247,9 @@ export function createSellerAgent({config,bindTools,memory,plans,mailContext,inb
         return reply(answer,[{type:'connections',label:'Mis conexiones',...connect}]);
       }
       const refs={...state.refs};
-      const actor={owner,session,email:auth.user.email,name:String(auth.user.name || '').trim(),zone,current,now};
+      // La ubicación del teléfono solo para el piloto de marketing y solo en el mensaje que la trae.
+      const here=marketing ? coachLocation(body) : '';
+      const actor={owner,session,email:auth.user.email,name:String(auth.user.name || '').trim(),zone,current,now,here};
       // Propuesta propia que el vendedor tiene a la vista y aún no confirma: se puede corregir o ampliar.
       const shownPlan=planRecord?.data?.agentLoop && body.coachPlanPending===planRecord.revision ? planRecord.data : null;
       const steps=Object.values(shownPlan?.steps || {});
@@ -258,6 +261,7 @@ export function createSellerAgent({config,bindTools,memory,plans,mailContext,inb
       const screen=screenNote(body);
       const input=[...state.turns.flatMap(turn=>[{role:'user',content:turn.user},{role:'assistant',content:turn.assistant}]),...openNote,
         ...(screen ? [{role:'developer',content:screen}] : []),...(zapierAllowed(config.zapier,email) ? [{role:'developer',content:zapierNote}] : []),
+        ...(here ? [{role:'developer',content:locationNote}] : []),
         {role:'user',content:text.trim()}];
       const enabled=tool=>tool===true || (Array.isArray(tool) && tool.includes(email));
       const calculator=enabled(config.codeTool), web=enabled(config.webTool), zapier=zapierAllowed(config.zapier,email);

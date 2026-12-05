@@ -1,4 +1,5 @@
 import {createRouteAllowance} from './coach-route-allowance.js';
+import {isCoordinates} from './coach-location.js';
 
 const minute = 60000;
 const fieldMask = 'routes.duration,fallbackInfo,geocodingResults.origin.partialMatch,geocodingResults.destination.partialMatch';
@@ -9,7 +10,22 @@ export function routeMapLink(origin, destination, stop) {
   return {type:'routeMap',label:'Ver trayecto en Google Maps',url:url.href};
 }
 
-export function createTrafficRoutes(config, {fetcher=fetch,now=Date.now,allowance=createRouteAllowance(config,{now})}={}) {
+// La hoja a veces trae notas pegadas a la dirección («… IL 60609 / 1er piso», «… # casa»): Google no las entiende
+// y marca la dirección como dudosa. Se manda solo la parte de la dirección; la ficha conserva el texto completo.
+export function routableAddress(value) {
+  return String(value || '').split(/\s+[\/|]\s*|\s+#\s+(?=\D)/)[0].replace(/[\s,.;]+$/,'').trim();
+}
+
+// La ubicación del teléfono llega como «lat,lon»: va como coordenadas, no como dirección que Google tenga que adivinar.
+function waypoint(value) {
+  if (isCoordinates(value)) {
+    const [latitude,longitude]=String(value).split(',').map(Number);
+    return {location:{latLng:{latitude,longitude}}};
+  }
+  return {address:routableAddress(value)};
+}
+
+export function createTrafficRoutes(config, {fetcher=fetch,now=Date.now,allowance=createRouteAllowance(config,{now}),log=console.warn}={}) {
   const key=config.mapsRoutesKey;
   return {
     get enabled() { return Boolean(key) && allowance.configured(); },
@@ -20,12 +36,19 @@ export function createTrafficRoutes(config, {fetcher=fetch,now=Date.now,allowanc
       const res = await fetcher('https://routes.googleapis.com/directions/v2:computeRoutes',{
         method:'POST', redirect:'error', signal:AbortSignal.timeout(10000),
         headers:{'Content-Type':'application/json','X-Goog-Api-Key':key,'X-Goog-FieldMask':fieldMask},
-        body:JSON.stringify({origin:{address:origin},destination:{address:destination},travelMode:'DRIVE',
+        body:JSON.stringify({origin:waypoint(origin),destination:waypoint(destination),travelMode:'DRIVE',
           routingPreference:'TRAFFIC_AWARE',...(departure>now()+5000 && {departureTime:new Date(departure).toISOString()})})
       });
-      if (!res.ok) throw Error('Google Maps no pudo verificar el trayecto.');
+      if (!res.ok) {
+        // Solo el código y el motivo de Google, nunca las direcciones.
+        const body=await res.json().catch(()=>({}));
+        log('[maps] Google no calculó el trayecto:',res.status,String(body?.error?.status || '').slice(0,40),
+          String(body?.error?.details?.find?.(item=>item?.reason)?.reason || '').slice(0,60));
+        throw Error('Google Maps no pudo verificar el trayecto.');
+      }
       const data = await res.json();
       if (data.geocodingResults?.origin?.partialMatch || data.geocodingResults?.destination?.partialMatch) {
+        log('[maps] Dirección dudosa para Google:',data.geocodingResults?.origin?.partialMatch ? 'salida' : 'destino');
         throw Object.assign(Error('Ubicación por verificar.'),{partialAddress:true});
       }
       const seconds = /^(\d+(?:\.\d{1,9})?)s$/.exec(data.routes?.[0]?.duration || '');
