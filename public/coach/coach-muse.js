@@ -62,7 +62,7 @@
   }
 
   // Al volver de Google: avisa en el chat y, si todo salió bien, termina lo que habías pedido.
-  function resumeAfterConnect({ ask, openChat, addMessage, call }) {
+  function resumeAfterConnect({ ask, openChat, addMessage, call, callLive }) {
     const params = new URLSearchParams(window.location.search);
     const code = params.get('conexion');
     if (!code) return;
@@ -77,7 +77,20 @@
     openChat();
     if (SERVICE_OF_RESULT[code]) {
       const pending = fresh && resume.question ? resume.question : '';
-      if (pending && resume.inCall && call) {
+      if (pending && resume.inCall && call && callLive) {
+        // En la app de iPhone la llamada siguió mientras se conectaba: se le avisa dentro de la misma llamada.
+        const text = 'Ya conecté ' + SERVICES[service].inline + '. Sigue con lo que te pedí: ' + pending;
+        const shown = callLive().then(live => {
+          if (!live) return false;
+          addMessage('Listo, ya conectamos ' + SERVICES[service].inline + '. Le avisé a tu Coach en la llamada para que siga.');
+          call({ resumeText: text });
+          return true;
+        }, () => false);
+        shown.then(done => { if (!done) offerResume(); });
+        return;
+      }
+      if (pending && resume.inCall && call) return offerResume();
+      function offerResume() {
         // La llamada se cortó al ir a Google: un toque la retoma donde iba (o se sigue por escrito).
         const handles = addMessage('Listo, ya conectamos ' + SERVICES[service].inline + '. Mientras se conectaba se cortó la llamada; ¿la seguimos?');
         handles.forEach(handle => {
@@ -321,11 +334,11 @@
     }
   }
 
-  function init({ me, ask, openChat, addMessage, request, setWorkspace, call, resumeCall = null, callActive: callActiveFn = null, hasVisitPending = () => false }) {
+  function init({ me, ask, openChat, addMessage, request, setWorkspace, call, resumeCall = null, callActive: callActiveFn = null, callLive = null, hasVisitPending = () => false }) {
     if (!enabled) return null;
     const talk = text => { openChat(); if (text) ask(text); };
     if (typeof callActiveFn === 'function') callActive = callActiveFn;
-    resumeAfterConnect({ ask, openChat, addMessage, call: resumeCall });
+    resumeAfterConnect({ ask, openChat, addMessage, call: resumeCall, callLive });
     buildNav({ setWorkspace, openChat });
     const root = document.querySelector('[data-muse-feed]');
     if (!root) return null;

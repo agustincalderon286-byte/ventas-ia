@@ -151,3 +151,44 @@ test('la app carga la llamada en vivo solo para el piloto y no enfoca el teclado
   assert.match(client, /tec:demo-recording/);
   assert.doesNotMatch(client, /sk-|OPENAI_API_KEY/);
 });
+
+test('la app de iPhone recibe una llave de 2 minutos con la sesión que fija el servidor', async () => {
+  const calls = [];
+  const app = express();
+  registerCoachDirectVoice(app, {
+    requireActive: async () => ({ user: SELLER }), switched: () => false,
+    env: { OPENAI_API_KEY: 'sk-test', COACH_DIRECT_VOICE_EMAILS: 'vendedor@example.invalid' },
+    fetcher: async (url, init) => { calls.push({ url, init }); return new Response(JSON.stringify({ value: 'ek_prueba', expires_at: 1765000000 }), { status: 200 }); },
+    now: () => new Date('2026-12-05T18:00:00Z')
+  });
+  const server = app.listen(0);
+  await new Promise(resolve => server.once('listening', resolve));
+  try {
+    const url = `http://127.0.0.1:${server.address().port}/api/coach/voz-directa/clave`;
+    const post = (headers = {}) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-TEC-Account-ID': 'u1', ...headers }, body: JSON.stringify({ timeZone: 'America/Chicago', voice: 'marin' }) });
+    const response = await post();
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { value: 'ek_prueba', expiresAt: 1765000000, model: 'gpt-realtime-2.1' });
+    assert.equal(calls[0].url, 'https://api.openai.com/v1/realtime/client_secrets');
+    assert.equal(calls[0].init.headers.Authorization, 'Bearer sk-test');
+    const body = JSON.parse(calls[0].init.body);
+    assert.deepEqual(body.expires_after, { anchor: 'created_at', seconds: 120 });
+    assert.equal(body.session.audio.output.voice, 'marin');
+    assert.deepEqual(body.session.audio.input.format, { type: 'audio/pcm', rate: 24000 });
+    assert.match(body.session.instructions, /la llamada sigue mientras conecta/);
+    assert.match(body.session.instructions, /Vendedor Prueba/);
+    assert.equal((await post({ 'X-TEC-Account-ID': 'otra' })).status, 403);
+  } finally { server.close(); }
+});
+
+test('dentro de la app de iPhone la llamada la hace la app y la página solo la muestra', () => {
+  const client = fs.readFileSync(new URL('../public/coach/coach-direct-voice.js', import.meta.url), 'utf8');
+  const app = fs.readFileSync(new URL('../public/coach/app.js', import.meta.url), 'utf8');
+  assert.match(client, /const nativeCall = window\.webkit\?\.messageHandlers\?\.tecCall \|\| null;/);
+  assert.match(client, /nativeCall\.postMessage\(\{ action: 'start', accountId: String\(accountId\), \.\.\.chatSession\(\)/);
+  assert.match(client, /window\.TecNativeCall = Object\.freeze\(\{/);
+  // La página no cuelga la llamada de la app al ocultarse, al irse a Google ni al cerrar el chat.
+  assert.match(client, /if \(phase !== 'idle' && !nativeCall\) hangup\(''\)/);
+  assert.match(client, /if \(phase !== 'idle' && !nativeCall\) hangup\('Colgué al cerrar el Coach\.'\)/);
+  assert.match(app, /chatSession: \(\) => \(\{ sessionId: getCoachChatSessionId\(\), visitorId: getCoachVisitorId\(\) \}\)/);
+});

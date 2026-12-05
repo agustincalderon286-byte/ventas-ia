@@ -8,6 +8,9 @@ import crypto from 'node:crypto';
 // chat normal del Coach (mismas herramientas, permisos y botones de confirmar).
 
 export const DIRECT_VOICE_PATH = '/api/coach/voz-directa/llamada';
+// La app de iPhone hace la llamada por su cuenta (sigue en segundo plano): pide aquí una llave temporal de OpenAI.
+export const DIRECT_VOICE_KEY_PATH = '/api/coach/voz-directa/clave';
+const KEY_SECONDS = 120;
 export const DIRECT_VOICES = Object.freeze(['marin', 'cedar', 'ash', 'echo', 'verse', 'ballad']);
 const DEFAULT_MODEL = 'gpt-realtime-2.1';
 // Marin: la que eligió el dueño de oído el 4-dic-2026 (suena humana y pronuncia bien español e inglés).
@@ -33,7 +36,7 @@ function validTimeZone(value) {
   try { new Intl.DateTimeFormat('es-MX', { timeZone: zone }); return zone; } catch { return 'America/Chicago'; }
 }
 
-export function directVoiceInstructions({ sellerName = '', timeZone = 'America/Chicago', now = new Date() } = {}) {
+export function directVoiceInstructions({ sellerName = '', timeZone = 'America/Chicago', now = new Date(), native = false } = {}) {
   const name = String(sellerName || '').replace(/[^\p{L}\p{M} .'-]/gu, '').trim().slice(0, 60);
   const zone = validTimeZone(timeZone);
   const today = new Intl.DateTimeFormat('es-MX', { timeZone: zone, dateStyle: 'full', timeStyle: 'short' }).format(now);
@@ -50,7 +53,9 @@ export function directVoiceInstructions({ sellerName = '', timeZone = 'America/C
     'Antes de usar la herramienta di algo muy corto, como «Déjame revisar». Nunca inventes precios, datos de clientes ni citas.',
     'Cuando la herramienta conteste, resume en voz lo importante en máximo tres frases. Si trae una lista larga, opciones o botones para confirmar, di que se lo dejaste en el chat.',
     'Nunca digas que algo quedó guardado, agendado o enviado si el resultado de la herramienta no lo dice. Si el resultado pide confirmar en el chat, díselo.',
-    'Si el resultado dice que falta conectar algo (su hoja, Gmail, Calendar o Contactos), dile que le dejaste la tarjeta «Conectar» en el chat, que al tocarla se corta la llamada y que al volver la retoman donde iban.',
+    native
+      ? 'Si el resultado dice que falta conectar algo (su hoja, Gmail, Calendar o Contactos), dile que le dejaste la tarjeta «Conectar» en el chat de TEC; que la toque, que la llamada sigue mientras conecta y que al terminar le avisas y sigues con lo que pidió.'
+      : 'Si el resultado dice que falta conectar algo (su hoja, Gmail, Calendar o Contactos), dile que le dejaste la tarjeta «Conectar» en el chat, que al tocarla se corta la llamada y que al volver la retoman donde iban.',
     'Calles y ciudades de Estados Unidos dilas como se pronuncian en inglés.'
   ].filter(Boolean).join('\n');
 }
@@ -67,11 +72,11 @@ export const DIRECT_VOICE_TOOLS = Object.freeze([{
   }
 }]);
 
-export function directVoiceSession(env, { voice, sellerName, timeZone, now } = {}) {
+export function directVoiceSession(env, { voice, sellerName, timeZone, now, native = false } = {}) {
   return {
     type: 'realtime',
     model: String(env.COACH_DIRECT_VOICE_MODEL || DEFAULT_MODEL).trim(),
-    instructions: directVoiceInstructions({ sellerName, timeZone, now }),
+    instructions: directVoiceInstructions({ sellerName, timeZone, now, native }),
     output_modalities: ['audio'],
     max_output_tokens: 1024,
     audio: {
@@ -89,22 +94,31 @@ export function directVoiceSession(env, { voice, sellerName, timeZone, now } = {
 export function registerCoachDirectVoice(app, { requireActive, switched = () => false, env = process.env, fetcher = fetch, now = () => new Date() } = {}) {
   const usage = new Map();
   const sdpBody = express.text({ type: ['application/sdp', 'text/plain'], limit: MAX_SDP_BYTES });
-  app.post(DIRECT_VOICE_PATH, sdpBody, async (req, res) => {
+  // Mismas reglas para la llamada de la página y la de la app: cuenta, piloto, llave del servidor y tope diario.
+  async function admit(req, res) {
     const auth = await requireActive(req, res);
-    if (!auth) return;
+    if (!auth) return null;
     res.set('Cache-Control', 'private, no-store');
     const userId = String(auth.user._id);
-    if (req.get('X-TEC-Account-ID') !== userId) return res.status(403).json({ error: 'La cuenta cambió. Vuelve a abrir el Coach.' });
-    if (!directVoiceAllowed(env, auth.user.email) || switched(req)) return res.status(403).json({ error: 'La voz directa todavía no está activa para esta cuenta.' });
-    if (!env.OPENAI_API_KEY) return res.status(503).json({ error: 'La voz directa no está disponible en este momento.' });
-    const sdp = typeof req.body === 'string' ? req.body : '';
-    if (!sdp.startsWith('v=0') || sdp.length > MAX_SDP_BYTES) return res.status(400).json({ error: 'No pude preparar la llamada. Vuelve a intentarlo.' });
-
+    if (req.get('X-TEC-Account-ID') !== userId) { res.status(403).json({ error: 'La cuenta cambió. Vuelve a abrir el Coach.' }); return null; }
+    if (!directVoiceAllowed(env, auth.user.email) || switched(req)) { res.status(403).json({ error: 'La voz directa todavía no está activa para esta cuenta.' }); return null; }
+    if (!env.OPENAI_API_KEY) { res.status(503).json({ error: 'La voz directa no está disponible en este momento.' }); return null; }
     const day = now().toISOString().slice(0, 10), key = `${userId}:${day}`;
     for (const stored of usage.keys()) if (!stored.endsWith(day)) usage.delete(stored);
     const count = usage.get(key) || 0;
-    if (count >= MAX_CALLS_PER_DAY) return res.status(429).json({ error: 'Por hoy ya usaste todas las llamadas en vivo. Puedes escribirle o mandarle audio al Coach.' });
+    if (count >= MAX_CALLS_PER_DAY) { res.status(429).json({ error: 'Por hoy ya usaste todas las llamadas en vivo. Puedes escribirle o mandarle audio al Coach.' }); return null; }
     usage.set(key, count + 1);
+    return { auth, userId, release: () => usage.set(key, count) };
+  }
+  app.post(DIRECT_VOICE_PATH, sdpBody, async (req, res) => {
+    const sdp = typeof req.body === 'string' ? req.body : '';
+    if (!sdp.startsWith('v=0') || sdp.length > MAX_SDP_BYTES) {
+      if (!await requireActive(req, res)) return;
+      return res.status(400).json({ error: 'No pude preparar la llamada. Vuelve a intentarlo.' });
+    }
+    const admitted = await admit(req, res);
+    if (!admitted) return;
+    const { auth, userId } = admitted;
 
     const session = directVoiceSession(env, {
       voice: req.get('X-TEC-Voice'), sellerName: auth.user.name, timeZone: req.get('X-TEC-Time-Zone'), now: now()
@@ -124,14 +138,46 @@ export function registerCoachDirectVoice(app, { requireActive, switched = () => 
       const answer = await upstream.text();
       if (!upstream.ok || !answer.startsWith('v=0')) {
         console.warn('Coach direct voice refused', { status: upstream.status });
-        usage.set(key, count);
+        admitted.release();
         return res.status(502).json({ error: 'OpenAI no aceptó la llamada en este momento. Vuelve a intentarlo.' });
       }
       console.info('Coach direct voice call', { model: session.model, voice: session.audio.output.voice });
       res.type('application/sdp').send(answer);
     } catch (error) {
       console.warn('Coach direct voice unavailable', { code: error.code || error.name });
-      usage.set(key, count);
+      admitted.release();
+      res.status(503).json({ error: 'No pude conectar la llamada. Revisa tu señal e inténtalo otra vez.' });
+    }
+  });
+
+  // Llave de 2 minutos para que la app de iPhone abra la llamada directo con OpenAI. La sesión (instrucciones,
+  // voz y herramienta) la fija el servidor dentro de la llave; la app no la puede cambiar por otra cuenta.
+  app.post(DIRECT_VOICE_KEY_PATH, express.json({ limit: '4kb' }), async (req, res) => {
+    const admitted = await admit(req, res);
+    if (!admitted) return;
+    const { auth, userId } = admitted;
+    const session = directVoiceSession(env, { voice: req.body?.voice, sellerName: auth.user.name, timeZone: req.body?.timeZone, now: now(), native: true });
+    session.audio.input.format = { type: 'audio/pcm', rate: 24000 };
+    session.audio.output.format = { type: 'audio/pcm', rate: 24000 };
+    try {
+      const upstream = await fetcher('https://api.openai.com/v1/realtime/client_secrets', {
+        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(20000),
+        headers: { Authorization: `Bearer ${env.OPENAI_API_KEY}`, 'Content-Type': 'application/json',
+          'OpenAI-Safety-Identifier': crypto.createHash('sha256').update(userId).digest('hex') },
+        body: JSON.stringify({ expires_after: { anchor: 'created_at', seconds: KEY_SECONDS }, session })
+      });
+      const data = await upstream.json().catch(() => ({}));
+      const value = typeof data.value === 'string' ? data.value : '';
+      if (!upstream.ok || !value) {
+        console.warn('Coach native voice key refused', { status: upstream.status, code: data?.error?.code || undefined });
+        admitted.release();
+        return res.status(502).json({ error: 'OpenAI no aceptó la llamada en este momento. Vuelve a intentarlo.' });
+      }
+      console.info('Coach native voice key', { model: session.model, voice: session.audio.output.voice });
+      res.json({ value, expiresAt: Number(data.expires_at) || 0, model: session.model });
+    } catch (error) {
+      console.warn('Coach native voice key unavailable', { code: error.code || error.name });
+      admitted.release();
       res.status(503).json({ error: 'No pude conectar la llamada. Revisa tu señal e inténtalo otra vez.' });
     }
   });

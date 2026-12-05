@@ -17,9 +17,12 @@
     return DEFAULT_VOICE;
   }
 
-  function init({ accountId, forms = [], ask, onCallChange = () => {} }) {
+  // Dentro de la app de iPhone la llamada la hace la app (sigue en segundo plano, con el androide flotando);
+  // esta página solo la muestra. En Safari o Chrome la hace la página con WebRTC.
+  function init({ accountId, forms = [], ask, onCallChange = () => {}, chatSession = () => ({}), showExchange = () => {} }) {
     if (!accountId || !forms.length || typeof ask !== 'function') return null;
-    if (!window.RTCPeerConnection || !navigator.mediaDevices?.getUserMedia) return null;
+    const nativeCall = window.webkit?.messageHandlers?.tecCall || null;
+    if (!nativeCall && (!window.RTCPeerConnection || !navigator.mediaDevices?.getUserMedia)) return null;
     let phase = 'idle', pc = null, channel = null, stream = null, player = null, wakeLock = null;
     let startedAt = 0, lastActivity = 0, hiddenAt = 0, timer = null, token = 0, voice = storedVoice();
     let caption = '', statusText = '', notice = '', toolRunning = false, heardTimer = null, meterStop = () => {};
@@ -64,7 +67,8 @@
 
     function audioSession(type) { try { if (navigator.audioSession && navigator.audioSession.type !== type) navigator.audioSession.type = type; } catch {} }
 
-    function hangup(message = '') {
+    function hangup(message = '', { fromNative = false } = {}) {
+      if (nativeCall && !fromNative && phase !== 'idle') nativeCall.postMessage({ action: 'hangup' }).catch(() => {});
       token++;
       window.clearInterval(timer); timer = null;
       window.clearTimeout(heardTimer); heardTimer = null;
@@ -196,7 +200,31 @@
     }
 
     // resumeText: al volver de conectar algo, la llamada nueva sigue con lo que el vendedor había pedido.
+    async function callNative(resumeText) {
+      const mine = ++token;
+      notice = ''; phase = 'connecting'; caption = '';
+      status('Llamando a tu Coach…');
+      onCallChange(true);
+      try {
+        await nativeCall.postMessage({ action: 'start', accountId: String(accountId), ...chatSession(), voice,
+          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Chicago', resumeText: String(resumeText || '') });
+        if (mine !== token) return;
+        if (phase === 'connecting') phase = 'live';
+        startedAt ||= Date.now();
+        window.clearInterval(timer); timer = window.setInterval(render, 1000);
+        render();
+      } catch (error) {
+        if (mine === token) hangup(String(error?.message || error || 'No pude conectar la llamada.'), { fromNative: true });
+      }
+    }
+
     async function call({ resumeText = '' } = {}) {
+      if (nativeCall) {
+        // Ya hay llamada: lo que pasó (p. ej. «Ya conecté mi hoja») se le dice dentro de la misma llamada.
+        if (phase !== 'idle') { if (resumeText) nativeCall.postMessage({ action: 'say', text: String(resumeText) }).catch(() => {}); return; }
+        if (demoRecording) return;
+        return callNative(resumeText);
+      }
       if (phase !== 'idle' || demoRecording) return;
       const mine = ++token;
       notice = ''; phase = 'connecting'; handledCalls.clear(); caption = '';
@@ -300,7 +328,8 @@
       panel.append(head, captionNode, voiceRow);
       form.append(panel);
       controls.push({ form, button, panel, state, caption: captionNode, time, voice: select, voiceRow, hangup: hangupButton });
-      form.closest('dialog')?.addEventListener('close', () => { if (phase !== 'idle') hangup('Colgué al cerrar el Coach.'); });
+      // En la app la llamada sigue aunque se cierre el chat (queda la burbuja del androide).
+      form.closest('dialog')?.addEventListener('close', () => { if (phase !== 'idle' && !nativeCall) hangup('Colgué al cerrar el Coach.'); });
       new MutationObserver(render).observe(form, { attributes: true, attributeFilter: ['class'] });
     }
 
@@ -312,13 +341,42 @@
     window.addEventListener('tec:coach-session-change', () => { if (phase !== 'idle') hangup('Cambiaste de conversación y colgué la llamada.'); });
     // Con la pantalla bloqueada el teléfono puede congelar la página; si estuvo fuera mucho rato, se cuelga al volver.
     document.addEventListener('visibilitychange', () => {
+      if (nativeCall) return;
       if (document.hidden) { hiddenAt = Date.now(); return; }
       if (phase !== 'idle' && hiddenAt && Date.now() - hiddenAt > AWAY_MS) hangup('Colgué porque la pantalla estuvo apagada un rato.');
       hiddenAt = 0;
     });
-    window.addEventListener('pagehide', () => { if (phase !== 'idle') hangup(''); });
+    window.addEventListener('pagehide', () => { if (phase !== 'idle' && !nativeCall) hangup(''); });
+    if (nativeCall) {
+      // La app avisa aquí lo que pasa en la llamada, y pregunta al chat cuando la voz necesita datos.
+      window.TecNativeCall = Object.freeze({
+        receive(event) {
+          if (!event?.type) return;
+          if (event.type === 'end') { if (phase !== 'idle') hangup(String(event.message || ''), { fromNative: true }); return; }
+          if (phase === 'idle') { phase = 'live'; startedAt ||= Date.now(); window.clearInterval(timer); timer = window.setInterval(render, 1000); onCallChange(true); }
+          if (event.type === 'status') status(String(event.text || ''));
+          else if (event.type === 'caption') { caption = String(event.text || ''); render(); }
+        },
+        async ask(question) {
+          const result = await ask(String(question || ''), text => { if (text) status(text); });
+          return { ok: result?.ok === true, reply: String(result?.reply || 'El Coach no pudo contestar en este momento.'), hasActions: Boolean(result?.hasActions) };
+        }
+      });
+      // Al volver a la página (p. ej. después de conectar Google) la llamada puede seguir: se muestra, y lo que se
+      // habló mientras la página no estaba aparece en el chat.
+      nativeCall.postMessage({ action: 'status' }).then(state => {
+        (Array.isArray(state?.exchanges) ? state.exchanges : []).forEach(item => { try { showExchange(item); } catch {} });
+        if (!state?.active || phase !== 'idle') return;
+        phase = 'live'; startedAt = Number(state.startedAt) || Date.now(); caption = String(state.caption || '');
+        window.clearInterval(timer); timer = window.setInterval(render, 1000);
+        onCallChange(true);
+        status(String(state.status || 'Te escucho'));
+      }).catch(() => {});
+    }
     render();
-    return { hangup: () => hangup(''), start: (options = {}) => { if (phase === 'idle') call(options); }, get active() { return phase !== 'idle'; } };
+    const isLive = () => nativeCall ? nativeCall.postMessage({ action: 'status' }).then(state => Boolean(state?.active), () => phase !== 'idle') : Promise.resolve(phase !== 'idle');
+    return { hangup: () => hangup(''), start: (options = {}) => { if (phase === 'idle' || (nativeCall && options.resumeText)) call(options); },
+      get active() { return phase !== 'idle'; }, get native() { return Boolean(nativeCall); }, isLive };
   }
 
   window.TecCoachDirectVoice = Object.freeze({ init });

@@ -19095,7 +19095,18 @@ async function loadCoachAppPage() {
   const coachDirectVoice = me.directVoicePilot ? window.TecCoachDirectVoice?.init({
     accountId: String(me.user.id), forms: [chatForm, floatingChatForm].filter(Boolean),
     ask: (question, onStatus) => sendCoachMessage(question, { replyMode: "live", onStatus }),
-    onCallChange: active => { if (active) coachVoice?.pausePlayback(); }
+    onCallChange: active => { if (active) coachVoice?.pausePlayback(); },
+    // En la app de iPhone la llamada sigue sin la página: la app usa esta misma conversación del chat
+    // y, al volver, aquí se muestra lo que se habló mientras tanto.
+    chatSession: () => ({ sessionId: getCoachChatSessionId(), visitorId: getCoachVisitorId() }),
+    showExchange: item => {
+      if (!item?.question || !item?.reply) return;
+      addCoachMessage(chatMessages, "user", String(item.question));
+      const actions = (Array.isArray(item.actions) ? item.actions : []).map(action =>
+        ["waOpen", "planAction", "planCall", "routeMap", "contactsAction"].includes(action?.type)
+          ? { ...action, accountId: String(me.user.id), sessionId: getCoachChatSessionId() } : action);
+      addCoachMessage(chatMessages, "assistant", String(item.reply), { actions });
+    }
   }) || null : null;
   window.TecCoachMuse?.init({
     me, request: apiRequest, setWorkspace: setCoachWorkspaceTab,
@@ -19104,7 +19115,8 @@ async function loadCoachAppPage() {
     hasVisitPending: () => Boolean(window.tecVisitQuestions?.hasPending()),
     call: coachDirectVoice ? () => { syncFloatingCoachDock("open"); coachDirectVoice.start(); } : null,
     resumeCall: coachDirectVoice ? options => { syncFloatingCoachDock("open"); coachDirectVoice.start(options); } : null,
-    callActive: () => Boolean(coachDirectVoice?.active)
+    callActive: () => Boolean(coachDirectVoice?.active),
+    callLive: () => coachDirectVoice ? coachDirectVoice.isLive() : Promise.resolve(false)
   });
 
   chatForm?.addEventListener("submit", event => {
