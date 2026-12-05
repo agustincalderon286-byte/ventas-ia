@@ -41,12 +41,13 @@ test('solo las cuentas listadas tienen la voz directa', () => {
   assert.equal(directVoiceAllowed(env, ''), false);
 });
 
-test('la voz pedida se valida contra la lista y si no, se usa la configurada o cedar', () => {
+test('la voz pedida se valida contra la lista y si no, se usa la configurada o marin', () => {
   assert.equal(directVoiceName({}, 'ash'), 'ash');
   assert.equal(directVoiceName({}, 'ASH'), 'ash');
-  assert.equal(directVoiceName({}, 'x" onload'), 'cedar');
+  assert.equal(directVoiceName({}, 'x" onload'), 'marin');
   assert.equal(directVoiceName({ COACH_DIRECT_VOICE_NAME: 'echo' }, ''), 'echo');
-  assert.equal(directVoiceName({ COACH_DIRECT_VOICE_NAME: 'nope' }, ''), 'cedar');
+  assert.equal(directVoiceName({ COACH_DIRECT_VOICE_NAME: 'nope' }, ''), 'marin');
+  assert.equal(directVoiceName({}, ''), 'marin');
 });
 
 test('las instrucciones fijan español, respuestas cortas, la hora del vendedor y no inventar', () => {

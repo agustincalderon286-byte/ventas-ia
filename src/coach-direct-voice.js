@@ -8,9 +8,10 @@ import crypto from 'node:crypto';
 // chat normal del Coach (mismas herramientas, permisos y botones de confirmar).
 
 export const DIRECT_VOICE_PATH = '/api/coach/voz-directa/llamada';
-export const DIRECT_VOICES = Object.freeze(['cedar', 'ash', 'echo', 'verse', 'ballad', 'marin']);
+export const DIRECT_VOICES = Object.freeze(['marin', 'cedar', 'ash', 'echo', 'verse', 'ballad']);
 const DEFAULT_MODEL = 'gpt-realtime-2.1';
-const DEFAULT_VOICE = 'cedar';
+// Marin: la que eligió el dueño de oído el 4-dic-2026 (suena humana y pronuncia bien español e inglés).
+const DEFAULT_VOICE = 'marin';
 const MAX_SDP_BYTES = 64 * 1024;
 const MAX_CALLS_PER_DAY = 40;
 

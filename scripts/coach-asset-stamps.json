@@ -1,5 +1,5 @@
 {
-  "cache": "tec-coach-shell-20261204-vozdirecta1",
+  "cache": "tec-coach-shell-20261204-vozdirecta2",
   "files": {
     "/audiolibros/audio-delivery.js": {
       "versions": [
@@ -76,15 +76,15 @@
     },
     "/coach/coach-direct-voice.css": {
       "versions": [
-        "v=20261204-vozdirecta1"
+        "v=20261204-vozdirecta2"
       ],
       "sha": "b27da4c552e59f94"
     },
     "/coach/coach-direct-voice.js": {
       "versions": [
-        "v=20261204-vozdirecta1"
+        "v=20261204-vozdirecta2"
       ],
-      "sha": "65032022b87ebcba"
+      "sha": "27859851f4acdb1a"
     },
     "/coach/coach-install.css": {
       "versions": [

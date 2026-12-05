@@ -6,14 +6,15 @@
   const PATH = '/api/coach/voz-directa/llamada';
   const MAX_CALL_MS = 15 * 60 * 1000, IDLE_MS = 2 * 60 * 1000, AWAY_MS = 2 * 60 * 1000;
   const VOICE_KEY = 'tec-direct-voice';
-  const VOICES = [['cedar', 'Cedar'], ['ash', 'Ash'], ['echo', 'Echo'], ['verse', 'Verse'], ['ballad', 'Ballad'], ['marin', 'Marin (mujer)']];
+  const VOICES = [['marin', 'Marin (mujer)'], ['cedar', 'Cedar'], ['ash', 'Ash'], ['echo', 'Echo'], ['verse', 'Verse'], ['ballad', 'Ballad']];
+  const DEFAULT_VOICE = 'marin';
   const TRANSCRIPTION_EVENT = 'tec-transcripcion';
   const PHONE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="call" d="M6.6 3.5 9 3l1.6 4-2 1.3a11 11 0 0 0 7.1 7.1l1.3-2 4 1.6-.5 2.4a2 2 0 0 1-2 1.6A15.6 15.6 0 0 1 3 5.5a2 2 0 0 1 1.6-2z"/><path class="wave" d="M15 3.5a5.5 5.5 0 0 1 5.5 5.5M15 7a2 2 0 0 1 2 2"/></svg>';
   const clock = ms => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
   function storedVoice() {
     try { const value = window.localStorage.getItem(VOICE_KEY); if (VOICES.some(([id]) => id === value)) return value; } catch {}
-    return 'cedar';
+    return DEFAULT_VOICE;
   }
 
   function init({ accountId, forms = [], ask, onCallChange = () => {} }) {
@@ -218,12 +219,12 @@
       head.append(dot, state, time, hangupButton);
       const captionNode = document.createElement('p'); captionNode.className = 'coach-live-caption'; captionNode.hidden = true;
       const voiceRow = document.createElement('label'); voiceRow.className = 'coach-live-voice';
-      const voiceLabel = document.createElement('span'); voiceLabel.textContent = 'Voz de prueba';
+      const voiceLabel = document.createElement('span'); voiceLabel.textContent = 'Voz';
       const select = document.createElement('select');
       VOICES.forEach(([id, label]) => { const option = document.createElement('option'); option.value = id; option.textContent = label; select.append(option); });
       // La voz no cambia a media llamada: se cuelga y se vuelve a llamar con la nueva para compararlas de oído.
       select.addEventListener('change', () => {
-        voice = VOICES.some(([id]) => id === select.value) ? select.value : 'cedar';
+        voice = VOICES.some(([id]) => id === select.value) ? select.value : DEFAULT_VOICE;
         try { window.localStorage.setItem(VOICE_KEY, voice); } catch {}
         if (phase !== 'idle') { hangup(''); call(); }
       });
