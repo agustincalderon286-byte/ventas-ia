@@ -53,6 +53,14 @@
     const avatar = state => window.dispatchEvent(new CustomEvent('tec:coach-avatar', { detail: { state } }));
     const status = text => { statusText = text; avatar(/^Te escucho/.test(text) ? 'escuchando' : /hablando/.test(text) ? 'hablando' : 'pensando'); render(); };
     const send = event => { if (channel?.readyState === 'open') channel.send(JSON.stringify(event)); };
+    // OpenAI acepta una sola respuesta a la vez: si el Coach sigue hablando, la siguiente espera a que termine
+    // para no perder lo que trajo una consulta.
+    let responding = false, waiting = null;
+    function respond(response) {
+      if (responding) { waiting = response || waiting || {}; return; }
+      responding = true;
+      send(response ? { type: 'response.create', response } : { type: 'response.create' });
+    }
 
     function audioSession(type) { try { if (navigator.audioSession && navigator.audioSession.type !== type) navigator.audioSession.type = type; } catch {} }
 
@@ -68,7 +76,7 @@
       wakeLock?.release().catch(() => {});
       pc = channel = stream = player = wakeLock = null;
       const wasLive = phase !== 'idle';
-      phase = 'idle'; caption = ''; statusText = ''; startedAt = 0; toolRunning = false; handledCalls.clear();
+      phase = 'idle'; caption = ''; statusText = ''; startedAt = 0; toolRunning = false; handledCalls.clear(); responding = false; waiting = null;
       notice = message;
       if (wasLive) avatar('esperando');
       audioSession('auto');
@@ -103,7 +111,7 @@
         send({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: call.call_id, output: JSON.stringify(output) } });
       }
       toolRunning = false; lastActivity = Date.now();
-      send({ type: 'response.create' });
+      respond();
       status('Tu Coach está hablando');
     }
 
@@ -133,13 +141,21 @@
         case 'output_audio_buffer.stopped':
           if (!toolRunning) status('Te escucho');
           break;
-        case 'response.done':
+        case 'response.created':
+          responding = true;
+          break;
+        case 'response.done': {
           lastActivity = Date.now();
+          responding = false;
+          if (waiting) { const next = waiting; waiting = null; respond(Object.keys(next).length ? next : null); }
           runTools(event.response?.output || []);
           break;
+        }
         case 'error':
           // La transcripción de lo que dice el vendedor es solo un subtítulo: si falla, la llamada sigue.
           if (event.error?.event_id === TRANSCRIPTION_EVENT) break;
+          // Pidió una respuesta mientras otra seguía: se vuelve a pedir en cuanto termine.
+          if (event.error?.code === 'conversation_already_has_active_response') { responding = true; waiting ||= {}; break; }
           console.warn('Voz directa', event.error?.code || event.error?.type || 'error');
           break;
       }
@@ -208,8 +224,8 @@
           send({ type: 'session.update', event_id: TRANSCRIPTION_EVENT, session: { type: 'realtime', audio: { input: { transcription: { model: 'gpt-realtime-whisper', language: 'es' } } } } });
           if (resumeText) {
             send({ type: 'conversation.item.create', item: { type: 'message', role: 'user', content: [{ type: 'input_text', text: String(resumeText).slice(0, 1500) }] } });
-            send({ type: 'response.create' });
-          } else send({ type: 'response.create', response: { instructions: 'Saluda al vendedor por su nombre en una sola frase corta y pregúntale en qué le ayudas.' } });
+            respond();
+          } else respond({ instructions: 'Saluda al vendedor por su nombre en una sola frase corta y pregúntale en qué le ayudas.' });
           status('Tu Coach está hablando');
           keepAwake(mine);
           timer = window.setInterval(tick, 1000);

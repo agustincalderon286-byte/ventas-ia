@@ -67,11 +67,18 @@ export function callSessionConfig(env, { name = '', zone = 'America/Chicago', no
 // spoken(answer) → el texto para decir en voz. Open(url, options) abre el WebSocket hacia OpenAI.
 export function createRealtimeCallSession(socket, { claim, talk, spoken, env = process.env, Open, now = Date.now, limit = 30 * MINUTE, startWithin = 10_000 }) {
   let call = null, streamSid = '', ai = null, closing = false, timer = null, opened = false, greeted = false;
-  let lastItem = '', responseStart = null, latest = 0, marks = [];
+  let lastItem = '', responseStart = null, latest = 0, marks = [], responding = false, waiting = null;
   const history = [], handled = new Set();
   const log = (...parts) => console.info('[mi-coach-llamada]', ...parts);
   const toTwilio = message => { try { socket.send(JSON.stringify(message)); } catch { /* llamada terminada */ } };
   const toAi = event => { if (ai?.readyState === 1) ai.send(JSON.stringify(event)); };
+  // OpenAI acepta una sola respuesta a la vez. Si ya está hablando (o el vendedor le acaba de hablar),
+  // la respuesta pedida espera a que esa termine: así nunca se pierde lo que trajo una consulta.
+  function respond(response) {
+    if (responding) { waiting = response || waiting || {}; return; }
+    responding = true;
+    toAi(response ? { type: 'response.create', response } : { type: 'response.create' });
+  }
 
   // Si la voz directa no arranca, la llamada sigue por turnos con la voz de siempre (Twilio vuelve a preguntar).
   function fallback(reason) {
@@ -126,7 +133,7 @@ export function createRealtimeCallSession(socket, { claim, talk, spoken, env = p
       toAi({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: item.call_id, output: JSON.stringify(output) } });
     }
     if (ending) return hangUp();
-    toAi({ type: 'response.create' });
+    respond();
   }
 
   function onAi(raw) {
@@ -145,10 +152,18 @@ export function createRealtimeCallSession(socket, { claim, talk, spoken, env = p
       case 'input_audio_buffer.speech_started':
         interrupt();
         break;
-      case 'response.done':
+      case 'response.created':
+        responding = true;
+        break;
+      case 'response.done': {
+        responding = false;
+        if (waiting && !closing) { const next = waiting; waiting = null; respond(Object.keys(next).length ? next : null); }
         runTools(event.response?.output || []).catch(() => fallback('tool failed'));
         break;
+      }
       case 'error':
+        // Pidió una respuesta mientras otra seguía: se vuelve a pedir en cuanto termine.
+        if (event.error?.code === 'conversation_already_has_active_response') { responding = true; waiting ||= {}; break; }
         console.warn('[mi-coach-llamada] Direct voice error:', event.error?.code || event.error?.type || 'error');
         if (!greeted) fallback('error before greeting');
         break;
@@ -169,7 +184,7 @@ export function createRealtimeCallSession(socket, { claim, talk, spoken, env = p
       opened = true;
       clearTimeout(ready);
       toAi({ type: 'session.update', session: callSessionConfig(env, { name: call.name, zone: call.zone, now: new Date(now()) }) });
-      toAi({ type: 'response.create', response: { instructions: 'Saluda en una sola frase: «Hola' + (call.name ? ' ' + call.name : '') + ', soy tu Coach de TEC. ¿En qué te ayudo?»' } });
+      respond({ instructions: 'Saluda en una sola frase: «Hola' + (call.name ? ' ' + call.name : '') + ', soy tu Coach de TEC. ¿En qué te ayudo?»' });
       log('Direct voice started');
     });
     ai.on('message', onAi);
@@ -187,7 +202,7 @@ export function createRealtimeCallSession(socket, { claim, talk, spoken, env = p
       call = claim(message.start?.callSid, message.start?.customParameters?.token);
       if (!call || !streamSid) { log('Live audio refused: call not verified'); socket.close(); return; }
       timer = setTimeout(() => {
-        toAi({ type: 'response.create', response: { instructions: 'Dile que ya llevan un buen rato, despídete en una frase y usa terminar_llamada.' } });
+        respond({ instructions: 'Dile que ya llevan un buen rato, despídete en una frase y usa terminar_llamada.' });
       }, limit);
       timer.unref?.();
       open();
@@ -200,7 +215,7 @@ export function createRealtimeCallSession(socket, { claim, talk, spoken, env = p
     } else if (message.event === 'dtmf' && /^[0-9]$/.test(message.dtmf?.digit || '')) {
       interrupt();
       toAi({ type: 'conversation.item.create', item: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Marqué el ' + message.dtmf.digit }] } });
-      toAi({ type: 'response.create' });
+      respond();
     } else if (message.event === 'mark') {
       marks.shift();
       if (!marks.length) responseStart = null;

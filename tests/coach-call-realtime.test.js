@@ -133,3 +133,22 @@ test('el selector elige la sesión con el primer «start» y le pasa ese mismo m
   twilio.push({ event: 'media', media: { payload: 'AA' } });
   assert.deepEqual(got, { classic: [], direct: ['start', 'media'] });
 });
+
+test('si el Coach sigue hablando cuando llega la consulta, la respuesta espera y no se pierde (llamada del 4-dic, 10:24 pm)', async () => {
+  const { ai } = start();
+  ai.open();
+  ai.push({ type: 'response.done', response: { output: [] } }); // terminó el saludo
+  ai.sent.length = 0;
+  // El vendedor vuelve a hablar mientras se consulta: OpenAI ya está armando otra respuesta.
+  ai.push({ type: 'response.created' });
+  ai.push({ type: 'response.done', response: { output: [{ type: 'function_call', name: 'consultar_coach', call_id: 'c1', arguments: '{"pregunta":"¿Qué tengo mañana?"}' }] } });
+  ai.push({ type: 'response.created' });
+  await tick();
+  assert.equal(ai.sent.filter(e => e.type === 'response.create').length, 0, 'no pide otra respuesta mientras hay una en curso');
+  ai.push({ type: 'response.done', response: { output: [] } });
+  assert.equal(ai.sent.filter(e => e.type === 'response.create').length, 1, 'la pide en cuanto termina');
+  // Y si OpenAI la rechaza por ocupado, se vuelve a pedir al terminar la que sigue.
+  ai.push({ type: 'error', error: { code: 'conversation_already_has_active_response' } });
+  ai.push({ type: 'response.done', response: { output: [] } });
+  assert.equal(ai.sent.filter(e => e.type === 'response.create').length, 2);
+});
