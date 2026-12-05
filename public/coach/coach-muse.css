@@ -78,3 +78,20 @@ html[data-tec-muse-style] .royalone-dock{bottom:calc(150px + env(safe-area-inset
 html[data-tec-muse-style] .tec-audio-float{bottom:calc(92px + env(safe-area-inset-bottom,0px))!important}
 /* Con el chat abierto la barra se quita para no tapar dónde escribes. */
 html[data-tec-muse-style] body:has(.coach-float-dock.is-chat-open) .muse-nav{display:none}
+
+/* ---- El androide de tu Coach de TEC ---- */
+.tec-avatar{position:relative;display:inline-block;flex:none;width:var(--tec-avatar-size,48px);height:var(--tec-avatar-size,48px);border-radius:50%;overflow:hidden;background:#0d1a2b;box-shadow:0 0 0 2px #ffffff26,0 6px 18px #071f3b40}
+.tec-avatar img,.tec-avatar video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 18%}
+.tec-avatar video{background:transparent}
+.tec-avatar[data-state="escuchando"]{box-shadow:0 0 0 2px #45e0a0,0 0 18px #45e0a066}
+.tec-avatar[data-state="pensando"]{box-shadow:0 0 0 2px #ffc94a,0 0 18px #ffc94a66}
+.tec-avatar[data-state="hablando"]{box-shadow:0 0 0 2px #5ab8ff,0 0 18px #5ab8ff66;animation:tec-avatar-talk 1.2s ease-in-out infinite}
+@keyframes tec-avatar-talk{0%,100%{transform:scale(1)}50%{transform:scale(1.04)}}
+@media (prefers-reduced-motion:reduce){.tec-avatar{animation:none!important}}
+.coach-float-header{align-items:center}
+.coach-float-header .coach-header-avatar{margin-right:10px}
+.coach-float-header:has(.coach-header-avatar)>div:first-of-type{display:flex;align-items:center}
+.muse-feed-head{position:relative}
+.muse-feed-hello,.muse-feed-head h2,.muse-feed-tip{padding-right:92px}
+.muse-feed-head .muse-feed-avatar{position:absolute;top:16px;right:16px}
+.coach-live-panel .coach-live-avatar{justify-self:center;margin:4px 0 2px}

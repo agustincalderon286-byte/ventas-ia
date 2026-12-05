@@ -175,6 +175,7 @@
   function renderFeed(root, { state, error, name, talk, setWorkspace, visitPending, call }) {
     root.replaceChildren();
     const head = el('header', 'muse-feed-head');
+    if (window.TecCoachAvatar) head.append(window.TecCoachAvatar.create({ size: 76, className: 'muse-feed-avatar' }));
     const hour = new Date().getHours();
     head.append(el('p', 'muse-feed-hello', (hour < 12 ? 'Buenos días' : hour < 19 ? 'Buenas tardes' : 'Buenas noches') + (name ? ', ' + name : '')));
     head.append(el('h2', '', 'Tu día'));
@@ -260,6 +261,12 @@
     enabled = true;
     document.documentElement.dataset.tecMuseStyle = 'true';
     document.querySelectorAll('[data-muse-only]').forEach(node => { node.hidden = false; });
+    // El androide arriba del chat, junto al título.
+    const title = document.querySelector('.coach-float-header h3');
+    if (title && window.TecCoachAvatar && !title.parentElement.querySelector('.tec-avatar')) {
+      title.textContent = 'Tu Coach de TEC';
+      title.before(window.TecCoachAvatar.create({ size: 44, className: 'coach-header-avatar' }));
+    }
   }
 
   function init({ me, ask, openChat, addMessage, request, setWorkspace, call, hasVisitPending = () => false }) {

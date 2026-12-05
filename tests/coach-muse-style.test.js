@@ -95,7 +95,14 @@ test('la app carga Tu día, las tarjetas en el chat y la barra solo para el pilo
   assert.ok(html.indexOf('coach-muse.js') < html.indexOf('/coach/app.js'));
   assert.match(app, /if \(me\.museStylePilot && !isTelemarketingPortal\) window\.TecCoachMuse\?\.prepare\(\);\n  initCoachWorkspaceTabs\(\);/);
   assert.match(app, /action\?\.type === "connections" && globalThis\.window\?\.TecCoachMuse\?\.enabled/);
-  assert.match(app, /if \(me\.museStylePilot\) showCoachWorking/);
+  assert.match(app, /if \(me\.museStylePilot\) \{ showCoachWorking\(assistantMessageHandles, "Pensando…"\); coachAvatar\("pensando"\); \}/);
+  // El androide: fotos fijas por estado hasta que lleguen los videos, y la llamada lo mueve.
+  const avatar = read('public/coach/coach-avatar.js');
+  const voice = read('public/coach/coach-direct-voice.js');
+  assert.match(avatar, /const STATES = \['escuchando', 'pensando', 'hablando'\];/);
+  for (const state of ['escuchando', 'pensando', 'hablando']) assert.ok(fs.existsSync(new URL('../public/coach/assets/avatar/' + state + '.jpg', import.meta.url)));
+  assert.match(voice, /avatar\(\/\^Te escucho\/\.test\(text\) \? 'escuchando' : \/hablando\/\.test\(text\) \? 'hablando' : 'pensando'\)/);
+  assert.ok(html.indexOf('coach-avatar.js') < html.indexOf('/coach/app.js'));
   assert.match(muse, /'\/mis-conexiones\/\?conectar=' \+ encodeURIComponent\(id\) \+ '&desde=chat'/);
   assert.match(muse, /\/api\/coach\/mi-dia\?zone=/);
   assert.match(connections, /chatConnectReturn\(res, result\) \|\| page \+ '\?estado=' \+ result/);

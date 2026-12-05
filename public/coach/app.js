@@ -18965,7 +18965,9 @@ async function loadCoachAppPage() {
       if (coachAgentContexts.attach(requestBody)) retireCoachOffers(offerRoots, [], { all: true });
       assistantMessageHandles = addCoachMessage(chatMessages, "assistant", "");
       let streamedReply = "";
-      if (me.museStylePilot) showCoachWorking(assistantMessageHandles, "Pensando…");
+      // Piloto: el androide piensa mientras el Coach trabaja y habla mientras escribe la respuesta (en llamada lo mueve la llamada).
+      const coachAvatar = state => { if (me.museStylePilot && options.replyMode !== "live") window.dispatchEvent(new CustomEvent("tec:coach-avatar", { detail: { state } })); };
+      if (me.museStylePilot) { showCoachWorking(assistantMessageHandles, "Pensando…"); coachAvatar("pensando"); }
       const data = await streamCoachChatReply(requestBody, {
         onStatus: message => {
           if (message) {
@@ -18979,6 +18981,7 @@ async function loadCoachAppPage() {
             return;
           }
 
+          if (!streamedReply) coachAvatar("hablando");
           streamedReply += chunk;
           updateCoachMessage(assistantMessageHandles, streamedReply || "...");
         }
@@ -19053,6 +19056,7 @@ async function loadCoachAppPage() {
       return { ok: false, reply: error.message || "No pude responder en este momento." };
     } finally {
       toggleCoachChatBusy(false);
+      if (me.museStylePilot && options.replyMode !== "live") window.setTimeout(() => window.dispatchEvent(new CustomEvent("tec:coach-avatar", { detail: { state: "esperando" } })), 1800);
 
       // En una llamada en vivo no se enfoca el campo de texto: abriría el teclado encima de la conversación.
       if (options.replyMode !== "audio" && options.replyMode !== "live") {

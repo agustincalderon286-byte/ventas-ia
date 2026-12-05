@@ -49,7 +49,9 @@
         item.hangup.hidden = !live;
       }
     }
-    const status = text => { statusText = text; render(); };
+    // El androide sigue la llamada: te escucha, piensa (también mientras revisa en TEC) o habla.
+    const avatar = state => window.dispatchEvent(new CustomEvent('tec:coach-avatar', { detail: { state } }));
+    const status = text => { statusText = text; avatar(/^Te escucho/.test(text) ? 'escuchando' : /hablando/.test(text) ? 'hablando' : 'pensando'); render(); };
     const send = event => { if (channel?.readyState === 'open') channel.send(JSON.stringify(event)); };
 
     function audioSession(type) { try { if (navigator.audioSession && navigator.audioSession.type !== type) navigator.audioSession.type = type; } catch {} }
@@ -68,6 +70,7 @@
       const wasLive = phase !== 'idle';
       phase = 'idle'; caption = ''; statusText = ''; startedAt = 0; toolRunning = false; handledCalls.clear();
       notice = message;
+      if (wasLive) avatar('esperando');
       audioSession('auto');
       render();
       if (wasLive) onCallChange(false);
@@ -124,7 +127,7 @@
           lastActivity = Date.now();
           if (!caption.startsWith('Coach: ')) caption = 'Coach: ';
           caption += event.delta || '';
-          if (!toolRunning) statusText = 'Tu Coach está hablando';
+          if (!toolRunning && statusText !== 'Tu Coach está hablando') { status('Tu Coach está hablando'); break; }
           render();
           break;
         case 'output_audio_buffer.stopped':
@@ -253,6 +256,8 @@
       const panel = document.createElement('div');
       panel.className = 'coach-live-panel'; panel.hidden = true;
       const head = document.createElement('div'); head.className = 'coach-live-head';
+      // Piloto «Tu día»: el androide aparece grande en la llamada.
+      if (window.TecCoachMuse?.enabled && window.TecCoachAvatar) panel.append(window.TecCoachAvatar.create({ size: 96, className: 'coach-live-avatar' }));
       const dot = document.createElement('span'); dot.className = 'coach-live-dot'; dot.setAttribute('aria-hidden', 'true');
       const state = document.createElement('span'); state.className = 'coach-live-state'; state.setAttribute('role', 'status'); state.setAttribute('aria-live', 'polite');
       const time = document.createElement('span'); time.className = 'coach-live-time'; time.setAttribute('aria-hidden', 'true');
