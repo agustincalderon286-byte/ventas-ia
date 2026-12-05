@@ -7003,6 +7003,34 @@ function extractAssistantResponseText(data = null) {
   return "";
 }
 
+// Modelo de los dos chats del CRM (asistente de la página y del operador). gpt-5-mini deja de funcionar el
+// 11-dic-2026; OpenAI recomienda gpt-6.1-terra. METALWORKS_CHAT_MODEL permite cambiarlo sin publicar código.
+export const METALWORKS_CHAT_MODEL = String(process.env.METALWORKS_CHAT_MODEL || "gpt-6.1-terra").trim();
+
+// Una sola llamada a la Responses API para los dos chats. Si OpenAI rechaza una opción secundaria
+// (respuestas breves o el nivel de razonamiento), reintenta una vez sin ella en vez de caer en la respuesta fija.
+export async function requestMetalworksResponse(body, { apiKey, signal, fetchImpl = fetch, model = METALWORKS_CHAT_MODEL } = {}) {
+  const send = payload => fetchImpl("https://api.openai.com/v1/responses", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+    signal,
+    body: JSON.stringify(payload),
+  });
+  const payload = { model, ...body };
+  let response = await send(payload);
+  let data = await response.json().catch(() => null);
+  const param = String(data?.error?.param || "");
+  if (response.status === 400 && /^(?:text(?:\.verbosity)?|reasoning(?:\.effort)?)$/.test(param)) {
+    console.warn("[metalworks-assistant] OpenAI rejected an optional parameter; retrying without it", { model, param });
+    const next = { ...payload };
+    if (param.startsWith("text")) next.text = { format: { type: "text" } };
+    else delete next.reasoning;
+    response = await send(next);
+    data = await response.json().catch(() => null);
+  }
+  return { response, data };
+}
+
 async function generateAssistantReply({
   message = "",
   history = [],
@@ -7030,16 +7058,8 @@ async function generateAssistantReply({
   }
 
   try {
-    const response = await fetch("https://api.openai.com/v1/responses", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-      },
-      // A slow upstream must not hold the chat reply and the new-lead alerts sent after it.
-      signal: AbortSignal.timeout(METALWORKS_OPENAI_TIMEOUT_MS),
-      body: JSON.stringify({
-        model: "gpt-5-mini",
+    // A slow upstream must not hold the chat reply and the new-lead alerts sent after it.
+    const { response, data } = await requestMetalworksResponse({
         max_output_tokens: 420,
         reasoning: {
           effort: "low",
@@ -7081,10 +7101,8 @@ async function generateAssistantReply({
             }),
           },
         ],
-      }),
-    });
+    }, { apiKey, signal: AbortSignal.timeout(METALWORKS_OPENAI_TIMEOUT_MS) });
 
-    const data = await response.json().catch(() => null);
     const reply = extractAssistantResponseText(data);
 
     if (!response.ok || !reply) {
@@ -8338,15 +8356,7 @@ async function generateMetalworksOperatorReply({
   };
 
   try {
-    const response = await fetch("https://api.openai.com/v1/responses", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-      },
-      signal: AbortSignal.timeout(METALWORKS_OPENAI_TIMEOUT_MS),
-      body: JSON.stringify({
-        model: "gpt-5-mini",
+    const { response, data } = await requestMetalworksResponse({
         max_output_tokens: 240,
         reasoning: {
           effort: "low",
@@ -8374,10 +8384,8 @@ async function generateMetalworksOperatorReply({
             content: cleanText(message || "", 500),
           },
         ],
-      }),
-    });
+    }, { apiKey, signal: AbortSignal.timeout(METALWORKS_OPENAI_TIMEOUT_MS) });
 
-    const data = await response.json().catch(() => null);
     const reply = extractAssistantResponseText(data);
 
     if (!response.ok || !reply) {
