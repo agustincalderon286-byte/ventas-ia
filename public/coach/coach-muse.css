@@ -65,8 +65,8 @@ html[data-tec-muse-style] .muse-nav{position:fixed;z-index:40;left:50%;bottom:ca
 .muse-more{width:min(440px,calc(100vw - 24px));max-height:calc(100dvh - 40px);padding:18px;border:0;border-radius:22px;color:#102b4e}
 .muse-more::backdrop{background:#071f3b80}
 .muse-more h2{margin:0 0 12px;font-size:1.2rem}
-.muse-more-list{display:grid;gap:8px}
-.muse-more-item{display:flex;align-items:center;min-height:48px;padding:8px 14px;border:1px solid #d5e0ed;border-radius:14px;background:#f6f9fc;color:#18374f;font:inherit;font-weight:700;text-decoration:none;text-align:left;cursor:pointer}
+.muse-more-list{display:grid;gap:8px;align-content:start}
+.muse-more-item{box-sizing:border-box;display:flex;align-items:center;min-height:48px;padding:0 14px;line-height:1.2;border:1px solid #d5e0ed;border-radius:14px;background:#f6f9fc;color:#18374f;font:inherit;font-weight:700;text-decoration:none;text-align:left;cursor:pointer}
 .muse-more-close{width:100%;min-height:46px;margin-top:12px;border:0;border-radius:14px;background:#18374f;color:#fff;font:inherit;font-weight:700;cursor:pointer}
 
 /* Con la barra: las pestañas viejas se esconden (siguen en «Más»), el botón flotante del Coach lo reemplaza
@@ -96,16 +96,16 @@ html[data-tec-muse-style] body:has(.coach-float-dock.is-chat-open) .muse-nav{dis
 .muse-feed-head .muse-feed-avatar{position:absolute;top:16px;right:16px}
 .coach-live-panel .coach-live-avatar{justify-self:center;margin:4px 0 2px}
 
-/* ---- Encabezado delgado que se va al bajar (piloto) ----
-   Con la barra de abajo ya no hacen falta las pestañas ni los botones del encabezado: quedan en «Más».
-   El encabezado deja de seguirte al bajar, así la pantalla queda casi completa para el contenido. */
+/* ---- Pantalla completa para el contenido (piloto) ---- */
 html[data-tec-muse-style].tec-compact-navigation{scroll-padding-top:12px}
-html[data-tec-muse-style] .coach-app-body.tec-compact-page .tec-visit-header{position:relative!important;top:auto!important}
-html[data-tec-muse-style] .coach-app-body.tec-compact-page .tec-visit-header .coach-workspace-switch,
-html[data-tec-muse-style] .coach-app-body.tec-compact-page .tec-visit-header .coach-compact-actions{display:none!important}
-html[data-tec-muse-style] .coach-app-body.tec-compact-page .tec-visit-header .coach-nav{border-radius:13px!important;grid-template-areas:"brand identity account"!important}
+/* Sin barra de arriba: todo lo que tenía (pestañas, Nuevo cliente, Mensajes, Torre y Mi cuenta) está en «Más». */
+html[data-tec-muse-style] .coach-app-body.tec-compact-page .tec-visit-header{display:none!important}
+html[data-tec-muse-style] .coach-app-body.tec-compact-page{padding-top:env(safe-area-inset-top,0px)}
 .muse-nav-item{position:relative}
 .muse-nav-dot{position:absolute;top:6px;right:calc(50% - 18px);min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:#e23b4e;color:#fff;font-size:.62rem;font-weight:800;line-height:16px;text-align:center}
 .muse-nav-dot[hidden]{display:none}
 .muse-more-item .muse-more-count{margin-left:auto;min-width:22px;padding:1px 7px;border-radius:11px;background:#e23b4e;color:#fff;font-size:.74rem;text-align:center}
 .muse-more-item.is-main{background:#18374f;border-color:#18374f;color:#fff}
+.muse-more-group{margin:12px 0 2px;font-size:.8rem;font-weight:700;color:#5d7287;text-transform:none}
+.muse-more-item.is-exit{background:#fff;border-color:#e3b3bb;color:#a3182f}
+.muse-more{overflow-y:auto}

@@ -255,9 +255,20 @@
         item.addEventListener('click', () => { sheet.close(); setWorkspace(id); });
         list.append(item);
       });
-      const link = el('a', 'muse-more-item', 'Mis conexiones'); link.href = '/mis-conexiones/'; list.append(link);
-      if (document.querySelector('.coach-compact-actions [data-control-tower-link]:not([hidden])')) {
-        const tower = el('a', 'muse-more-item', 'Torre'); tower.href = '/control/'; list.append(tower);
+      // «Mi cuenta», que estaba en la barra de arriba: tutorial, guía, instalar, plan, conexiones, torre, salir…
+      const account = [...document.querySelectorAll('[data-visit-account-menu] .coach-nav-links > :is(a, button)')].filter(node => !node.hidden);
+      if (account.length) {
+        const name = document.querySelector('[data-coach-user-name]')?.textContent.trim();
+        list.append(el('h3', 'muse-more-group', name ? 'Mi cuenta · ' + name : 'Mi cuenta'));
+        for (const node of account) {
+          const label = node.textContent.trim();
+          if (!label) continue;
+          const item = node.tagName === 'A' ? el('a', 'muse-more-item', label) : el('button', 'muse-more-item', label);
+          if (node.tagName === 'A') item.href = node.getAttribute('href');
+          else { item.type = 'button'; item.addEventListener('click', () => { sheet.close(); node.click(); }); }
+          if (node.hasAttribute('data-coach-logout')) item.classList.add('is-exit');
+          list.append(item);
+        }
       }
     }
     // Punto rojo en «Más» cuando hay mensajes sin leer.
