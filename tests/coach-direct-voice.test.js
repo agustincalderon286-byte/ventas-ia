@@ -211,7 +211,7 @@ test('los avisos de la app durante la llamada solo guardan datos técnicos y tie
     const url = `http://127.0.0.1:${server.address().port}/api/coach/voz-directa/diagnostico`;
     const post = (body, account = 'u1') => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-TEC-Account-ID': account }, body: JSON.stringify(body) });
     assert.equal((await post({ stage: 'audio<script>', detail: { running: true, rate: 48000, route: 'Speaker', 'mal nombre': 'x', nested: { a: 1 }, texto: 'a'.repeat(200) } })).status, 200);
-    assert.deepEqual(logged[0], ['Coach native call', 'audioscript', { running: true, rate: 48000, route: 'Speaker', texto: 'a'.repeat(60) }]);
+    assert.deepEqual([logged[0][0], logged[0][1], JSON.parse(logged[0][2])], ['Coach native call', 'audioscript', { running: true, rate: 48000, route: 'Speaker', texto: 'a'.repeat(60) }]);
     assert.equal((await post({ stage: 'x' }, 'otra')).status, 403);
   } finally { console.info = original; server.close(); }
 });

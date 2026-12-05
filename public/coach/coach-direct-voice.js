@@ -68,6 +68,7 @@
     function audioSession(type) { try { if (navigator.audioSession && navigator.audioSession.type !== type) navigator.audioSession.type = type; } catch {} }
 
     function hangup(message = '', { fromNative = false } = {}) {
+      if (nativeCall) window.TecCoachAvatar?.hold?.(false);
       if (nativeCall && !fromNative && phase !== 'idle') nativeCall.postMessage({ action: 'hangup' }).catch(() => {});
       token++;
       window.clearInterval(timer); timer = null;
@@ -201,6 +202,7 @@
 
     // resumeText: al volver de conectar algo, la llamada nueva sigue con lo que el vendedor había pedido.
     async function callNative(resumeText) {
+      window.TecCoachAvatar?.hold?.(true);
       const mine = ++token;
       notice = ''; phase = 'connecting'; caption = '';
       status('Llamando a tu Coach…');
@@ -354,7 +356,7 @@
         receive(event) {
           if (!event?.type) return;
           if (event.type === 'end') { if (phase !== 'idle') hangup(String(event.message || ''), { fromNative: true }); return; }
-          if (phase === 'idle') { phase = 'live'; startedAt ||= Date.now(); window.clearInterval(timer); timer = window.setInterval(render, 1000); onCallChange(true); }
+          if (phase === 'idle') { phase = 'live'; startedAt ||= Date.now(); window.clearInterval(timer); timer = window.setInterval(render, 1000); onCallChange(true); window.TecCoachAvatar?.hold?.(true); }
           if (event.type === 'status') status(String(event.text || ''));
           else if (event.type === 'caption') { caption = String(event.text || ''); render(); }
         },
@@ -369,6 +371,7 @@
         (Array.isArray(state?.exchanges) ? state.exchanges : []).forEach(item => { try { showExchange(item); } catch {} });
         if (!state?.active || phase !== 'idle') return;
         phase = 'live'; startedAt = Number(state.startedAt) || Date.now(); caption = String(state.caption || '');
+        window.TecCoachAvatar?.hold?.(true);
         window.clearInterval(timer); timer = window.setInterval(render, 1000);
         onCallChange(true);
         status(String(state.status || 'Te escucho'));

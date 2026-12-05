@@ -170,7 +170,8 @@ export function registerCoachDirectVoice(app, { requireActive, switched = () => 
       else if (typeof value === 'boolean') detail[name] = value;
       else if (typeof value === 'string') detail[name] = value.replace(/[^\w .:/-]/g, '').slice(0, 60);
     }
-    console.info('Coach native call', stage, detail);
+    // En una sola línea para que el registro no la corte.
+    console.info('Coach native call', stage, JSON.stringify(detail));
     res.json({ ok: true });
   });
 

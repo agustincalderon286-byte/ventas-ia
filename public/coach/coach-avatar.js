@@ -9,7 +9,7 @@
   const VERSION = '20261205-androide2';
   const BASE = '/coach/assets/avatar/';
   const LABELS = { escuchando: 'Tu Coach te escucha', pensando: 'Tu Coach está pensando', hablando: 'Tu Coach está hablando' };
-  let current = 'escuchando';
+  let current = 'escuchando', held = false;
   const mounted = new Set();
   const reduced = () => window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
   const src = (state, ext) => BASE + state + '.' + ext + '?v=' + VERSION;
@@ -27,7 +27,7 @@
       const source = document.createElement('source'); source.src = src(state, ext); source.type = type; return source;
     }));
     item.video.load();
-    if (item.visible && !document.hidden) item.video.play().catch(() => {});
+    if (item.visible && !document.hidden && !held) item.video.play().catch(() => {});
   }
 
   function create({ size = 48, className = '' } = {}) {
@@ -53,7 +53,7 @@
       item.visible = false;
       new IntersectionObserver(entries => {
         item.visible = entries.some(entry => entry.isIntersecting);
-        if (item.visible && !document.hidden) video.play().catch(() => {}); else video.pause();
+        if (item.visible && !document.hidden && !held) video.play().catch(() => {}); else video.pause();
       }).observe(root);
     }
     mounted.add(item);
@@ -71,11 +71,21 @@
   window.addEventListener('tec:coach-avatar', event => setState(event.detail?.state));
   // La app de iPhone (y el modo de ahorro de batería) solo deja arrancar videos después de un toque:
   // con cualquier toque se ponen a andar los que estén en pantalla y detenidos.
-  const wake = () => { if (document.hidden) return; for (const item of mounted) if (item.video && item.visible && item.video.paused && item.root.isConnected) item.video.play().catch(() => {}); };
+  const wake = () => { if (document.hidden || held) return; for (const item of mounted) if (item.video && item.visible && item.video.paused && item.root.isConnected) item.video.play().catch(() => {}); };
   for (const type of ['pointerdown', 'touchend', 'click', 'keydown']) document.addEventListener(type, wake, { capture: true, passive: true });
   // Fuera de pantalla los videos se pausan para no gastar batería.
   document.addEventListener('visibilitychange', () => {
-    for (const item of mounted) if (item.video) { if (document.hidden || !item.visible) item.video.pause(); else item.video.play().catch(() => {}); }
+    for (const item of mounted) if (item.video) { if (document.hidden || !item.visible || held) item.video.pause(); else item.video.play().catch(() => {}); }
   });
-  window.TecCoachAvatar = Object.freeze({ create, setState, get state() { return current; } });
+  // Mientras la app de iPhone tiene una llamada, los videos de la página se quedan en su foto: así no le
+  // mueven el sonido del teléfono a la llamada (el androide que se mueve es el de la app).
+  function hold(value) {
+    held = Boolean(value);
+    for (const item of mounted) {
+      if (!item.video) continue;
+      item.video.hidden = held;
+      if (held) item.video.pause(); else if (item.visible && !document.hidden) item.video.play().catch(() => {});
+    }
+  }
+  window.TecCoachAvatar = Object.freeze({ create, setState, hold, get state() { return current; } });
 })();
