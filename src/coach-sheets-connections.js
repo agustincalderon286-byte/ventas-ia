@@ -38,6 +38,9 @@ function idFromSheetsLink(value) {
     : undefined;
 }
 
+const tokenUrl = 'https://oauth2.googleapis.com/token';
+const googleReason = value => typeof value === 'string' && value ? value.replace(/[^\w .,'-]/g, '').slice(0, 120) || '-' : '-';
+
 export function sheetsOAuthClient(config, fetcher = fetch) {
   const redirectUri = config.origin + '/api/coach/conexiones/gmail/callback';
   async function request(url,options) {
@@ -45,10 +48,14 @@ export function sheetsOAuthClient(config, fetcher = fetch) {
     if (response.ok) return response.json();
     const body = await response.json().catch(() => ({}));
     const invalidGrant = response.status === 401 || body.error === 'invalid_grant';
+    // Motivo de Google cuando no renueva el permiso (por ejemplo «Token has been expired or revoked.»), para saber
+    // si venció o lo quitaron. Solo el código y la frase de Google, en letras simples: nunca el token ni el correo.
+    if (url === tokenUrl) console.warn('[sheets] Google no renovó el permiso:', response.status,
+      googleReason(body.error), googleReason(body.error_description));
     throw Object.assign(fail(invalidGrant ? 'Vuelve a autorizar Google Sheets en Mis conexiones.' : 'Google no pudo abrir la hoja elegida.',
       invalidGrant ? 403 : response.status === 404 || response.status === 403 ? 422 : 503), {reauthorize:invalidGrant});
   }
-  const token = fields => request('https://oauth2.googleapis.com/token',{method:'POST',body:new URLSearchParams({
+  const token = fields => request(tokenUrl,{method:'POST',body:new URLSearchParams({
     client_id:config.clientId, client_secret:config.secret, ...fields
   })});
   const read = (url,access) => request(url,{headers:{Authorization:'Bearer '+access}});

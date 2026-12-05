@@ -227,3 +227,12 @@ test('si tokeninfo identifica otro cliente de Google, el permiso de ese token no
   }));
   assert.equal(await g.tokenScopes('only-for-test'),'');
 });
+
+test('cuando Google no renueva el permiso, el registro dice su motivo sin el token', async t => {
+  const warn=t.mock.method(console,'warn',()=>{});
+  const g=sheetsOAuthClient({origin:'https://example.com',clientId:'client',secret:'s'},async()=>Response.json(
+    {error:'invalid_grant',error_description:'Token has been expired or revoked. <x>'},{status:400}));
+  await assert.rejects(g.refresh('refresh-secreto'),e=>e.status===403&&e.reauthorize===true);
+  assert.deepEqual(warn.mock.calls[0].arguments,['[sheets] Google no renovó el permiso:',400,'invalid_grant','Token has been expired or revoked. x']);
+  assert.ok(!JSON.stringify(warn.mock.calls).includes('refresh-secreto'));
+});
