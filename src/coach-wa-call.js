@@ -110,7 +110,8 @@ export function createCoachCall({ config, inbox, validate, voice, live = () => f
           return xml(res, await end('Hola, soy Jorge, de TEC Coach. No pude confirmar que llamas desde un número vinculado a Mi Coach. Escríbeme por WhatsApp a este mismo número.'));
         }
         const name = String(who.user.name || '').trim().split(/\s+/)[0];
-        const call = { sid: event.sid, from: event.from, name, started: now(), turns: 0, waits: 0, pending: null };
+        const call = { sid: event.sid, from: event.from, name, started: now(), turns: 0, waits: 0, pending: null,
+          userId: String(who.user._id || ''), account: String(who.user.email || '').toLowerCase(), zone: String(who.binding?.zone || '') };
         calls.set(event.sid, call);
         if (live()) {
           // Single-use token, valid one minute: only this verified call can open its live audio.
@@ -175,5 +176,10 @@ export function createCoachCall({ config, inbox, validate, voice, live = () => f
     call.token = null;
     return call;
   }
-  return { register, claim, active: () => calls.size };
+  // Qué llamada abre el audio, sin gastar su ficha: sirve para elegir la voz directa o la de siempre.
+  function peek(sid) {
+    const call = calls.get(String(sid || ''));
+    return call?.token && now() <= call.tokenUntil ? { account: call.account } : null;
+  }
+  return { register, claim, peek, active: () => calls.size };
 }

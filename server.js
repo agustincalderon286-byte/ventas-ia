@@ -41,6 +41,8 @@ import { teamChatRoomId, createCoachTeamChatModels, registerCoachTeamChat } from
 import { registerCoachTutorial } from "./src/coach-tutorial.js";
 import { registerCoachVoice } from "./src/coach-voice.js";
 import { directVoiceAllowed, registerCoachDirectVoice } from "./src/coach-direct-voice.js";
+import { chooseCallSession, createRealtimeCallSession } from "./src/coach-call-realtime.js";
+import { WebSocket as CoachCallSocket } from "ws";
 import { museStyleAllowed } from "./src/coach-chat-connect.js";
 import { createLiveRecordReader } from "./src/coach-live-records.js";
 import { createLiveCoach, createLiveLedger, liveTurnBody, liveTurnPath, registerLiveJorge } from "./src/coach-live-jorge.js";
@@ -2585,7 +2587,7 @@ const coachCall = createCoachCall({
 coachCall.register(app);
 // Audio en vivo de la llamada (Twilio Media Streams): voz de Jorge mientras se genera; sin ws o sin claves, va por turnos.
 const coachCallVoice = createCoachVoiceProvider({ timeoutMs: 10000 });
-const coachCallSession = socket => createLiveSession(socket, {
+const coachCallClassic = socket => createLiveSession(socket, {
   claim: coachCall.claim,
   talk: (from, text, history) => coachWaInbox.talk(from, text, { fixedFirst: true, history }),
   transcribe: wav => coachCallVoice.transcribe(wav, "audio/wav", { model: "gpt-transcribe",
@@ -2593,6 +2595,22 @@ const coachCallSession = socket => createLiveSession(socket, {
   speak: (text, onChunk, signal) => coachCallTransport.streamVoice(text, onChunk, signal),
   spoken: spokenAnswer,
   filler: (() => { let kept; return () => (kept ||= (async () => { const parts = []; await coachCallTransport.streamVoice(FILLER, chunk => parts.push(Buffer.from(chunk))); return parts; })().catch(error => { kept = null; throw error; })); })()
+});
+// Voz directa de OpenAI en la llamada: para las cuentas de la voz directa (COACH_DIRECT_VOICE_EMAILS).
+// Las demás siguen con Jorge y su voz de Azure. Se decide al empezar el audio, sin gastar la ficha de la llamada.
+const coachCallSession = socket => chooseCallSession(socket, {
+  pick: callSid => {
+    const seen = coachCall.peek(callSid);
+    return seen && process.env.OPENAI_API_KEY && process.env.COACH_CALL_DIRECT_VOICE !== "0" && directVoiceAllowed(process.env, seen.account) ? "direct" : "classic";
+  },
+  sessions: {
+    classic: coachCallClassic,
+    direct: proxy => createRealtimeCallSession(proxy, {
+      claim: coachCall.claim, spoken: spokenAnswer,
+      talk: (from, text, history) => coachWaInbox.talk(from, text, { fixedFirst: true, history }),
+      Open: (url, options) => new CoachCallSocket(url, options)
+    })
+  }
 });
 app.post(COACH_REFERRAL_PHOTO_PATH, express.json({ limit: "3mb" }));
 app.post(liveTurnPath, liveTurnBody);
