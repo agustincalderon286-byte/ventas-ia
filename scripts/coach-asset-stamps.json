@@ -1,5 +1,5 @@
 {
-  "cache": "tec-coach-shell-20261206-nativa3",
+  "cache": "tec-coach-shell-20261206-auditoria1",
   "files": {
     "/audiolibros/audio-delivery.js": {
       "versions": [
@@ -33,10 +33,9 @@
     },
     "/coach/app.js": {
       "versions": [
-        "v=20261117-audit1",
-        "v=20261206-nativa3"
+        "v=20261206-auditoria1"
       ],
-      "sha": "509439c94d70bf4b"
+      "sha": "af070a4c038a5b34"
     },
     "/coach/audiobook-reader.js": {
       "versions": [
@@ -76,45 +75,45 @@
     },
     "/coach/coach-avatar.js": {
       "versions": [
-        "v=20261206-nativa3"
+        "v=20261206-auditoria1"
       ],
-      "sha": "56463884ba56dfe6"
+      "sha": "16b8144323ec2ce2"
     },
     "/coach/coach-direct-voice.css": {
       "versions": [
-        "v=20261206-nativa3"
+        "v=20261206-auditoria1"
       ],
-      "sha": "056591cf450b5363"
+      "sha": "d8e60e1acf13cc1e"
     },
     "/coach/coach-direct-voice.js": {
       "versions": [
-        "v=20261206-nativa3"
+        "v=20261206-auditoria1"
       ],
-      "sha": "32b5a183a4f43ab9"
+      "sha": "944af36e76fcd939"
     },
     "/coach/coach-install.css": {
       "versions": [
-        "v=20261117-install2"
+        "v=20261206-auditoria1"
       ],
-      "sha": "9dff7a4b96608431"
+      "sha": "ac595670976b21eb"
     },
     "/coach/coach-install.js": {
       "versions": [
-        "v=20261117-install2"
+        "v=20261206-auditoria1"
       ],
-      "sha": "34a416a59d50d58c"
+      "sha": "f1858b6af771e6f0"
     },
     "/coach/coach-muse.css": {
       "versions": [
-        "v=20261206-nativa3"
+        "v=20261206-auditoria1"
       ],
-      "sha": "7087ac6861691301"
+      "sha": "bd76a049a90cbffd"
     },
     "/coach/coach-muse.js": {
       "versions": [
-        "v=20261206-nativa3"
+        "v=20261206-auditoria1"
       ],
-      "sha": "18feae5010f0b42f"
+      "sha": "bf872ffbdcc9ae4d"
     },
     "/coach/coach-onboarding.css": {
       "versions": [
@@ -124,9 +123,9 @@
     },
     "/coach/coach-onboarding.js": {
       "versions": [
-        "v=20261117-welcome1"
+        "v=20261206-auditoria1"
       ],
-      "sha": "313373c1d909e566"
+      "sha": "8c5d6d00e8d13bee"
     },
     "/coach/coach-public.css": {
       "versions": [
@@ -154,9 +153,9 @@
     },
     "/coach/coach-voice.js": {
       "versions": [
-        "v=20261126-dosbotones1"
+        "v=20261206-auditoria1"
       ],
-      "sha": "f40469f4ad0d5ddf"
+      "sha": "719d589cfc6055f6"
     },
     "/coach/compact-header.js": {
       "versions": [
@@ -395,10 +394,9 @@
     },
     "/coach/styles.css": {
       "versions": [
-        "v=20261117-visor1",
-        "v=20261126-dosbotones1"
+        "v=20261206-auditoria1"
       ],
-      "sha": "4c1e767af0d11bf2"
+      "sha": "5fb9454a08437fd1"
     },
     "/coach/team-chat-media.js": {
       "versions": [
