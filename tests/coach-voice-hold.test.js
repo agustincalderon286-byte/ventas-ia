@@ -328,7 +328,7 @@ test('mientras se graba una demo el micrófono del Coach queda apagado y se pued
  const f=fixture();
  f.window.fire('tec:demo-recording',{detail:{recording:true}});
  assert.equal(f.record.disabled,true);assert.equal(f.textarea.disabled,false);
- assert.match(f.find('coach-voice-hint').textContent,/grabando la demo.*Escríbele a Jorge/);assert.match(f.record.title,/escríbele a Jorge/);
+ assert.match(f.find('coach-voice-hint').textContent,/grabando la demo.*Escríbele a tu Coach/);assert.match(f.record.title,/escríbele a tu Coach/);
  f.tap();await turn();
  assert.equal(f.micRequests,0,'the demo keeps the microphone');assert.equal(f.pressed,'false');
  f.textarea.value='¿Qué le digo del precio?';f.textarea.fire('input');assert.equal(f.submit.hidden,false);assert.equal(f.submit.disabled,false);

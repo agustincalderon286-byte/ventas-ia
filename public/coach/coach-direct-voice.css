@@ -1,4 +1,4 @@
-/* Llamada en vivo con Jorge (voz directa). El botón del teléfono va junto al micrófono; durante la llamada el
+/* Llamada en vivo con tu Coach (voz directa). El botón del teléfono va junto al micrófono; durante la llamada el
    micrófono de mensajes se oculta y el panel queda dentro del compositor, en flujo normal. */
 .coach-voice-composer .coach-voice-tools{display:flex;align-items:center;gap:8px}
 .coach-live-call{display:grid;place-items:center;flex:none;width:48px;height:48px;padding:12px;border:0;border-radius:50%;background:#1d7a4f;color:#fff;cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none}

@@ -110,8 +110,8 @@
     const IDLE_HINT = `Toca el micrófono y habla hasta ${limitText}.`;
     const RECORDING_HINT = 'Toca ■ otra vez para enviar. «Cancelar» borra el audio.';
     // Mientras se graba una demostración el micrófono es de la demo: al Coach solo se le escribe.
-    const DEMO_HINT = 'Estás grabando la demo. Escríbele a Jorge; el audio vuelve cuando termines.';
-    const DEMO_LABEL = 'Mientras grabas la demo, escríbele a Jorge';
+    const DEMO_HINT = 'Estás grabando la demo. Escríbele a tu Coach; el audio vuelve cuando termines.';
+    const DEMO_LABEL = 'Mientras grabas la demo, escríbele a tu Coach';
     let demoRecording = document.documentElement?.dataset?.tecDemoRecording === 'true';
     const MIC_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><g class="mic"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M6 10v2a6 6 0 0 0 12 0v-2M12 18v3m-4 0h8"/></g><rect class="stop" x="7" y="7" width="10" height="10" rx="2"/></svg>';
     const BIN_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 10v7m4-7v7"/></svg>';

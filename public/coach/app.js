@@ -17044,7 +17044,7 @@ function renderDemoAutoCloseReceipt(receipt) {
   const refs = receipt.referrals;
   if (refs?.saved) items.push(refs.saved + (refs.saved === 1 ? " referido guardado" : " referidos guardados") + " en " + refs.sheetTitle + ".");
   if (refs?.duplicates) items.push(refs.duplicates + (refs.duplicates === 1 ? " referido ya estaba en la hoja." : " referidos ya estaban en la hoja."));
-  if (refs?.pending) items.push(({ host: "No supe en casa de quién fue la demo. Coach Jorge te lo pregunta arriba del chat y guarda los referidos con tu respuesta.", connection: "Revisa la hoja del 4 en 14 en Mis conexiones.",
+  if (refs?.pending) items.push(({ host: "No supe en casa de quién fue la demo. Tu Coach te lo pregunta arriba del chat y guarda los referidos con tu respuesta.", connection: "Revisa la hoja del 4 en 14 en Mis conexiones.",
     error: "Revisa la hoja del 4 en 14 para confirmar qué se guardó." })[refs.state] || refs.pending + (refs.pending === 1 ? " referido por revisar." : " referidos por revisar."));
   if (/^[\w-]{20,120}$/.test(refs?.file || "")) links.push(["Abrir hoja del 4 en 14", "https://docs.google.com/spreadsheets/d/" + refs.file + "/edit"]);
   const products = String(receipt.productSummary || "").split("\n").filter(Boolean);
@@ -17072,7 +17072,7 @@ function renderDemoAutoCloseReceipt(receipt) {
     ${links.map(([label, url]) => `<a class="secondary-button" target="_blank" rel="noopener noreferrer" href="${escapeHtml(url)}">${label}</a>`).join(" ")}
     ${products.length ? `<h5>Productos y precios comentados</h5><ul>${products.map(item => `<li>${escapeHtml(item)}</li>`).join("")}</ul>` : ""}
     ${notes.length ? `<h5>Notas de referidos por revisar</h5><ul>${notes.map(item => `<li><strong>${escapeHtml(item.name)}</strong> · ${escapeHtml(item.note)}</li>`).join("")}</ul>` : ""}
-    ${asks.length ? `<h5>No lo guardé porque no quedó claro</h5><p class="mini-note">Coach Jorge te lo pregunta arriba del chat. Contéstale con un audio y él lo guarda.</p><ul>${asks.map(item => `<li>${escapeHtml(item)}</li>`).join("")}</ul>` : ""}
+    ${asks.length ? `<h5>No lo guardé porque no quedó claro</h5><p class="mini-note">Tu Coach te lo pregunta arriba del chat. Contéstale con un audio y él lo guarda.</p><ul>${asks.map(item => `<li>${escapeHtml(item)}</li>`).join("")}</ul>` : ""}
     ${possible.length ? `<h5>Posibles notas que no se guardaron</h5><ul>${possible.map(item => `<li>${escapeHtml(item)}</li>`).join("")}</ul>` : ""}
   </section>`;
 }
