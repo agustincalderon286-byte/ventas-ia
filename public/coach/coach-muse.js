@@ -4,7 +4,7 @@
   // · tarjetas «Conectar» dentro del chat que regresan al mismo chat y siguen con lo que pediste;
   // · «Tu día», la primera pantalla, con tarjetas que se arman solas con tus datos de TEC;
   // · una barra de abajo con cuatro botones: Tu día, Coach, Cierre y Más.
-  const RESUME_KEY = 'tec-muse-resume', LAST_KEY = 'tec-muse-last-question';
+  const RESUME_KEY = 'tec-muse-resume', LAST_KEY = 'tec-muse-last-question', SUMMARY_PATH = '/api/coach/conexiones/resumen';
   // Las tarjetas ya no se esconden ni se califican: se borra lo que quedó guardado de antes para que todas vuelvan a salir.
   const OLD_KEYS = ['tec-muse-hidden', 'tec-muse-liked'];
   const RESUME_MS = 20 * 60 * 1000, REFRESH_MS = 5 * 60 * 1000, RETRY_FIRST_MS = 30 * 1000, RETRY_MS = 2 * 60 * 1000;
@@ -33,21 +33,19 @@
   function rememberQuestion(text) { if (enabled && text) storage.set(LAST_KEY, String(text).slice(0, 2000)); }
 
   // Tarjetas «Conectar» que el Coach pone dentro del chat cuando le falta una conexión.
-  function connectionCards(action, { connected = false } = {}) {
-    if (!enabled) return null;
-    const services = (Array.isArray(action?.services) ? action.services : []).filter(id => Object.hasOwn(SERVICES, id)).slice(0, 4);
-    if (!services.length) return null;
+  // `items` trae el estado de cada cuenta ({id, connected}); sin él, todas salen con su botón «Conectar».
+  function connectList(items, { reconnect = false } = {}) {
     const wrap = el('div', 'muse-connect-list');
-    for (const id of services) {
-      const service = SERVICES[id];
-      const card = el('div', 'muse-connect-card' + (connected ? ' is-connected' : ''));
+    for (const item of items.filter(entry => Object.hasOwn(SERVICES, entry.id)).slice(0, 4)) {
+      const id = item.id, service = SERVICES[id];
+      const card = el('div', 'muse-connect-card' + (item.connected ? ' is-connected' : ''));
       const badge = el('span', 'muse-connect-icon'); badge.append(icon(service.glyph));
       const copy = el('div', 'muse-connect-copy');
       copy.append(el('strong', '', service.name), el('small', '', service.why));
       card.append(badge, copy);
-      if (connected) card.append(el('span', 'muse-connect-done', '✓ Conectado'));
+      if (item.connected) card.append(el('span', 'muse-connect-done', '✓ Conectado'));
       else {
-        const button = el('button', 'muse-connect-button', action.reconnect ? 'Volver a conectar' : 'Conectar');
+        const button = el('button', 'muse-connect-button', reconnect ? 'Volver a conectar' : 'Conectar');
         button.type = 'button';
         button.addEventListener('click', () => {
           // Si estaba en llamada, al volver se ofrece seguirla (ir a Google corta la llamada).
@@ -58,7 +56,36 @@
       }
       wrap.append(card);
     }
-    return wrap;
+    return wrap.childElementCount ? wrap : null;
+  }
+
+  // Qué cuentas puede conectar este vendedor y cuáles ya tiene, como la hoja «Connect» de Muse.
+  let summaryRequest = null;
+  function readSummary() {
+    if (!summaryRequest) return Promise.reject(new Error('sin lector'));
+    return summaryRequest(SUMMARY_PATH, { timeoutMs: 12000 }).then(data => (Array.isArray(data?.services) ? data.services : [])
+      .filter(item => item && Object.hasOwn(SERVICES, item.id)).map(item => ({ id: item.id, connected: item.connected === true })));
+  }
+  function overviewCards() {
+    const box = el('div', 'muse-connect-overview');
+    const wait = el('p', 'muse-connect-wait', 'Revisando tus conexiones…'); wait.setAttribute('role', 'status');
+    box.append(wait);
+    readSummary().then(items => {
+      const list = items.length ? connectList(items) : null;
+      box.replaceChildren(list || el('p', 'muse-connect-wait', 'Por ahora tu cuenta no tiene conexiones disponibles.'));
+    }, () => {
+      const link = el('a', 'muse-feed-action', 'Abrir Mis conexiones'); link.href = '/mis-conexiones/';
+      box.replaceChildren(el('p', 'muse-connect-wait', 'No pude revisar tus conexiones.'), link);
+    });
+    return box;
+  }
+
+  function connectionCards(action, { connected = false } = {}) {
+    if (!enabled) return null;
+    if (action?.overview) return overviewCards();
+    const services = (Array.isArray(action?.services) ? action.services : []).filter(id => Object.hasOwn(SERVICES, id));
+    if (!services.length) return null;
+    return connectList(services.map(id => ({ id, connected })), { reconnect: Boolean(action.reconnect) });
   }
 
   // Al volver de Google: avisa en el chat y, si todo salió bien, termina lo que habías pedido.
@@ -141,7 +168,7 @@
 
   const mapsLink = address => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(address);
 
-  function buildCards(state, { talk, setWorkspace, visitPending }) {
+  function buildCards(state, { talk, setWorkspace, visitPending, connections = null }) {
     const cards = [];
     const citas = state?.citas || {};
     for (const row of (citas.agenda || []).slice(0, 6)) {
@@ -158,6 +185,12 @@
     if (visitPending) {
       cards.push({ kind: 'visita', tone: 'pending', title: 'A tu última demo le faltan datos', text: 'Contesta lo que falta para guardar los referidos, la encuesta y el seguimiento.',
         actions: [{ label: 'Completar', primary: true, run: () => talk('') }] });
+    }
+    // Las cuentas que faltan, con las que ya están: el vendedor ve qué puede conectar sin tener que preguntar.
+    if (connections?.some(item => !item.connected)) {
+      const missing = connections.filter(item => !item.connected).length;
+      cards.push({ kind: 'conexiones', tone: 'pending', title: missing === 1 ? 'Te falta conectar una cuenta' : 'Conecta tus cuentas',
+        text: 'Así tu Coach ve tus citas, tu hoja y tus correos sin que tengas que pedírselo.', connectItems: connections });
     }
     for (const exhibitor of state?.exhibitorsToday || []) {
       cards.push({ kind: 'exhibidor', tone: 'info', title: 'Exhibidor hoy en ' + exhibitor.place,
@@ -178,11 +211,11 @@
     }
     const upcoming = (citas.upcoming || []).slice(0, 3);
     if (upcoming.length) cards.push({ kind: 'proximas', tone: 'info', title: 'Tus próximas citas', text: upcoming.map(item => item.when + ' · ' + item.title).join('\n') });
-    if (state && citas.calendarConnected === false) cards.push({ kind: 'conectar-calendario', tone: 'pending', title: 'Conecta tu calendario', text: 'Así tus citas salen aquí solas.', connect: 'calendar' });
+    if (state && !connections && citas.calendarConnected === false) cards.push({ kind: 'conectar-calendario', tone: 'pending', title: 'Conecta tu calendario', text: 'Así tus citas salen aquí solas.', connect: 'calendar' });
     return cards;
   }
 
-  function renderFeed(root, { state, loading = false, error = '', retry = null, name, talk, setWorkspace, visitPending, call }) {
+  function renderFeed(root, { state, loading = false, error = '', retry = null, name, talk, setWorkspace, visitPending, call, connections = null }) {
     root.replaceChildren();
     root.setAttribute('aria-busy', String(loading));
     const head = el('header', 'muse-feed-head');
@@ -213,16 +246,16 @@
     }
     // Con error y sin datos no hay tarjetas: no se puede decir que todo está al día.
     if (!state) return;
-    const cards = buildCards(state, { talk, setWorkspace, visitPending });
+    const cards = buildCards(state, { talk, setWorkspace, visitPending, connections });
     if (!cards.length) {
       root.append(feedCard({ kind: 'al-dia', tone: 'done', title: 'Todo al día', text: 'No hay nada pendiente por ahora. Pídele al Coach un plan para prospectar.',
         actions: [{ label: 'Hablar con el Coach', primary: true, run: () => talk('¿Qué me recomiendas hacer ahora?') }] }));
       return;
     }
     for (const card of cards) {
-      if (card.connect) {
+      if (card.connect || card.connectItems) {
         const node = feedCard({ ...card, actions: [] });
-        const connect = connectionCards({ services: [card.connect] });
+        const connect = card.connectItems ? connectList(card.connectItems) : connectionCards({ services: [card.connect] });
         if (connect) node.append(connect);
         root.append(node);
         continue;
@@ -349,6 +382,7 @@
 
   function init({ me, ask, openChat, addMessage, request, setWorkspace, call, resumeCall = null, callActive: callActiveFn = null, callLive = null, hasVisitPending = () => false }) {
     if (!enabled) return null;
+    summaryRequest = request;
     const talk = text => { openChat(); if (text) ask(text); };
     if (typeof callActiveFn === 'function') callActive = callActiveFn;
     resumeAfterConnect({ ask, openChat, addMessage, call: resumeCall, callLive });
@@ -357,9 +391,9 @@
     if (!root) return null;
     const name = String(me?.user?.name || '').trim().split(/\s+/)[0] || '';
     const accountId = String(me?.user?.id || '');
-    let loading = false, loadedAt = 0, lastState = null, failures = 0, retryTimer = 0, retryDue = false;
+    let loading = false, loadedAt = 0, lastState = null, failures = 0, retryTimer = 0, retryDue = false, connections = null;
     const visible = () => !document.hidden && !root.hidden;
-    const draw = extra => renderFeed(root, { state: lastState, name, talk, setWorkspace, visitPending: hasVisitPending(), call, ...extra });
+    const draw = extra => renderFeed(root, { state: lastState, name, talk, setWorkspace, visitPending: hasVisitPending(), call, connections, ...extra });
     // Si no se pudo leer, se vuelve a intentar solo: a los 30 s y luego cada 2 min mientras «Tu día» esté a la vista.
     function scheduleRetry() {
       window.clearTimeout(retryTimer);
@@ -370,6 +404,8 @@
       loading = true; retryDue = false;
       window.clearTimeout(retryTimer);
       if (!lastState) draw({ loading: true });
+      // Las conexiones se leen junto con el día; si fallan, «Tu día» sale igual, sin esa tarjeta.
+      const linked = readSummary().then(items => { connections = items; }, () => {});
       let error = '', retry = true;
       try {
         const zone = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Chicago'; } catch { return 'America/Chicago'; } })();
@@ -384,6 +420,7 @@
         retry = problem?.status !== 403;
         error = retry ? 'No pude leer tus datos del día. Lo vuelvo a intentar solo en un momento.' : (problem?.message || 'No pude leer tus datos del día.');
       } finally { loading = false; }
+      await linked;
       draw({ error, retry: error ? refresh : null });
       if (error && retry) scheduleRetry();
     }

@@ -21,6 +21,8 @@
 .muse-connect-card.is-connected{border-color:#bfe0cd;background:#f2f9f5}
 .muse-connect-card.is-connected .muse-connect-icon{background:#dcefe4;color:#1d7a4f}
 .muse-connect-done{grid-column:1/-1;color:#1d7a4f;font-weight:700;font-size:.82rem}
+.muse-connect-overview{display:grid;gap:8px;width:100%;min-width:0;flex:1 1 100%;margin-top:4px}
+.muse-connect-wait{margin:0;color:#5d7287;font-size:.82rem}
 
 /* ---- Tu día ---- */
 .muse-feed{display:grid;gap:14px;padding:4px 0 24px}

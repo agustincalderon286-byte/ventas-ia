@@ -58,6 +58,10 @@ test('pedir conectar una cuenta saca la tarjeta en el chat, también con «mánd
   assert.equal(connectRequest('¿Cómo conecto con el cliente por correo?'), null);
   assert.equal(connectRequest('Mándamelo aquí', '¿Qué citas tengo mañana?'), null);
   assert.equal(connectRequest('Mándamelo aquí por favor, con todos los detalles de la cita de mañana y la dirección', 'conecta mi hoja'), null);
+  // La lista completa: «¿qué puedo conectar?», «¿qué tengo conectado?», «conecta mis cuentas».
+  for (const ask of ['¿Qué puedo conectar?', 'Qué tengo conectado', '¿Qué conexiones hay disponibles?', 'muéstrame mis conexiones', 'conecta mis cuentas'])
+    assert.deepEqual(connectRequest(ask), { overview: true, services: [], reconnect: false }, ask);
+  assert.match(connectReply({ overview: true }), /^Estas son las cuentas que puedes conectar/);
   assert.match(connectReply({ services: ['sheets'], reconnect: true }), /^Aquí lo tienes para volver a conectar tu hoja de Google\. .*Hoja TEC/);
   assert.match(connectReply({ services: ['calendar', 'gmail'], reconnect: false }), /conectar tu calendario de Google y tu correo de Gmail\./);
 });

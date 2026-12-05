@@ -42,6 +42,7 @@ import { gmailClient, openToken, sealToken, gmailScope, gmailSendScope } from '.
 const page = '/mis-conexiones/';
 const pendingFields = {...coachPendingFields,sheets:'coachSheetsPending',route:'coachRoutePending',contacts:'coachContactsPending'};
 const api = '/api/coach/conexiones/gmail/';
+export const connectionsSummaryPath = '/api/coach/conexiones/resumen';
 const calendarApi = '/api/coach/conexiones/calendar/';
 const waProfileApi = '/api/coach/conexiones/whatsapp/';
 const assistantApi = '/api/coach/conexiones/asistente/';
@@ -222,6 +223,23 @@ export function registerCoachConnections(app, { requireActive, switched, config 
     res.send(connectionsPage({ doc, cal, pilot, calendarPilot, contacts:contactsProfile, contactsPilot, contactsReady:config.contactsReady, sheets:sheetProfile, sheetsPilot, sheetsReady:config.sheetsReady, ready: config.ready, calendarReady:config.calendarReady,
       personalWhatsAppReady, senderPhone, businessLine, businessPending, personalCoach,
       businessTemplate: Boolean(businessSeller && waTemplates?.settings?.ready), assistant: assistantPilot ? assistantAccepted : null, coachEmail:email, csrf:session, message }));
+  }));
+
+  // Lista para el chat y «Tu día»: qué cuentas puede conectar este vendedor y cuáles ya están conectadas,
+  // como la hoja de «Connect» de Muse. Solo nombres de servicios y sí/no: nada de correos ni archivos.
+  app.get(connectionsSummaryPath, own(async (_req, res, { id, pilot, calendarPilot, sheetsPilot, contactsPilot }) => {
+    const checks = [
+      ['sheets', Boolean(sheetsPilot && config.sheetsReady), () => sheets.service.getConnection(id), doc => Boolean(doc?.spreadsheetId && doc.grant)],
+      ['calendar', Boolean(calendarPilot && config.calendarReady), () => calendar.service.getConnection(id), doc => Boolean(doc?.calendarId && doc.grant)],
+      ['gmail', Boolean(pilot && config.ready), () => store.findById(id, 'grant mailbox').lean(), doc => Boolean(doc?.grant && doc.mailbox)],
+      ['contacts', Boolean(contactsPilot && config.contactsReady), () => contacts.panel(id), doc => Boolean(doc?.connected)]
+    ];
+    const state = async ([service, available, load, usable]) => {
+      if (!available) return null;
+      try { return { id: service, connected: usable(await load()) }; } catch { return { id: service, connected: false, unknown: true }; }
+    };
+    const services = (await Promise.all(checks.map(state))).filter(Boolean);
+    res.json({ services });
   }));
 
   const startAuthorization = requestSend => own(async (_req, res, { id, session }) => {

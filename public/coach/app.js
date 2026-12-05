@@ -9695,7 +9695,7 @@ function renderCoachMessageActions(card, actions = []) {
       element = document.createElement("a");
       element.href = "sms:" + action.to + "?&body=" + encodeURIComponent(action.text);
       element.textContent = String(action.label || "Abrir Mensajes").slice(0,140);
-    } else if (action?.type === "connections" && globalThis.window?.TecCoachMuse?.enabled && Array.isArray(action.services) && action.services.length) {
+    } else if (action?.type === "connections" && globalThis.window?.TecCoachMuse?.enabled && (action.overview === true || (Array.isArray(action.services) && action.services.length))) {
       // Piloto: la conexión que falta se conecta desde aquí mismo y se regresa a este chat.
       const cards = globalThis.window.TecCoachMuse.connectionCards(action);
       if (cards) actionsWrap.appendChild(cards);

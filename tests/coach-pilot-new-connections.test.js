@@ -180,3 +180,13 @@ test('el render descarta acciones sin cuenta o con enlaces y formatos distintos 
  ]);
  assert.equal(card.children.length,0);
 });
+
+test('el resumen de conexiones dice qué cuentas puede conectar cada vendedor y cuáles ya tiene, sin datos de la cuenta',async()=>{
+  const {serve}=fixture();
+  const agustin=await serve('GET','/api/coach/conexiones/resumen','agustin');
+  // Sin clave del selector de Google no se ofrece la hoja; el calendario falta; Gmail y Contactos ya están.
+  assert.deepEqual(agustin.data,{services:[{id:'calendar',connected:false},{id:'gmail',connected:true},{id:'contacts',connected:true}]});
+  assert.deepEqual((await serve('GET','/api/coach/conexiones/resumen','rigoberto')).data.services.find(item=>item.id==='contacts'),{id:'contacts',connected:false});
+  assert.doesNotMatch(JSON.stringify(agustin.data),/example|grant|token/);
+  assert.equal((await serve('GET','/api/coach/conexiones/resumen','agustin',{},{switched:true})).status,403);
+});

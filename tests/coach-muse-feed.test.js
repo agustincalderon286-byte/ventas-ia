@@ -42,7 +42,7 @@ class Element {
 }
 
 function fixture({ admin = false, hideMap = true } = {}) {
-  const timers = [], events = {}, docEvents = {}, requests = [];
+  const timers = [], events = {}, docEvents = {}, requests = [], summaries = [];
   const html = new Element('html'); html.root = true;
   const body = new Element('body'); html.append(body);
   const feed = new Element('section'); body.append(feed);
@@ -84,11 +84,14 @@ function fixture({ admin = false, hideMap = true } = {}) {
   let answer = () => Promise.reject(Object.assign(new Error('sin red'), { status: 503 }));
   const asked = [];
   const api = muse.init({
-    me: { user: { id: 'acct-1', name: 'Ana Prueba' } }, request: (url, options) => { requests.push({ url, options }); return answer(url, options); },
+    me: { user: { id: 'acct-1', name: 'Ana Prueba' } }, request: (url, options) => {
+      // Las conexiones se leen aparte; si fallan, «Tu día» sale igual, sin esa tarjeta.
+      if (url === '/api/coach/conexiones/resumen') { summaries.push(url); return Promise.reject(Object.assign(new Error('sin red'), { status: 503 })); }
+      requests.push({ url, options }); return answer(url, options); },
     ask: text => asked.push(text), openChat() {}, addMessage: () => [], setWorkspace() {}, call: null
   });
   const sheet = body.children.find(node => node.tagName === 'DIALOG');
-  return { feed, timers, events, requests, api, sheet, removed, html, setAnswer: fn => { answer = fn; }, text: () => feed.textContent, buttons: () => feed.all().filter(node => node.tagName === 'BUTTON').map(node => node.textContent) };
+  return { feed, timers, events, requests, summaries, api, sheet, removed, html, setAnswer: fn => { answer = fn; }, text: () => feed.textContent, buttons: () => feed.all().filter(node => node.tagName === 'BUTTON').map(node => node.textContent) };
 }
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
@@ -106,6 +109,7 @@ test('mientras carga no dice «Todo al día»; si falla muestra «Reintentar» y
   assert.equal(f.requests[0].options.headers['X-TEC-Account-ID'], 'acct-1');
   f.timers.at(-1).fn(); await settle();
   assert.equal(f.requests.length, 2);
+  assert.equal(f.summaries.length, 2);
   assert.equal(f.timers.at(-1).ms, 120_000);
   f.setAnswer(async () => ({ citas: { agenda: [] } }));
   f.timers.at(-1).fn(); await settle();
