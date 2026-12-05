@@ -144,7 +144,7 @@ test('la app carga la llamada en vivo solo para el piloto y no enfoca el teclado
   assert.match(html, /coach-direct-voice\.js\?v=/);
   assert.match(html, /coach-direct-voice\.css\?v=/);
   assert.ok(html.indexOf('coach-direct-voice.js') < html.indexOf('/coach/app.js'));
-  assert.match(app, /me\.directVoicePilot && window\.TecCoachDirectVoice\?\.init/);
+  assert.match(app, /me\.directVoicePilot \? window\.TecCoachDirectVoice\?\.init/);
   assert.match(app, /options\.replyMode !== "live"/);
   assert.match(client, /createDataChannel\('oai-events'\)/);
   assert.match(client, /function_call_output/);

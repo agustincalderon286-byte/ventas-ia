@@ -23,3 +23,8 @@
 .coach-live-voice select{min-height:36px;padding:4px 8px;border:1px solid #b9d3c5;border-radius:8px;background:#fff;color:#174a33;font:inherit}
 @keyframes coach-live-pulse{0%,100%{opacity:1}50%{opacity:.35}}
 @media (prefers-reduced-motion:reduce){.coach-live-dot{animation:none}}
+/* Barritas que se mueven con la voz del vendedor mientras el Coach escucha. */
+.coach-live-meter{display:none;align-items:center;gap:3px;height:18px}
+.coach-live-panel.is-listening .coach-live-meter{display:flex}
+.coach-live-meter i{width:3px;height:16px;border-radius:2px;background:#1d7a4f;transform:scaleY(calc(.15 + .85 * var(--live-level,0)));transform-origin:center}
+.coach-live-meter i:nth-child(2){height:12px}.coach-live-meter i:nth-child(3){height:18px}

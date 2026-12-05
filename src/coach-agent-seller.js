@@ -26,10 +26,29 @@ const sourceLabels = {agenda:'Google Calendar',slots:'Google Calendar',inbox:'Gm
   referrals:'Google Sheets',calls:'Google Sheets',tecagenda:'Google Sheets',summary:'Google Sheets',distance:'Google Maps',contacts:'Contactos de Google',myday:'Mi día'};
 const excludedSources = {agenda:['agenda','slots','appointment','move','cancel'],inbox:['inbox','thread'],sales:['sales'],sheet:['referrals','calls','distance','note','add','sms','tecagenda','result','summary']};
 const proposalSources = ['note','appointment','move','cancel','result','add','sms'];
+// Lo que el vendedor ve mientras el Coach trabaja. Nunca lleva datos personales: solo qué tipo de cosa revisa.
+const workingLabels = {agenda:'Revisando tu calendario',slots:'Buscando horarios libres',inbox:'Leyendo tu correo',thread:'Leyendo el correo',
+  sales:'Revisando tus ventas de HyCite',referrals:'Buscando en tu hoja del 4 en 14',calls:'Ordenando tus llamadas',distance:'Calculando distancias',
+  contacts:'Buscando en tus contactos',connections:'Revisando tus conexiones',note:'Preparando la nota',appointment:'Preparando la cita',
+  move:'Preparando el cambio de cita',cancel:'Preparando el borrado de la cita',tecagenda:'Leyendo la agenda de tu hoja',
+  result:'Preparando el resultado de la cita',summary:'Leyendo tu resumen',myday:'Revisando tu día',add:'Preparando el alta',sms:'Preparando el mensaje'};
+export function workingStatus(names) {
+  const labels=[...new Set((names || []).map(name=>workingLabels[agentTools.find(tool=>tool.name===name)?.source]).filter(Boolean))];
+  return labels.length ? labels.slice(0,2).map((label,i)=>i ? label[0].toLowerCase()+label.slice(1) : label).join(' y ')+'…' : '';
+}
 const unconfirmed = step => ['ready','retry'].includes(step?.status);
 // El asistente no escribe: cualquier frase en primera persona que dé algo por guardado, agendado o enviado es falsa.
 const claimsDone = /\b(?:ya|listo,?) (?:(?:lo|la|le|te|se|los|las) )?(?:guarde|agende|envie|mande|registre|anote|actualice|reserve|borre|elimine|cancele|movi|reagende|cambie|di de alta)\b|\b(?:ya )?qued(?:o|a|aron) (?:guardad|agendad|registrad|anotad|enviad|actualizad|reservad|borrad|eliminad|cancelad|movid|reagendad|dad[oa] de alta)|\b(?:he|ha sido|fue|fueron) (?:guardad|agendad|registrad|anotad|enviad|actualizad|reservad|borrad|eliminad|cancelad|movid|reagendad)/;
 const connectionProblem = ['sin_conexion','renovar_permiso'];
+// Qué conexión falta según la herramienta que no pudo leer: el chat muestra la tarjeta para conectarla ahí mismo.
+const connectionServices = {agenda:'calendar',slots:'calendar',appointment:'calendar',move:'calendar',cancel:'calendar',
+  inbox:'gmail',thread:'gmail',sales:'gmail',referrals:'sheets',calls:'sheets',tecagenda:'sheets',summary:'sheets',note:'sheets',
+  result:'sheets',add:'sheets',sms:'sheets',distance:'sheets',contacts:'contacts'};
+export function missingConnections(trace) {
+  const steps=(trace || []).filter(step=>connectionProblem.includes(step.estado));
+  const services=[...new Set(steps.map(step=>connectionServices[agentTools.find(tool=>tool.name===step.name)?.source]).filter(Boolean))];
+  return {services,reconnect:steps.some(step=>step.estado==='renovar_permiso')};
+}
 const claimsDisconnected = /\b(?:no (?:tengo|tienes|cuento con|hay|esta|estan|puedo acceder)|sin|falta) [^.\n]{0,40}\b(?:conect\w*|conexion(?:es)?|acceso|vinculad\w*)\b/;
 const fold = value => String(value || '').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
 
@@ -141,9 +160,10 @@ export function createSellerAgent({config,bindTools,memory,plans,mailContext,inb
     if (plan.agentLoop) return Boolean(plan.running || Object.values(plan.steps || {}).some(step=>step.status==='retry'));
     return Boolean(plan.ops?.length || plan.waiting || plan.running || Object.keys(plan.steps || {}).length);
   }
-  return async ({req,auth,sessionId,text}) => {
+  return async ({req,auth,sessionId,text,onStatus}) => {
     const body=req?.body || {};
     const email=String(auth?.user?.email || '').toLowerCase();
+    const showWork=names=>{ const status=workingStatus(names); if (status && typeof onStatus==='function') { try { onStatus(status); } catch {} } };
     if (!config.loopPilot?.some(item=>item==='*' || item===email)) return null;
     if (body.coachPlanVersion!==1 || !direct(auth) || !sessionId || switched(req) || body.accountId!==String(auth.user._id)) return null;
     if (typeof text!=='string' || !text.trim() || text.length>2000) return null;
@@ -195,7 +215,7 @@ export function createSellerAgent({config,bindTools,memory,plans,mailContext,inb
       const attempt=async extra=>{
         let spent=null;
         try {
-          const result=await run({model:config.agentModel,instructions,input:[...input,...extra],tools,execute,hosted,now,onUsage:value=>{spent=value;}});
+          const result=await run({model:config.agentModel,instructions,input:[...input,...extra],tools,execute,hosted,now,onUsage:value=>{spent=value;},onTools:showWork});
           spent=result.usage;
           return result;
         } finally {
@@ -257,7 +277,7 @@ export function createSellerAgent({config,bindTools,memory,plans,mailContext,inb
       // Lo que se conserva es el texto del modelo, con marcadores en lugar de teléfonos, direcciones y correos.
       if (reviewLog) await reviewLog.record({owner,question:text.trim(),answer:result.text,tools:result.trace}).catch(()=>null);
       const actions=[...calls,...messages.map(message=>({type:'smsOpen',to:message.to,text:message.text,label:'Abrir Mensajes · '+message.name})),
-        ...(needsConnection ? [{type:'connections',label:'Mis conexiones'}] : [])];
+        ...(needsConnection ? [{type:'connections',label:'Mis conexiones',...missingConnections(result.trace)}] : [])];
       const mailLinks=turn.inbox ? turn.inbox.ids.map((id,index)=>({type:'mailSource',mailbox:turn.inbox.mailbox,id,label:'Abrir correo '+(index+1)})) : [];
       if (planReply) return {...reply(answer,[...planReply.coachHelpActions,...mailLinks,...actions],'','',links),coachPlanAgent:true,coachPlanPending:planReply.coachPlanPending};
       const keepPlan=open ? body.coachPlanPending : '';

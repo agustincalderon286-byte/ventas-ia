@@ -37,7 +37,8 @@
     <link rel="stylesheet" href="/coach/coach-tutorial.css?v=20261117-help-chapters2">
     <link rel="stylesheet" href="/coach/coach-onboarding.css?v=20261117-welcome1">
     <link rel="stylesheet" href="/coach/coach-voice.css?v=20261126-dosbotones1">
-    <link rel="stylesheet" href="/coach/coach-direct-voice.css?v=20261204-vozdirecta3">
+    <link rel="stylesheet" href="/coach/coach-direct-voice.css?v=20261205-tudia1">
+    <link rel="stylesheet" href="/coach/coach-muse.css?v=20261205-tudia1">
     <link rel="stylesheet" href="/coach/team-chat.css?v=20261117-rigochat1">
     <link rel="stylesheet" href="/coach/message-center.css?v=20261117-push1">
     <link rel="stylesheet" href="/coach/coach-install.css?v=20261117-install2">
@@ -99,6 +100,7 @@
               <span class="coach-focus-chip">Enfoque actual</span>
             </div>
             <div class="coach-workspace-tabs" role="tablist" aria-label="Modo del Coach">
+              <button type="button" class="coach-workspace-tab" data-coach-workspace-tab="tudia" aria-selected="false" data-muse-only hidden>Tu día</button>
               <button
                 type="button"
                 class="coach-workspace-tab is-active"
@@ -197,6 +199,7 @@
 
 
         <aside class="coach-sidebar">
+          <section class="muse-feed" data-coach-workspace-section="tudia" data-muse-feed hidden aria-label="Tu día"></section>
           <section class="coach-order-toolbar" data-coach-order-toolbar data-coach-workspace-section="cierre" hidden aria-label="Organizar mi presentación">
             <strong>Tu presentación</strong>
             <button type="button" class="coach-order-edit-button" data-coach-order-edit aria-haspopup="dialog" hidden>Editar orden</button>
@@ -5853,7 +5856,8 @@
     <script src="/coach/card-order.js?v=20261117-order1"></script>
     <script src="/coach/closing-supervisor.js?v=20261118-cierre1"></script>
     <script src="/coach/coach-voice.js?v=20261126-dosbotones1"></script>
-    <script src="/coach/coach-direct-voice.js?v=20261204-vozdirecta3"></script>
+    <script src="/coach/coach-direct-voice.js?v=20261205-tudia1"></script>
+    <script src="/coach/coach-muse.js?v=20261205-tudia1"></script>
     <script src="/coach/team-chat-push.js?v=20261117-push1"></script>
     <script src="/coach/team-chat-media.js?v=20261117-push1"></script>
     <script src="/coach/team-chat.js?v=20261117-rigochat1"></script>
@@ -5866,7 +5870,7 @@
     <script src="/coach/demo-close-chat.js?v=20261126-dosbotones1"></script>
     <script src="/coach/visit-questions.js?v=20261130-visitachat1"></script>
     <script src="/coach/my-day.js?v=20261126-dosbotones1"></script>
-    <script src="/coach/app.js?v=20261204-vozdirecta1"></script>
+    <script src="/coach/app.js?v=20261205-tudia1"></script>
     <script src="/coach/audiobook-reader.js?v=20261103-readalong1"></script>
     <script src="/audiolibros/audio-delivery.js?v=20261112-editorial1"></script>
     <script src="/coach/audiobooks.js?v=20261112-editorial1"></script>

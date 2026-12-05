@@ -344,7 +344,10 @@ test('una bandeja leída deja los botones y la ficha de Gmail; sin lectura conse
 
 test('una conexión faltante ofrece Mis conexiones y una afirmación sin respaldo se corrige o se descarta',async()=>{
   const missing=await seller({run:async()=>done('No tienes Gmail conectado. Ábrelo en Mis conexiones.',[{name:'leer_bandeja',estado:'sin_conexion'}])}).ask('mis correos');
-  assert.deepEqual(missing.coachHelpActions,[{type:'connections',label:'Mis conexiones'}]);
+  // La acción dice qué conexión falta para que el chat muestre su tarjeta «Conectar».
+  assert.deepEqual(missing.coachHelpActions,[{type:'connections',label:'Mis conexiones',services:['gmail'],reconnect:false}]);
+  const expired=await seller({run:async()=>done('Tu calendario pide permiso otra vez.',[{name:'consultar_agenda',estado:'renovar_permiso'},{name:'buscar_referidos',estado:'sin_conexion'}])}).ask('que tengo mañana');
+  assert.deepEqual(expired.coachHelpActions,[{type:'connections',label:'Mis conexiones',services:['calendar','sheets'],reconnect:true}]);
   assert.doesNotMatch(missing.respuesta,/Fuentes consultadas/);
 
   const attempts=[];

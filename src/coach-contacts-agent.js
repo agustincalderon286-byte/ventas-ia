@@ -8,7 +8,7 @@ const command = /^TECPERSON ([a-f0-9]{24}) (create|update|cancel) (\d{1,2})$/;
 const reply = (respuesta, revision = '', actions = []) => ({mode:'coach',coachMailAgent:true,coachContactsAgent:true,
   coachContactsPending:revision,coachHelpActions:actions,respuesta});
 const connect = () => reply('Conecta Contactos de Google con el correo de tu propia cuenta del piloto.',
-  '', [{type:'connections',label:'Conectar mis Contactos de Google'}]);
+  '', [{type:'connections',label:'Conectar mis Contactos de Google',services:['contacts']}]);
 const direct = auth => Boolean(auth?.session?.tokenHash && auth.user?._id &&
   (auth.session.accessMode === 'direct' || (!auth.session.accessMode && auth.user.accountType !== 'seat')));
 const personLabel = p => [p.name,...(p.phones || []),...(p.emails || [])].filter(Boolean).join(' · ');

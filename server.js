@@ -41,6 +41,7 @@ import { teamChatRoomId, createCoachTeamChatModels, registerCoachTeamChat } from
 import { registerCoachTutorial } from "./src/coach-tutorial.js";
 import { registerCoachVoice } from "./src/coach-voice.js";
 import { directVoiceAllowed, registerCoachDirectVoice } from "./src/coach-direct-voice.js";
+import { museStyleAllowed } from "./src/coach-chat-connect.js";
 import { createLiveRecordReader } from "./src/coach-live-records.js";
 import { createLiveCoach, createLiveLedger, liveTurnBody, liveTurnPath, registerLiveJorge } from "./src/coach-live-jorge.js";
 import "express-async-errors";
@@ -25781,6 +25782,7 @@ app.get("/api/coach/me", async (req, res) => {
       demoClosePilot: canUseDemoClose(auth,req),
       directVoicePilot: Boolean(process.env.OPENAI_API_KEY) && directVoiceAllowed(process.env, auth.user.email) &&
         !parsearCookies(req.headers.cookie || "")[COACH_RETURN_SESSION_COOKIE],
+      museStylePilot: museStyleAllowed(process.env, auth.user.email) && !parsearCookies(req.headers.cookie || "")[COACH_RETURN_SESSION_COOKIE],
       demoAutoClosePilot: COACH_DEMO_AUTO_CLOSE && COACH_DEMO_LOCAL_EMAILS.includes(normalizarEmail(auth.user.email)) && canUseDemoClose(auth,req),
       profile: profilePayload,
       marketing,
@@ -34655,7 +34657,9 @@ app.post("/chat", async (req, res) => {
       }
     }
     if (modoChat === "coach") {
-      const privateReply = await runCoachConnectedAgent({ req, auth: coachAuth, sessionId, text: preguntaLimpia });
+      // Cada herramienta que usa el asistente se muestra al vendedor («Revisando tu calendario…») para que no espere en silencio.
+      const privateReply = await runCoachConnectedAgent({ req, auth: coachAuth, sessionId, text: preguntaLimpia,
+        onStatus: message => sendChatStreamEvent("status", { message }) });
       if (privateReply) {
         // Count the interaction without copying mail or appointment details into chat history.
         await guardarMensajeRaw({ visitorId: visitorIdLimpio, sessionId, role: "user",

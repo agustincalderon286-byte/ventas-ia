@@ -6,7 +6,7 @@ import { classifySalesMailReport, draftSalesReport } from './coach-mail-sales-re
 import { correction, isDraftCorrection, replyText } from './coach-mail-followup.js';
 import { mailPeriod } from './coach-mail-period.js';
 
-const connections = { type: 'connections', label: 'Mis conexiones' };
+const connections = { type: 'connections', label: 'Mis conexiones', services: ['gmail'] };
 const answer = (respuesta, actions = [], pending = '') => ({
   mode: 'coach', coachMailAgent: true, respuesta, coachHelpActions: actions, coachMailPending: pending
 });

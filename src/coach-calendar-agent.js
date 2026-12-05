@@ -4,7 +4,7 @@ import {calendarIntent,followupTime,readFollowup,followupWindow} from './coach-f
 import {readSlotHours,slotBounds,slotChoice,availableSlots} from './coach-calendar-slots.js';
 import {createFollowupStore} from './coach-followup-store.js';
 
-const connections = {type:'connections',label:'Mis conexiones'};
+const connections = {type:'connections',label:'Mis conexiones',services:['calendar']};
 const reply = (respuesta,actions=[],pending='') => ({
   mode:'coach',coachMailAgent:true,coachCalendarAgent:true,respuesta,coachHelpActions:actions,coachCalendarPending:pending
 });

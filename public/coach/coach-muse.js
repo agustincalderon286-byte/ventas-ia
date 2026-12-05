@@ -1,0 +1,294 @@
+(() => {
+  'use strict';
+  // TEC Coach con pocos botones (piloto COACH_MUSE_STYLE_EMAILS):
+  // · tarjetas «Conectar» dentro del chat que regresan al mismo chat y siguen con lo que pediste;
+  // · «Tu día», la primera pantalla, con tarjetas que se arman solas con tus datos de TEC;
+  // · una barra de abajo con cuatro botones: Tu día, Coach, Cierre y Más.
+  const RESUME_KEY = 'tec-muse-resume', LAST_KEY = 'tec-muse-last-question', HIDE_KEY = 'tec-muse-hidden', LIKE_KEY = 'tec-muse-liked';
+  const RESUME_MS = 20 * 60 * 1000, HIDE_MS = 7 * 24 * 60 * 60 * 1000, REFRESH_MS = 5 * 60 * 1000;
+  const SERVICES = {
+    gmail: { name: 'Gmail', why: 'Para leer tus correos y los avisos de HyCite.', glyph: 'M4 7l8 6 8-6M4 6h16v12H4z' },
+    calendar: { name: 'Google Calendar', why: 'Para ver tus citas y agendar nuevas.', glyph: 'M5 6h14v13H5zM5 10h14M9 4v4M15 4v4' },
+    sheets: { name: 'Tu hoja de Google', why: 'Para leer tus leads, referidos y la agenda del telemarketing.', glyph: 'M5 4h14v16H5zM5 9h14M5 14h14M10 9v11' },
+    contacts: { name: 'Contactos de Google', why: 'Para encontrar a tus clientes por su nombre.', glyph: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM5 20a7 7 0 0 1 14 0' }
+  };
+  const SERVICE_OF_RESULT = { connected: 'gmail', sendEnabled: 'gmail', calendarConnected: 'calendar', availabilityConnected: 'calendar',
+    availabilityMissing: 'calendar', contactsConnected: 'contacts', sheetsConnected: 'sheets', sheetsCreated: 'sheets', sheetsMapped: 'sheets', sheetsImported: 'sheets' };
+  const PROBLEMS = {
+    denied: 'Google no dio el permiso. Si quieres, inténtalo otra vez y toca «Permitir».',
+    expired: 'La conexión tardó demasiado y se canceló. Inténtalo otra vez.',
+    calendarWrongAccount: 'Elige en Google la misma cuenta que usas en TEC.',
+    contactsWrongAccount: 'Elige en Google la misma cuenta que usas en TEC.',
+    sheetsWrongAccount: 'Elige en Google la misma cuenta que usas en TEC.'
+  };
+  let enabled = false;
+  const storage = { get(key) { try { return window.sessionStorage.getItem(key); } catch { return null; } },
+    set(key, value) { try { window.sessionStorage.setItem(key, value); } catch {} }, drop(key) { try { window.sessionStorage.removeItem(key); } catch {} } };
+  const local = { read(key) { try { return JSON.parse(window.localStorage.getItem(key) || '{}') || {}; } catch { return {}; } },
+    write(key, value) { try { window.localStorage.setItem(key, JSON.stringify(value)); } catch {} } };
+  const el = (tag, className, text) => { const node = document.createElement(tag); if (className) node.className = className; if (text !== undefined) node.textContent = text; return node; };
+  const icon = path => { const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true');
+    const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', path); svg.append(p); return svg; };
+
+  function rememberQuestion(text) { if (enabled && text) storage.set(LAST_KEY, String(text).slice(0, 2000)); }
+
+  // Tarjetas «Conectar» que el Coach pone dentro del chat cuando le falta una conexión.
+  function connectionCards(action, { connected = false } = {}) {
+    if (!enabled) return null;
+    const services = (Array.isArray(action?.services) ? action.services : []).filter(id => Object.hasOwn(SERVICES, id)).slice(0, 4);
+    if (!services.length) return null;
+    const wrap = el('div', 'muse-connect-list');
+    for (const id of services) {
+      const service = SERVICES[id];
+      const card = el('div', 'muse-connect-card' + (connected ? ' is-connected' : ''));
+      const badge = el('span', 'muse-connect-icon'); badge.append(icon(service.glyph));
+      const copy = el('div', 'muse-connect-copy');
+      copy.append(el('strong', '', service.name), el('small', '', service.why));
+      card.append(badge, copy);
+      if (connected) card.append(el('span', 'muse-connect-done', '✓ Conectado'));
+      else {
+        const button = el('button', 'muse-connect-button', action.reconnect ? 'Volver a conectar' : 'Conectar');
+        button.type = 'button';
+        button.addEventListener('click', () => {
+          storage.set(RESUME_KEY, JSON.stringify({ question: storage.get(LAST_KEY) || '', service: id, at: Date.now() }));
+          window.location.href = '/mis-conexiones/?conectar=' + encodeURIComponent(id) + '&desde=chat';
+        });
+        card.append(button);
+      }
+      wrap.append(card);
+    }
+    return wrap;
+  }
+
+  // Al volver de Google: avisa en el chat y, si todo salió bien, termina lo que habías pedido.
+  function resumeAfterConnect({ ask, openChat, addMessage }) {
+    const params = new URLSearchParams(window.location.search);
+    const code = params.get('conexion');
+    if (!code) return;
+    params.delete('conexion');
+    const url = new URL(window.location.href); url.search = params.toString();
+    window.history.replaceState(null, '', url);
+    let resume = null;
+    try { resume = JSON.parse(storage.get(RESUME_KEY) || 'null'); } catch {}
+    storage.drop(RESUME_KEY);
+    const fresh = resume && Date.now() - Number(resume.at || 0) < RESUME_MS;
+    const service = SERVICE_OF_RESULT[code] || (fresh && Object.hasOwn(SERVICES, resume.service) ? resume.service : '');
+    openChat();
+    if (SERVICE_OF_RESULT[code]) {
+      const pending = fresh && resume.question ? resume.question : '';
+      const handles = addMessage(pending ? 'Listo, ya quedó conectado ' + SERVICES[service].name + '. Sigo con lo que me pediste.' : 'Listo, ya quedó conectado ' + SERVICES[service].name + '.');
+      handles.forEach(handle => { const cards = connectionCards({ services: [service] }, { connected: true }); if (cards) handle.card.append(cards); });
+      if (pending) window.setTimeout(() => ask(pending), 400);
+      return;
+    }
+    const handles = addMessage(PROBLEMS[code] || 'No se completó la conexión. Puedes intentarlo otra vez.');
+    if (service) handles.forEach(handle => { const cards = connectionCards({ services: [service] }); if (cards) handle.card.append(cards); });
+  }
+
+  // ---------- Tu día ----------
+  function hidden(kind) { const until = local.read(HIDE_KEY)[kind]; return Number(until) > Date.now(); }
+  function feedback(kind, card) {
+    const row = el('div', 'muse-feed-feedback');
+    const liked = Boolean(local.read(LIKE_KEY)[kind]);
+    const yes = el('button', 'muse-feed-like' + (liked ? ' is-on' : ''), 'Me sirve'); yes.type = 'button'; yes.setAttribute('aria-pressed', String(liked));
+    const no = el('button', 'muse-feed-hide', 'No me sirve'); no.type = 'button';
+    yes.addEventListener('click', () => {
+      const likes = local.read(LIKE_KEY); likes[kind] = !likes[kind]; local.write(LIKE_KEY, likes);
+      yes.classList.toggle('is-on', Boolean(likes[kind])); yes.setAttribute('aria-pressed', String(Boolean(likes[kind])));
+    });
+    no.addEventListener('click', () => {
+      const hide = local.read(HIDE_KEY); hide[kind] = Date.now() + HIDE_MS; local.write(HIDE_KEY, hide);
+      card.replaceChildren(el('p', 'muse-feed-gone', 'Listo. No te mostraré este tipo de tarjeta durante una semana.'));
+    });
+    row.append(yes, no);
+    return row;
+  }
+
+  function feedCard({ kind, tone = 'info', title, text, rows = [], actions = [] }) {
+    const card = el('article', 'muse-feed-card is-' + tone);
+    card.dataset.kind = kind;
+    card.append(el('h3', '', title));
+    if (text) card.append(el('p', '', text));
+    if (rows.length) {
+      const box = el('dl', 'muse-feed-rows');
+      rows.filter(([, value]) => value).forEach(([label, value]) => { box.append(el('dt', '', label), el('dd', '', value)); });
+      if (box.childElementCount) card.append(box);
+    }
+    if (actions.length) {
+      const bar = el('div', 'muse-feed-actions');
+      actions.forEach(action => {
+        const node = action.href ? el('a', 'muse-feed-action', action.label) : el('button', 'muse-feed-action', action.label);
+        if (action.href) { node.href = action.href; node.target = '_blank'; node.rel = 'noopener noreferrer'; }
+        else { node.type = 'button'; node.addEventListener('click', action.run); }
+        if (action.primary) node.classList.add('is-primary');
+        bar.append(node);
+      });
+      card.append(bar);
+    }
+    card.append(feedback(kind, card));
+    return card;
+  }
+
+  const mapsLink = address => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(address);
+
+  function buildCards(state, { talk, setWorkspace, visitPending }) {
+    const cards = [];
+    const citas = state?.citas || {};
+    for (const row of (citas.agenda || []).slice(0, 6)) {
+      cards.push({ kind: 'cita', tone: 'urgent', title: (row.time ? 'Cita a las ' + row.time : 'Cita de hoy') + (row.client ? ' con ' + row.client : ''),
+        text: row.origin ? 'La agendó el telemarketing · ' + row.origin : 'La agendó el telemarketing.', rows: [['Dirección', row.address]],
+        actions: [...(row.address ? [{ label: 'Cómo llegar', href: mapsLink(row.address) }] : []),
+          { label: 'Prepárame la demo', primary: true, run: () => talk('Prepárame para la demo de hoy' + (row.time ? ' a las ' + row.time : '') + (row.client ? ' con ' + row.client : '') + '.') }] });
+    }
+    const events = (citas.events || []).filter(event => event.at > Date.now() - 60 * 60 * 1000).slice(0, 5);
+    if (events.length) {
+      cards.push({ kind: 'calendario', tone: 'urgent', title: 'Hoy en tu calendario', text: events.map(event => event.time + ' · ' + event.title).join('\n'),
+        actions: [{ label: 'Revisarlo con el Coach', primary: true, run: () => talk('¿Qué tengo hoy en mi calendario y cómo me preparo?') }] });
+    }
+    if (visitPending) {
+      cards.push({ kind: 'visita', tone: 'pending', title: 'A tu última demo le faltan datos', text: 'Contesta lo que falta para guardar los referidos, la encuesta y el seguimiento.',
+        actions: [{ label: 'Completar', primary: true, run: () => talk('') }] });
+    }
+    for (const exhibitor of state?.exhibitorsToday || []) {
+      cards.push({ kind: 'exhibidor', tone: 'info', title: 'Exhibidor hoy en ' + exhibitor.place,
+        rows: [['Hora', [exhibitor.start, exhibitor.end].filter(Boolean).join(' a ')], ['Dirección', exhibitor.address]],
+        actions: exhibitor.address ? [{ label: 'Cómo llegar', href: mapsLink(exhibitor.address), primary: true }] : [] });
+    }
+    const goal = state?.goal;
+    if (goal) {
+      const target = goal.personal || goal.standard;
+      cards.push({ kind: 'meta', tone: goal.remaining ? 'info' : 'done', title: 'Llevas ' + goal.weekLeads + ' de ' + target + ' leads esta semana',
+        text: goal.remaining ? 'Te faltan ' + goal.remaining + ': unos ' + goal.dailyTarget + ' por día en lo que queda de la semana.' : '¡Ya llegaste a tu meta de la semana!',
+        progress: Math.min(1, goal.weekLeads / Math.max(1, target)),
+        actions: goal.remaining ? [{ label: 'Plan para hoy', primary: true, run: () => talk('Hazme un plan para hoy para llegar a mi meta de leads.') }] : [] });
+    }
+    if (state?.askExhibitor) {
+      cards.push({ kind: 'sin-exhibidor', tone: 'pending', title: 'No tienes exhibidor esta semana', text: 'Anota tus horarios de exhibidor para que el Coach te los recuerde.',
+        actions: [{ label: 'Anotar exhibidor', primary: true, run: () => setWorkspace('actividad') }] });
+    }
+    const upcoming = (citas.upcoming || []).slice(0, 3);
+    if (upcoming.length) cards.push({ kind: 'proximas', tone: 'info', title: 'Tus próximas citas', text: upcoming.map(item => item.when + ' · ' + item.title).join('\n') });
+    if (state && citas.calendarConnected === false) cards.push({ kind: 'conectar-calendario', tone: 'pending', title: 'Conecta tu calendario', text: 'Así tus citas salen aquí solas.', connect: 'calendar' });
+    return cards.filter(card => !hidden(card.kind));
+  }
+
+  function renderFeed(root, { state, error, name, talk, setWorkspace, visitPending, call }) {
+    root.replaceChildren();
+    const head = el('header', 'muse-feed-head');
+    const hour = new Date().getHours();
+    head.append(el('p', 'muse-feed-hello', (hour < 12 ? 'Buenos días' : hour < 19 ? 'Buenas tardes' : 'Buenas noches') + (name ? ', ' + name : '')));
+    head.append(el('h2', '', 'Tu día'));
+    if (state?.recommendation?.reason) head.append(el('p', 'muse-feed-tip', state.recommendation.reason));
+    const quick = el('div', 'muse-feed-quick');
+    if (call) { const button = el('button', 'muse-feed-call', 'Llamar a tu Coach'); button.type = 'button'; button.addEventListener('click', call); quick.append(button); }
+    const chat = el('button', 'muse-feed-chat', 'Escribirle'); chat.type = 'button'; chat.addEventListener('click', () => talk('')); quick.append(chat);
+    head.append(quick);
+    root.append(head);
+    if (error) root.append(el('p', 'muse-feed-note', error));
+    const cards = buildCards(state, { talk, setWorkspace, visitPending });
+    if (!cards.length) {
+      root.append(feedCard({ kind: 'al-dia', tone: 'done', title: 'Todo al día', text: 'No hay nada pendiente por ahora. Pídele al Coach un plan para prospectar.',
+        actions: [{ label: 'Hablar con el Coach', primary: true, run: () => talk('¿Qué me recomiendas hacer ahora?') }] }));
+      return;
+    }
+    for (const card of cards) {
+      if (card.connect) {
+        const node = feedCard({ ...card, actions: [] });
+        const connect = connectionCards({ services: [card.connect] });
+        if (connect) node.insertBefore(connect, node.querySelector('.muse-feed-feedback'));
+        root.append(node);
+        continue;
+      }
+      const node = feedCard(card);
+      if (card.progress !== undefined) {
+        const bar = el('div', 'muse-feed-progress'); bar.setAttribute('role', 'progressbar');
+        bar.setAttribute('aria-valuemin', '0'); bar.setAttribute('aria-valuemax', '100'); bar.setAttribute('aria-valuenow', String(Math.round(card.progress * 100)));
+        const fill = el('span'); fill.style.width = Math.round(card.progress * 100) + '%'; bar.append(fill);
+        node.insertBefore(bar, node.querySelector('.muse-feed-actions, .muse-feed-feedback'));
+      }
+      root.append(node);
+    }
+  }
+
+  // ---------- Barra de abajo ----------
+  function buildNav({ setWorkspace, openChat }) {
+    const nav = el('nav', 'muse-nav'); nav.setAttribute('aria-label', 'Secciones de TEC');
+    const items = [
+      ['tudia', 'Tu día', 'M4 11l8-7 8 7v9H4z'],
+      ['coach', 'Coach', 'M4 5h16v11H9l-5 4z'],
+      ['cierre', 'Cierre', 'M5 12l4 4 10-10'],
+      ['mas', 'Más', 'M5 12h.01M12 12h.01M19 12h.01']
+    ];
+    const buttons = {};
+    for (const [id, label, path] of items) {
+      const button = el('button', 'muse-nav-item'); button.type = 'button'; button.dataset.museNav = id;
+      button.append(icon(path), el('span', '', label));
+      nav.append(button); buttons[id] = button;
+    }
+    const sheet = el('dialog', 'muse-more'); sheet.setAttribute('aria-label', 'Más secciones');
+    const close = el('button', 'muse-more-close', 'Cerrar'); close.type = 'button'; close.addEventListener('click', () => sheet.close());
+    const list = el('div', 'muse-more-list');
+    sheet.append(el('h2', '', 'Más'), list, close);
+    sheet.addEventListener('click', event => { if (event.target === sheet) sheet.close(); });
+    function fillMore() {
+      list.replaceChildren();
+      document.querySelectorAll('.coach-workspace-tabs [data-coach-workspace-tab]').forEach(tab => {
+        const id = tab.dataset.coachWorkspaceTab;
+        if (tab.hidden || ['tudia', 'cierre'].includes(id)) return;
+        const item = el('button', 'muse-more-item', tab.textContent.trim()); item.type = 'button';
+        item.addEventListener('click', () => { sheet.close(); setWorkspace(id); });
+        list.append(item);
+      });
+      const link = el('a', 'muse-more-item', 'Mis conexiones'); link.href = '/mis-conexiones/'; list.append(link);
+    }
+    buttons.tudia.addEventListener('click', () => setWorkspace('tudia'));
+    buttons.cierre.addEventListener('click', () => setWorkspace('cierre'));
+    buttons.coach.addEventListener('click', () => openChat());
+    buttons.mas.addEventListener('click', () => { fillMore(); sheet.showModal?.() ?? sheet.setAttribute('open', ''); });
+    const mark = workspace => Object.entries(buttons).forEach(([id, button]) => {
+      const on = id === workspace || (id === 'mas' && !['tudia', 'cierre'].includes(workspace));
+      button.classList.toggle('is-active', on);
+      if (on) button.setAttribute('aria-current', 'page'); else button.removeAttribute('aria-current');
+    });
+    window.addEventListener('coach:workspace-change', event => mark(event.detail?.workspace));
+    document.body.append(nav, sheet);
+    mark(document.querySelector('.coach-workspace-tabs [data-coach-workspace-tab].is-active')?.dataset.coachWorkspaceTab || 'tudia');
+  }
+
+  // Antes de preparar las pestañas: aparece «Tu día» como primera pantalla.
+  function prepare() {
+    enabled = true;
+    document.documentElement.dataset.tecMuseStyle = 'true';
+    document.querySelectorAll('[data-muse-only]').forEach(node => { node.hidden = false; });
+  }
+
+  function init({ me, ask, openChat, addMessage, request, setWorkspace, call, hasVisitPending = () => false }) {
+    if (!enabled) return null;
+    const talk = text => { openChat(); if (text) ask(text); };
+    resumeAfterConnect({ ask, openChat, addMessage });
+    buildNav({ setWorkspace, openChat });
+    const root = document.querySelector('[data-muse-feed]');
+    if (!root) return null;
+    const name = String(me?.user?.name || '').trim().split(/\s+/)[0] || '';
+    let loading = false, loadedAt = 0;
+    async function refresh() {
+      if (loading) return;
+      loading = true;
+      let state = null, error = '';
+      try {
+        const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Chicago';
+        state = await request('/api/coach/mi-dia?zone=' + encodeURIComponent(zone), { timeoutMs: 15000 });
+      } catch { error = 'No pude leer tus datos del día en este momento. Lo intento otra vez en un rato.'; }
+      finally { loading = false; }
+      loadedAt = Date.now();
+      renderFeed(root, { state, error, name, talk, setWorkspace, visitPending: hasVisitPending(), call });
+    }
+    renderFeed(root, { state: null, error: 'Cargando tu día…', name, talk, setWorkspace, visitPending: hasVisitPending(), call });
+    refresh();
+    window.addEventListener('coach:workspace-change', event => { if (event.detail?.workspace === 'tudia' && Date.now() - loadedAt > 60000) refresh(); });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && !root.hidden && Date.now() - loadedAt > REFRESH_MS) refresh(); });
+    return { refresh };
+  }
+
+  window.TecCoachMuse = Object.freeze({ prepare, init, connectionCards, rememberQuestion, get enabled() { return enabled; } });
+})();

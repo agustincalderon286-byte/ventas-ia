@@ -7,6 +7,7 @@ import {createPostSaleReader} from './coach-postsale.js';
 import {createConversationPlan} from './coach-conversation-plan.js';
 import {agentConnectionReader,sellerAgentModel} from './coach-agent-pilot.js';
 import {catalogOnly,createSellerAgent,loopSellers} from './coach-agent-seller.js';
+import {chatConnectRequest,chatConnectReturn,sendChatConnectPage} from './coach-chat-connect.js';
 import {createAgentTools} from './coach-agent-tools.js';
 import {createAgentBudget} from './coach-agent-budget.js';
 import {createAgentConsent} from './coach-agent-consent.js';
@@ -107,7 +108,8 @@ export function registerCoachConnections(app, { requireActive, switched, config 
   const calendarPilots = config.calendarPilot ?? config.pilot;
   const isCalendarRequest = req => req.path.startsWith(calendarApi) ||
     (req.path === api + 'callback' && typeof req.query.state === 'string' && req.query.state.startsWith('cal.'));
-  const back = (res, result) => res.redirect(303, page + '?estado=' + result);
+  // Si la conexión empezó con la tarjeta del chat, al terminar se regresa al chat del Coach.
+  const back = (res, result) => res.redirect(303, chatConnectReturn(res, result) || page + '?estado=' + result);
   const own = handler => async (req, res) => {
     res.set({ 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY' }).vary('Cookie');
     try {
@@ -194,6 +196,9 @@ export function registerCoachConnections(app, { requireActive, switched, config 
     return back(res, 'assistantOff');
   }));
   app.get(page, own(async (req, res, { id, session, pilot, calendarPilot, sheetsPilot, contactsPilot, assistantPilot, email, direct }) => {
+    const fromChat = chatConnectRequest(req.query, { gmail: Boolean(pilot && config.ready), calendar: Boolean(calendarPilot && config.calendarReady),
+      sheets: Boolean(sheetsPilot && config.sheetsReady), contacts: Boolean(contactsPilot && config.contactsReady) });
+    if (fromChat) return sendChatConnectPage(res, { service: fromChat, csrf: session });
     const personalWhatsAppReady = config.key?.length === 32;
     // Solo el email exacto del piloto ve la línea Business, y solo con el alta completa (igual que el chat);
     // mientras tanto conserva el flujo manual. El estado lo confirma Graph en cada carga.

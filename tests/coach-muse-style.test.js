@@ -1,0 +1,104 @@
+// Coach con pocos botones (piloto): letreros de lo que hace el Coach, tarjetas «Conectar» que regresan al chat,
+// «Tu día» como primera pantalla y la barra de abajo.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import express from 'express';
+import { runAgentLoop } from '../src/coach-agent-loop.js';
+import { workingStatus, missingConnections } from '../src/coach-agent-seller.js';
+import { CHAT_CONNECT_COOKIE, chatConnectRequest, chatConnectReturn, museStyleAllowed, sendChatConnectPage } from '../src/coach-chat-connect.js';
+
+const read = path => fs.readFileSync(new URL('../' + path, import.meta.url), 'utf8');
+
+test('el piloto es solo para las cuentas listadas', () => {
+  const env = { COACH_MUSE_STYLE_EMAILS: ' A@example.invalid ,b@example.invalid' };
+  assert.equal(museStyleAllowed(env, 'a@example.invalid'), true);
+  assert.equal(museStyleAllowed(env, 'B@EXAMPLE.INVALID'), true);
+  assert.equal(museStyleAllowed(env, 'c@example.invalid'), false);
+  assert.equal(museStyleAllowed({}, 'a@example.invalid'), false);
+});
+
+test('cada herramienta tiene su letrero en español y nunca lleva datos personales', () => {
+  assert.equal(workingStatus(['consultar_agenda']), 'Revisando tu calendario…');
+  assert.equal(workingStatus(['buscar_referidos', 'consultar_agenda']), 'Buscando en tu hoja del 4 en 14 y revisando tu calendario…');
+  assert.equal(workingStatus(['leer_bandeja', 'leer_hilo', 'consultar_agenda']), 'Leyendo tu correo y leyendo el correo…');
+  assert.equal(workingStatus(['desconocida']), '');
+  assert.equal(workingStatus([]), '');
+});
+
+test('el ciclo avisa qué herramientas va a usar antes de usarlas, y un aviso que falla no detiene el turno', async () => {
+  const replies = [
+    { status: 'completed', output: [{ type: 'function_call', name: 'consultar_agenda', call_id: 'c1', arguments: '{"desde":"2026-12-05","hasta":"2026-12-05"}' }] },
+    { status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: 'Mañana estás libre.' }] }] }
+  ];
+  const fetchImpl = async () => ({ ok: true, json: async () => replies.shift() });
+  const seen = [];
+  const tools = [{ name: 'consultar_agenda', description: 'x', parameters: { type: 'object', properties: { desde: { type: 'string' }, hasta: { type: 'string' } }, required: ['desde', 'hasta'], additionalProperties: false } }];
+  const result = await runAgentLoop({ apiKey: 'k', fetchImpl, input: [], instructions: '', tools,
+    execute: async () => { seen.push('ran'); return { estado: 'ok' }; },
+    onTools: names => { seen.push(names.join(',')); throw new Error('el aviso falló'); } });
+  assert.equal(result.text, 'Mañana estás libre.');
+  assert.deepEqual(seen, ['consultar_agenda', 'ran']);
+});
+
+test('la conexión que falta sale de la herramienta que no pudo leer', () => {
+  assert.deepEqual(missingConnections([{ name: 'leer_bandeja', estado: 'sin_conexion' }, { name: 'consultar_agenda', estado: 'ok' }]), { services: ['gmail'], reconnect: false });
+  assert.deepEqual(missingConnections([{ name: 'buscar_contactos', estado: 'renovar_permiso' }]), { services: ['contacts'], reconnect: true });
+  assert.deepEqual(missingConnections([]), { services: [], reconnect: false });
+});
+
+test('conectar desde el chat solo abre servicios válidos y disponibles para la cuenta', () => {
+  const all = { gmail: true, calendar: true, sheets: true, contacts: true };
+  assert.equal(chatConnectRequest({ conectar: 'calendar', desde: 'chat' }, all), 'calendar');
+  assert.equal(chatConnectRequest({ conectar: 'calendar' }, all), '');
+  assert.equal(chatConnectRequest({ conectar: 'calendar', desde: 'chat' }, { ...all, calendar: false }), '');
+  assert.equal(chatConnectRequest({ conectar: 'toString', desde: 'chat' }, all), '');
+  assert.equal(chatConnectRequest({ conectar: ['gmail'], desde: 'chat' }, all), '');
+});
+
+test('la página de conexión envía sola el formulario a Google con su protección y marca el regreso al chat', async () => {
+  const app = express();
+  app.get('/x', (req, res) => sendChatConnectPage(res, { service: 'calendar', csrf: 'abc"<' }));
+  const server = app.listen(0);
+  try {
+    await new Promise(resolve => server.once('listening', resolve));
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/x`);
+    const html = await response.text();
+    assert.match(html, /action="\/api\/coach\/conexiones\/calendar\/start"/);
+    assert.match(html, /name="csrf" value="abc&quot;&lt;"/);
+    assert.match(html, /name="availability" value="yes"/);
+    const policy = response.headers.get('content-security-policy');
+    const nonce = /script-src 'nonce-([^']+)'/.exec(policy)[1];
+    assert.match(html, new RegExp(`<script nonce="${nonce.replace(/[+/=]/g, '\\$&')}">document\\.forms\\[0\\]\\.submit\\(\\);</script>`));
+    assert.match(policy, /form-action 'self' https:\/\/accounts\.google\.com/);
+    assert.match(response.headers.get('set-cookie'), new RegExp(`^${CHAT_CONNECT_COOKIE}=1; Path=/; Max-Age=900; HttpOnly; Secure; SameSite=Lax`));
+  } finally { server.close(); }
+});
+
+test('al terminar se regresa al chat solo si empezó desde el chat y el resultado es final', () => {
+  const response = cookie => { const headers = []; return { headers, req: { headers: { cookie } }, append: (name, value) => headers.push([name, value]) }; };
+  const fromChat = response(`otra=1; ${CHAT_CONNECT_COOKIE}=1`);
+  assert.equal(chatConnectReturn(fromChat, 'calendarConnected'), '/coach/app/?conexion=calendarConnected');
+  assert.match(fromChat.headers[0][1], /Max-Age=0/);
+  assert.equal(chatConnectReturn(response(`${CHAT_CONNECT_COOKIE}=1`), 'sheetsPickFile'), '', 'falta elegir la hoja en Mis conexiones');
+  assert.equal(chatConnectReturn(response('otra=1'), 'connected'), '');
+  assert.equal(chatConnectReturn(response(`${CHAT_CONNECT_COOKIE}=1`), 'denied'), '/coach/app/?conexion=denied');
+});
+
+test('la app carga Tu día, las tarjetas en el chat y la barra solo para el piloto', () => {
+  const html = read('private/coach-app.html');
+  const app = read('public/coach/app.js');
+  const muse = read('public/coach/coach-muse.js');
+  const connections = read('src/coach-connections.js');
+  assert.match(html, /data-coach-workspace-tab="tudia"[^>]*data-muse-only hidden/);
+  assert.match(html, /data-coach-workspace-section="tudia" data-muse-feed hidden/);
+  assert.ok(html.indexOf('coach-muse.js') < html.indexOf('/coach/app.js'));
+  assert.match(app, /if \(me\.museStylePilot && !isTelemarketingPortal\) window\.TecCoachMuse\?\.prepare\(\);\n  initCoachWorkspaceTabs\(\);/);
+  assert.match(app, /action\?\.type === "connections" && globalThis\.window\?\.TecCoachMuse\?\.enabled/);
+  assert.match(app, /if \(me\.museStylePilot\) showCoachWorking/);
+  assert.match(muse, /'\/mis-conexiones\/\?conectar=' \+ encodeURIComponent\(id\) \+ '&desde=chat'/);
+  assert.match(muse, /\/api\/coach\/mi-dia\?zone=/);
+  assert.match(connections, /chatConnectReturn\(res, result\) \|\| page \+ '\?estado=' \+ result/);
+  // Nada del flujo real que los vendedores no hacen: confirmar citas o escribir a clientes por WhatsApp.
+  assert.doesNotMatch(muse, /[Cc]onfirmar (la )?cita|WhatsApp/);
+});

@@ -7,7 +7,7 @@ const fold = value => String(value || '').normalize('NFD').replace(/\p{M}/gu,'')
 const display = (value,limit=100) => String(value || '').replace(/[\p{Cc}\p{Cf}\s]+/gu,' ').trim().slice(0,limit);
 const reply = (respuesta, pending='', actions=[]) => ({mode:'coach',coachMailAgent:true,coachSheetsAgent:true,
   coachSheetsPending:pending,coachHelpActions:actions,respuesta});
-const connections = [{type:'connections',label:'Mis conexiones'}];
+const connections = [{type:'connections',label:'Mis conexiones',services:['sheets']}];
 const pageSize = 5;
 const headings = {today:'Para hoy',undated:'Pendientes sin fecha',overdue:'Vencidos'};
 

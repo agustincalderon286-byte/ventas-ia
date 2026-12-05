@@ -1,5 +1,5 @@
 {
-  "cache": "tec-coach-shell-20261204-vozdirecta3",
+  "cache": "tec-coach-shell-20261205-tudia1",
   "files": {
     "/audiolibros/audio-delivery.js": {
       "versions": [
@@ -34,9 +34,9 @@
     "/coach/app.js": {
       "versions": [
         "v=20261117-audit1",
-        "v=20261204-vozdirecta1"
+        "v=20261205-tudia1"
       ],
-      "sha": "be3dd29564760fcc"
+      "sha": "5346296743b94b70"
     },
     "/coach/audiobook-reader.js": {
       "versions": [
@@ -76,15 +76,15 @@
     },
     "/coach/coach-direct-voice.css": {
       "versions": [
-        "v=20261204-vozdirecta3"
+        "v=20261205-tudia1"
       ],
-      "sha": "b27da4c552e59f94"
+      "sha": "056591cf450b5363"
     },
     "/coach/coach-direct-voice.js": {
       "versions": [
-        "v=20261204-vozdirecta3"
+        "v=20261205-tudia1"
       ],
-      "sha": "cf4a5d80eca0816d"
+      "sha": "e7b3466d4f80a70f"
     },
     "/coach/coach-install.css": {
       "versions": [
@@ -97,6 +97,18 @@
         "v=20261117-install2"
       ],
       "sha": "34a416a59d50d58c"
+    },
+    "/coach/coach-muse.css": {
+      "versions": [
+        "v=20261205-tudia1"
+      ],
+      "sha": "a68a2f24576d734f"
+    },
+    "/coach/coach-muse.js": {
+      "versions": [
+        "v=20261205-tudia1"
+      ],
+      "sha": "1799ed9c7f5c7d8a"
     },
     "/coach/coach-onboarding.css": {
       "versions": [

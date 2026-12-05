@@ -22,7 +22,7 @@
     if (!window.RTCPeerConnection || !navigator.mediaDevices?.getUserMedia) return null;
     let phase = 'idle', pc = null, channel = null, stream = null, player = null, wakeLock = null;
     let startedAt = 0, lastActivity = 0, hiddenAt = 0, timer = null, token = 0, voice = storedVoice();
-    let caption = '', statusText = '', notice = '', toolRunning = false;
+    let caption = '', statusText = '', notice = '', toolRunning = false, heardTimer = null, meterStop = () => {};
     let demoRecording = document.documentElement?.dataset?.tecDemoRecording === 'true';
     const handledCalls = new Set(), controls = [];
 
@@ -38,6 +38,7 @@
         item.form.classList.toggle('is-live-call', live);
         item.panel.hidden = !live && !notice;
         item.panel.classList.toggle('is-live', live);
+        item.panel.classList.toggle('is-listening', live && /^Te escucho/.test(statusText));
         item.state.textContent = live ? statusText : notice;
         item.caption.textContent = live ? caption : '';
         item.caption.hidden = !live || !caption;
@@ -56,6 +57,8 @@
     function hangup(message = '') {
       token++;
       window.clearInterval(timer); timer = null;
+      window.clearTimeout(heardTimer); heardTimer = null;
+      meterStop();
       try { channel?.close(); } catch {}
       try { pc?.getSenders().forEach(sender => sender.track?.stop()); pc?.close(); } catch {}
       stream?.getTracks().forEach(track => track.stop());
@@ -85,7 +88,8 @@
         else {
           status('Revisando en TEC…');
           try {
-            const result = await ask(question);
+            // Lo que va haciendo el Coach («Revisando tu calendario…») se ve también en la llamada.
+            const result = await ask(question, text => { if (mine === token && text) status(text); });
             output = { ok: result?.ok === true, respuesta: String(result?.reply || 'El Coach no pudo contestar en este momento.').slice(0, 6000) };
             if (result?.hasActions) output.nota = 'Hay botones para confirmar en el chat de TEC.';
           } catch (error) {
@@ -104,12 +108,19 @@
       if (!event?.type) return;
       switch (event.type) {
         case 'input_audio_buffer.speech_started':
+          window.clearTimeout(heardTimer);
           lastActivity = Date.now(); caption = ''; if (!toolRunning) status('Te escucho');
+          break;
+        case 'input_audio_buffer.speech_stopped':
+          // Si la respuesta tarda, se avisa que sí te escuchó: nunca un silencio sin explicación.
+          window.clearTimeout(heardTimer);
+          heardTimer = window.setTimeout(() => { if (phase === 'live' && !toolRunning && statusText === 'Te escucho') status('Te escuché, estoy pensando…'); }, 900);
           break;
         case 'conversation.item.input_audio_transcription.completed':
           if (event.transcript) { caption = `Tú: ${String(event.transcript).trim()}`; render(); }
           break;
         case 'response.output_audio_transcript.delta':
+          window.clearTimeout(heardTimer);
           lastActivity = Date.now();
           if (!caption.startsWith('Coach: ')) caption = 'Coach: ';
           caption += event.delta || '';
@@ -129,6 +140,36 @@
           console.warn('Voz directa', event.error?.code || event.error?.type || 'error');
           break;
       }
+    }
+
+    // Las barritas del panel se mueven con tu voz mientras te escucha: así se ve que el micrófono sí te oye.
+    function startMeter(captured, mine) {
+      const Context = window.AudioContext || window.webkitAudioContext;
+      if (!Context || !window.requestAnimationFrame) return;
+      let context, frame;
+      try {
+        context = new Context();
+        const source = context.createMediaStreamSource(captured), analyser = context.createAnalyser();
+        analyser.fftSize = 512; source.connect(analyser);
+        const data = new Float32Array(analyser.fftSize);
+        let level = 0;
+        const update = () => {
+          if (mine !== token) return;
+          analyser.getFloatTimeDomainData(data);
+          let energy = 0; for (const sample of data) energy += sample * sample;
+          level = Math.max(level * 0.8, Math.min(1, Math.sqrt(energy / data.length) * 7));
+          controls.forEach(item => item.panel.style.setProperty('--live-level', level.toFixed(3)));
+          frame = window.requestAnimationFrame(update);
+        };
+        context.resume?.().catch(() => {});
+        update();
+      } catch { context?.close?.().catch(() => {}); return; }
+      meterStop = () => {
+        window.cancelAnimationFrame(frame);
+        context?.close?.().catch(() => {});
+        controls.forEach(item => item.panel.style.removeProperty('--live-level'));
+        meterStop = () => {};
+      };
     }
 
     function keepAwake(mine) {
@@ -151,6 +192,7 @@
         const captured = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
         if (mine !== token) { captured.getTracks().forEach(track => track.stop()); return; }
         stream = captured;
+        startMeter(captured, mine);
         pc = new RTCPeerConnection();
         pc.ontrack = event => { if (player && mine === token) { player.srcObject = event.streams[0]; player.play().catch(() => {}); } };
         stream.getTracks().forEach(track => pc.addTrack(track, stream));
@@ -216,7 +258,8 @@
       const time = document.createElement('span'); time.className = 'coach-live-time'; time.setAttribute('aria-hidden', 'true');
       const hangupButton = document.createElement('button'); hangupButton.type = 'button'; hangupButton.className = 'coach-live-hangup'; hangupButton.textContent = 'Colgar';
       hangupButton.addEventListener('click', () => hangup('Llamada terminada.'));
-      head.append(dot, state, time, hangupButton);
+      const meter = document.createElement('span'); meter.className = 'coach-live-meter'; meter.setAttribute('aria-hidden', 'true'); meter.innerHTML = '<i></i><i></i><i></i><i></i>';
+      head.append(dot, state, meter, time, hangupButton);
       const captionNode = document.createElement('p'); captionNode.className = 'coach-live-caption'; captionNode.hidden = true;
       const voiceRow = document.createElement('label'); voiceRow.className = 'coach-live-voice';
       const voiceLabel = document.createElement('span'); voiceLabel.textContent = 'Voz';
@@ -250,7 +293,7 @@
     });
     window.addEventListener('pagehide', () => { if (phase !== 'idle') hangup(''); });
     render();
-    return { hangup: () => hangup(''), get active() { return phase !== 'idle'; } };
+    return { hangup: () => hangup(''), start: () => { if (phase === 'idle') call(); }, get active() { return phase !== 'idle'; } };
   }
 
   window.TecCoachDirectVoice = Object.freeze({ init });

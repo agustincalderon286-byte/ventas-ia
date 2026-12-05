@@ -46,7 +46,7 @@ function serialize(result) {
 // Devuelve {text, trace, steps, usage}. Lanza AgentUnavailable si el modelo no completa el turno.
 // hosted: herramientas que corre OpenAI (p. ej. {type:'code_interpreter'}); usage.containers cuenta las sesiones de cálculo.
 export async function runAgentLoop({model='gpt-6.2-sol', instructions, input, tools, execute, hosted=[], maxSteps=6, deadlineMs=40000,
-  fetchImpl=globalThis.fetch, apiKey=process.env.OPENAI_API_KEY, now=Date.now, onUsage=()=>{}}) {
+  fetchImpl=globalThis.fetch, apiKey=process.env.OPENAI_API_KEY, now=Date.now, onUsage=()=>{}, onTools=()=>{}}) {
   if (!modelIds.has(model) || !apiKey) throw unavailable('Modelo no disponible');
   const started=now();
   const items=[...input];
@@ -100,6 +100,8 @@ export async function runAgentLoop({model='gpt-6.2-sol', instructions, input, to
     }
     if (last || calls.length>MAX_CALLS_PER_STEP) throw unavailable('El modelo pidió demasiadas herramientas');
     items.push(...body.output);
+    // Avisa qué herramientas se van a usar para que el vendedor vea lo que hace el Coach. Un fallo del aviso no detiene el turno.
+    try { onTools(calls.map(call=>String(call.name || ''))); } catch {}
     const results=await Promise.all(calls.map(async call=>{
       const tool=tools.find(item=>item.name===call.name);
       const args=tool && readArguments(tool,call.arguments);

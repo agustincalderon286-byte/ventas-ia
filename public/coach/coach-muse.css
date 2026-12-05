@@ -1,0 +1,80 @@
+/* TEC Coach con pocos botones (piloto). Todo vive bajo html[data-tec-muse-style]. */
+
+/* ---- Lo que el Coach está haciendo, dentro de su burbuja ---- */
+.coach-working{display:flex;align-items:center;gap:8px;color:#3f5a73;font-size:.86rem;font-weight:600}
+.coach-message.is-working>p:empty{display:none}
+.coach-working-dots{display:inline-flex;gap:4px}
+.coach-working-dots i{width:7px;height:7px;border-radius:50%;background:#2c6e9e;animation:coach-working-bounce 1.1s ease-in-out infinite}
+.coach-working-dots i:nth-child(2){animation-delay:.15s}.coach-working-dots i:nth-child(3){animation-delay:.3s}
+@keyframes coach-working-bounce{0%,80%,100%{transform:translateY(0);opacity:.45}40%{transform:translateY(-4px);opacity:1}}
+@media (prefers-reduced-motion:reduce){.coach-working-dots i{animation:none}}
+
+/* ---- Tarjetas «Conectar» dentro del chat ---- */
+.muse-connect-list{display:grid;gap:8px;width:100%;margin-top:4px}
+.muse-connect-card{display:grid;grid-template-columns:40px minmax(0,1fr) auto;align-items:center;gap:10px;padding:10px 10px 10px 12px;border:1px solid #d5e0ed;border-radius:16px;background:#fff;text-align:left}
+.muse-connect-icon{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:#edf3fa;color:#18374f}
+.muse-connect-icon svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.muse-connect-copy{display:grid;gap:2px;min-width:0}
+.muse-connect-copy strong{font-size:.92rem;color:#102b4e}
+.muse-connect-copy small{font-size:.76rem;color:#5d7287;line-height:1.35}
+.muse-connect-button{min-height:40px;padding:6px 16px;border:0;border-radius:12px;background:#18374f;color:#fff;font:inherit;font-weight:700;cursor:pointer;touch-action:manipulation}
+.muse-connect-card.is-connected{border-color:#bfe0cd;background:#f2f9f5}
+.muse-connect-card.is-connected .muse-connect-icon{background:#dcefe4;color:#1d7a4f}
+.muse-connect-done{color:#1d7a4f;font-weight:700;font-size:.82rem}
+
+/* ---- Tu día ---- */
+.muse-feed{display:grid;gap:14px;padding:4px 0 24px}
+.muse-feed[hidden]{display:none!important}
+.muse-feed-head{display:grid;gap:6px;padding:18px 18px 16px;border-radius:22px;background:linear-gradient(160deg,#102b4e,#1f5f8f);color:#fff}
+.muse-feed-hello{margin:0;font-size:.9rem;opacity:.85}
+.muse-feed-head h2{margin:0;font-size:1.7rem;line-height:1.1;color:#fff}
+.muse-feed-tip{margin:2px 0 0;font-size:.95rem;line-height:1.45}
+.muse-feed-quick{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.muse-feed-quick button{min-height:44px;padding:8px 16px;border-radius:14px;font:inherit;font-weight:700;cursor:pointer;touch-action:manipulation}
+.muse-feed-call{border:0;background:#45e0a0;color:#08321f}
+.muse-feed-chat{border:1px solid #ffffff66;background:transparent;color:#fff}
+.muse-feed-note{margin:0;padding:10px 14px;border-radius:14px;background:#f6f9fc;color:#52657a;font-size:.85rem}
+.muse-feed-card{display:grid;gap:8px;padding:16px;border:1px solid #d5e0ed;border-left-width:5px;border-radius:18px;background:#fff;color:#102b4e}
+.muse-feed-card.is-urgent{border-left-color:#bf253d}
+.muse-feed-card.is-pending{border-left-color:#e0a21b}
+.muse-feed-card.is-info{border-left-color:#2c6e9e}
+.muse-feed-card.is-done{border-left-color:#1d7a4f}
+.muse-feed-card h3{margin:0;font-size:1.06rem;line-height:1.3}
+.muse-feed-card p{margin:0;color:#3f5a73;font-size:.9rem;line-height:1.45;white-space:pre-line}
+.muse-feed-rows{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin:0;padding:10px 12px;border-radius:12px;background:#f4f7fa;font-size:.86rem}
+.muse-feed-rows dt{color:#5d7287}
+.muse-feed-rows dd{margin:0;font-weight:600;overflow-wrap:anywhere}
+.muse-feed-progress{height:10px;border-radius:6px;background:#e3ebf3;overflow:hidden}
+.muse-feed-progress span{display:block;height:100%;border-radius:6px;background:linear-gradient(90deg,#2c6e9e,#45c08a)}
+.muse-feed-actions{display:flex;flex-wrap:wrap;gap:8px}
+.muse-feed-action{display:inline-flex;align-items:center;min-height:42px;padding:6px 14px;border:1px solid #c9d4df;border-radius:12px;background:#fff;color:#18374f;font:inherit;font-size:.88rem;font-weight:700;text-decoration:none;cursor:pointer;touch-action:manipulation}
+.muse-feed-action.is-primary{border-color:#18374f;background:#18374f;color:#fff}
+.muse-feed-feedback{display:flex;gap:8px;justify-content:flex-end}
+.muse-feed-feedback button{min-height:32px;padding:2px 10px;border:1px solid #e1e8ef;border-radius:999px;background:transparent;color:#5d7287;font:inherit;font-size:.74rem;cursor:pointer}
+.muse-feed-like.is-on{border-color:#1d7a4f;color:#1d7a4f;background:#f2f9f5}
+.muse-feed-gone{margin:0;color:#5d7287;font-size:.85rem}
+.muse-feed-card .muse-connect-list{margin:0}
+
+/* ---- Barra de abajo: Tu día, Coach, Cierre y Más ---- */
+.muse-nav{display:none}
+html[data-tec-muse-style] .muse-nav{position:fixed;z-index:40;left:50%;bottom:calc(10px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);display:grid;grid-template-columns:repeat(4,1fr);gap:4px;width:min(440px,calc(100vw - 20px));padding:6px;border-radius:22px;background:#102b4ef2;box-shadow:0 12px 30px #071f3b59;backdrop-filter:blur(10px)}
+.muse-nav-item{display:grid;justify-items:center;gap:2px;min-height:52px;padding:6px 4px;border:0;border-radius:16px;background:transparent;color:#c7d6e4;font:inherit;font-size:.72rem;font-weight:600;cursor:pointer;touch-action:manipulation}
+.muse-nav-item svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.muse-nav-item.is-active{background:#ffffff1f;color:#fff}
+.muse-nav-item:focus-visible,.muse-more button:focus-visible,.muse-more a:focus-visible{outline:3px solid #45e0a0;outline-offset:2px}
+.muse-more{width:min(440px,calc(100vw - 24px));max-height:calc(100dvh - 40px);padding:18px;border:0;border-radius:22px;color:#102b4e}
+.muse-more::backdrop{background:#071f3b80}
+.muse-more h2{margin:0 0 12px;font-size:1.2rem}
+.muse-more-list{display:grid;gap:8px}
+.muse-more-item{display:flex;align-items:center;min-height:48px;padding:8px 14px;border:1px solid #d5e0ed;border-radius:14px;background:#f6f9fc;color:#18374f;font:inherit;font-weight:700;text-decoration:none;text-align:left;cursor:pointer}
+.muse-more-close{width:100%;min-height:46px;margin-top:12px;border:0;border-radius:14px;background:#18374f;color:#fff;font:inherit;font-weight:700;cursor:pointer}
+
+/* Con la barra: las pestañas viejas se esconden (siguen en «Más»), el botón flotante del Coach lo reemplaza
+   «Coach» y lo demás que flota sube para no quedar tapado. */
+html[data-tec-muse-style] .coach-workspace-tabs{display:none}
+html[data-tec-muse-style] .coach-float-toggle{display:none}
+html[data-tec-muse-style] body{padding-bottom:calc(92px + env(safe-area-inset-bottom,0px))}
+html[data-tec-muse-style] .royalone-dock{bottom:calc(150px + env(safe-area-inset-bottom,0px))!important}
+html[data-tec-muse-style] .tec-audio-float{bottom:calc(92px + env(safe-area-inset-bottom,0px))!important}
+/* Con el chat abierto la barra se quita para no tapar dónde escribes. */
+html[data-tec-muse-style] body:has(.coach-float-dock.is-chat-open) .muse-nav{display:none}

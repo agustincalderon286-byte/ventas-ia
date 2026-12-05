@@ -9689,6 +9689,11 @@ function renderCoachMessageActions(card, actions = []) {
       element = document.createElement("a");
       element.href = "sms:" + action.to + "?&body=" + encodeURIComponent(action.text);
       element.textContent = String(action.label || "Abrir Mensajes").slice(0,140);
+    } else if (action?.type === "connections" && globalThis.window?.TecCoachMuse?.enabled && Array.isArray(action.services) && action.services.length) {
+      // Piloto: la conexión que falta se conecta desde aquí mismo y se regresa a este chat.
+      const cards = globalThis.window.TecCoachMuse.connectionCards(action);
+      if (cards) actionsWrap.appendChild(cards);
+      return;
     } else if (["connections", "mailSource", "calendarEvent"].includes(action?.type)) {
       let href = "/mis-conexiones/";
       if (action.type === "mailSource") {
@@ -9887,6 +9892,36 @@ function addCoachMessage(container, role, content, options = {}) {
   });
 }
 
+// Mientras el Coach trabaja, su burbuja vacía muestra qué está haciendo («Revisando tu calendario…»).
+// Se quita sola en cuanto llega el primer texto de la respuesta.
+function showCoachWorking(messageHandles, text) {
+  (Array.isArray(messageHandles) ? messageHandles : []).forEach(handle => {
+    if (!handle?.card) return;
+    let working = handle.card.querySelector(":scope > .coach-working");
+    if (!working) {
+      working = document.createElement("div");
+      working.className = "coach-working";
+      working.setAttribute("role", "status");
+      const dots = document.createElement("span");
+      dots.className = "coach-working-dots";
+      dots.setAttribute("aria-hidden", "true");
+      dots.append(document.createElement("i"), document.createElement("i"), document.createElement("i"));
+      const label = document.createElement("span");
+      label.className = "coach-working-text";
+      working.append(dots, label);
+      handle.card.insertBefore(working, handle.card.firstChild);
+      handle.card.classList.add("is-working");
+    }
+    working.querySelector(".coach-working-text").textContent = String(text || "Pensando…");
+    if (handle.target) handle.target.scrollTop = handle.target.scrollHeight;
+  });
+}
+
+function clearCoachWorking(handle) {
+  handle?.card?.querySelector?.(":scope > .coach-working")?.remove();
+  handle?.card?.classList?.remove("is-working");
+}
+
 function updateCoachMessage(messageHandles, content, options = {}) {
   const handles = Array.isArray(messageHandles) ? messageHandles : [];
 
@@ -9894,6 +9929,7 @@ function updateCoachMessage(messageHandles, content, options = {}) {
     if (!handle?.paragraph || !handle?.card || !handle?.target) {
       return;
     }
+    if (String(content ?? "").trim() || options?.final) clearCoachWorking(handle);
 
     // Mientras la respuesta se va escribiendo se muestra como texto; al terminar se añaden los enlaces.
     if (options?.final) renderCoachMessageText(handle.paragraph, content, options.links);
@@ -18298,6 +18334,8 @@ async function loadCoachAppPage() {
     });
     window.TecClosingSupervisor?.init({ userId: me.user.id, request: apiRequest });
   }
+  // Piloto «Tu día»: la pantalla nueva aparece antes de preparar las pestañas para que sea la primera.
+  if (me.museStylePilot && !isTelemarketingPortal) window.TecCoachMuse?.prepare();
   initCoachWorkspaceTabs();
   if (!isTelemarketingPortal) {
     const openPanel = (tab, toggleSelector, wrapSelector, stage) => {
@@ -18862,6 +18900,7 @@ async function loadCoachAppPage() {
     const text = String(rawText || "").trim();
 
     if (!text || coachChatBusy) return { ok: false, reply: coachChatBusy ? "El Coach todavía está contestando otra pregunta." : "" };
+    window.TecCoachMuse?.rememberQuestion(text);
     coachVoice?.pausePlayback(null, options.replyMode === "audio");
     const userHandles = addCoachMessage(chatMessages, "user", options.displayText || text);
     if (options.audioUrl) coachVoice?.attachInput(userHandles, options.audioUrl, options.audioDuration);
@@ -18926,10 +18965,13 @@ async function loadCoachAppPage() {
       if (coachAgentContexts.attach(requestBody)) retireCoachOffers(offerRoots, [], { all: true });
       assistantMessageHandles = addCoachMessage(chatMessages, "assistant", "");
       let streamedReply = "";
+      if (me.museStylePilot) showCoachWorking(assistantMessageHandles, "Pensando…");
       const data = await streamCoachChatReply(requestBody, {
         onStatus: message => {
           if (message) {
             setCoachChatStatusText(message);
+            if (me.museStylePilot && !streamedReply && stillMyChat()) showCoachWorking(assistantMessageHandles, message);
+            try { options.onStatus?.(message); } catch {}
           }
         },
         onDelta: chunk => {
@@ -19046,10 +19088,17 @@ async function loadCoachAppPage() {
   }) || null;
   // Llamada en vivo con la voz directa de OpenAI (piloto): la voz contesta sola y pregunta al chat del Coach
   // cuando necesita datos o una acción.
-  me.directVoicePilot && window.TecCoachDirectVoice?.init({
+  const coachDirectVoice = me.directVoicePilot ? window.TecCoachDirectVoice?.init({
     accountId: String(me.user.id), forms: [chatForm, floatingChatForm].filter(Boolean),
-    ask: question => sendCoachMessage(question, { replyMode: "live" }),
+    ask: (question, onStatus) => sendCoachMessage(question, { replyMode: "live", onStatus }),
     onCallChange: active => { if (active) coachVoice?.pausePlayback(); }
+  }) || null : null;
+  window.TecCoachMuse?.init({
+    me, request: apiRequest, setWorkspace: setCoachWorkspaceTab,
+    ask: text => sendCoachMessage(text), openChat: () => syncFloatingCoachDock("open"),
+    addMessage: text => addCoachMessage(chatMessages, "assistant", text),
+    hasVisitPending: () => Boolean(window.tecVisitQuestions?.hasPending()),
+    call: coachDirectVoice ? () => { syncFloatingCoachDock("open"); coachDirectVoice.start(); } : null
   });
 
   chatForm?.addEventListener("submit", event => {
