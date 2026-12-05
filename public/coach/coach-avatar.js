@@ -2,11 +2,11 @@
   'use strict';
   // El androide de «tu Coach de TEC». Cambia según lo que hace el Coach: escuchando, pensando o hablando.
   // Cualquier parte de la app avisa con el evento «tec:coach-avatar» y todos los muñequitos en pantalla cambian juntos.
-  // Hoy usa fotos fijas; cuando estén los videos en bucle se pone VIDEOS en true y cada estado se anima solo.
+  // Cada estado es un video en bucle de 5 s (los que hizo Agustín); la foto del primer cuadro sale mientras carga.
   const STATES = ['escuchando', 'pensando', 'hablando'];
   const ALIAS = { esperando: 'escuchando' };
-  const VIDEOS = false;
-  const VERSION = '20261205-androide1';
+  const VIDEOS = true;
+  const VERSION = '20261205-androide2';
   const BASE = '/coach/assets/avatar/';
   const LABELS = { escuchando: 'Tu Coach te escucha', pensando: 'Tu Coach está pensando', hablando: 'Tu Coach está hablando' };
   let current = 'escuchando';
@@ -23,11 +23,11 @@
     if (item.video.dataset.state === state) return;
     item.video.dataset.state = state;
     item.video.poster = src(state, 'jpg');
-    item.video.replaceChildren(...[['webm', 'video/webm'], ['mp4', 'video/mp4']].map(([ext, type]) => {
+    item.video.replaceChildren(...[['mp4', 'video/mp4'], ['webm', 'video/webm']].map(([ext, type]) => {
       const source = document.createElement('source'); source.src = src(state, ext); source.type = type; return source;
     }));
     item.video.load();
-    if (!document.hidden && item.root.isConnected) item.video.play().catch(() => {});
+    if (item.visible && !document.hidden) item.video.play().catch(() => {});
   }
 
   function create({ size = 48, className = '' } = {}) {
@@ -43,9 +43,19 @@
       video = document.createElement('video');
       video.muted = true; video.loop = true; video.autoplay = true; video.playsInline = true;
       video.setAttribute('playsinline', ''); video.setAttribute('aria-hidden', 'true'); video.preload = 'auto';
+      // Si el video no carga, se queda la foto.
+      video.addEventListener('error', () => { video.hidden = true; }, true);
       root.append(video);
     }
-    const item = { root, image, video };
+    const item = { root, image, video, visible: true };
+    // Solo se reproduce mientras se ve en pantalla, para no gastar batería.
+    if (video && typeof IntersectionObserver !== 'undefined') {
+      item.visible = false;
+      new IntersectionObserver(entries => {
+        item.visible = entries.some(entry => entry.isIntersecting);
+        if (item.visible && !document.hidden) video.play().catch(() => {}); else video.pause();
+      }).observe(root);
+    }
     mounted.add(item);
     paint(item);
     return root;
@@ -61,7 +71,7 @@
   window.addEventListener('tec:coach-avatar', event => setState(event.detail?.state));
   // Fuera de pantalla los videos se pausan para no gastar batería.
   document.addEventListener('visibilitychange', () => {
-    for (const item of mounted) if (item.video) { if (document.hidden) item.video.pause(); else item.video.play().catch(() => {}); }
+    for (const item of mounted) if (item.video) { if (document.hidden || !item.visible) item.video.pause(); else item.video.play().catch(() => {}); }
   });
   window.TecCoachAvatar = Object.freeze({ create, setState, get state() { return current; } });
 })();

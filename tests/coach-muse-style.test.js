@@ -100,7 +100,13 @@ test('la app carga Tu día, las tarjetas en el chat y la barra solo para el pilo
   const avatar = read('public/coach/coach-avatar.js');
   const voice = read('public/coach/coach-direct-voice.js');
   assert.match(avatar, /const STATES = \['escuchando', 'pensando', 'hablando'\];/);
-  for (const state of ['escuchando', 'pensando', 'hablando']) assert.ok(fs.existsSync(new URL('../public/coach/assets/avatar/' + state + '.jpg', import.meta.url)));
+  assert.match(avatar, /const VIDEOS = true;/);
+  for (const state of ['escuchando', 'pensando', 'hablando']) for (const ext of ['jpg', 'mp4', 'webm']) {
+    const file = new URL('../public/coach/assets/avatar/' + state + '.' + ext, import.meta.url);
+    assert.ok(fs.existsSync(file), state + '.' + ext);
+    // Ligeros para cargar rápido con poca señal.
+    assert.ok(fs.statSync(file).size < 250_000, state + '.' + ext + ' pesa demasiado');
+  }
   assert.match(voice, /avatar\(\/\^Te escucho\/\.test\(text\) \? 'escuchando' : \/hablando\/\.test\(text\) \? 'hablando' : 'pensando'\)/);
   assert.ok(html.indexOf('coach-avatar.js') < html.indexOf('/coach/app.js'));
   assert.match(muse, /'\/mis-conexiones\/\?conectar=' \+ encodeURIComponent\(id\) \+ '&desde=chat'/);

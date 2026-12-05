@@ -81,7 +81,12 @@ html[data-tec-muse-style] body:has(.coach-float-dock.is-chat-open) .muse-nav{dis
 
 /* ---- El androide de tu Coach de TEC ---- */
 .tec-avatar{position:relative;display:inline-block;flex:none;width:var(--tec-avatar-size,48px);height:var(--tec-avatar-size,48px);border-radius:50%;overflow:hidden;background:#0d1a2b;box-shadow:0 0 0 2px #ffffff26,0 6px 18px #071f3b40}
-.tec-avatar img,.tec-avatar video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 18%}
+.tec-avatar img,.tec-avatar video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 50%}
+.tec-avatar video[hidden]{display:none}
+/* El video trae al robot de cuerpo entero: en los lugares chicos se acerca a la cara, en la llamada se ven las manos. */
+.coach-header-avatar :is(img,video){transform:scale(1.9);transform-origin:50% 20%}
+.muse-feed-avatar :is(img,video){transform:scale(1.45);transform-origin:50% 22%}
+.coach-live-avatar :is(img,video){transform:scale(1.12);transform-origin:50% 30%}
 .tec-avatar video{background:transparent}
 .tec-avatar[data-state="escuchando"]{box-shadow:0 0 0 2px #45e0a0,0 0 18px #45e0a066}
 .tec-avatar[data-state="pensando"]{box-shadow:0 0 0 2px #ffc94a,0 0 18px #ffc94a66}
