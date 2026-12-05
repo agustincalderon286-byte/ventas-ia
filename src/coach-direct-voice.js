@@ -21,7 +21,8 @@ const MAX_CALLS_PER_DAY = 40;
 
 export function directVoiceAllowed(env, email) {
   const listed = String(env.COACH_DIRECT_VOICE_EMAILS || '').toLowerCase().split(',').map(value => value.trim()).filter(Boolean);
-  return Boolean(email) && listed.includes(String(email).trim().toLowerCase());
+  // «*» = todos los vendedores (desde el 6-dic-2026 la limita la bolsa de minutos de cada plan).
+  return Boolean(email) && (listed.includes('*') || listed.includes(String(email).trim().toLowerCase()));
 }
 
 export function directVoiceName(env, requested) {

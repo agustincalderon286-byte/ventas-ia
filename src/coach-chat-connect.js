@@ -10,7 +10,7 @@ export const CHAT_CONNECT_COOKIE = 'tec_conexion_chat';
 // Piloto del Coach con pocos botones (Tu día, tarjetas en el chat y barra de abajo): solo las cuentas listadas.
 export function museStyleAllowed(env, account) {
   const listed = String(env?.COACH_MUSE_STYLE_EMAILS || '').toLowerCase().split(',').map(value => value.trim()).filter(Boolean);
-  return Boolean(account) && listed.includes(String(account).trim().toLowerCase());
+  return Boolean(account) && (listed.includes('*') || listed.includes(String(account).trim().toLowerCase()));
 }
 const CHAT_PAGE = '/coach/app/';
 export const CHAT_CONNECT_SERVICES = Object.freeze({

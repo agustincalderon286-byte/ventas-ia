@@ -25881,7 +25881,7 @@ app.get("/api/coach/me", async (req, res) => {
         !parsearCookies(req.headers.cookie || "")[COACH_RETURN_SESSION_COOKIE],
       museStylePilot: museStyleAllowed(process.env, auth.user.email) && !parsearCookies(req.headers.cookie || "")[COACH_RETURN_SESSION_COOKIE],
       // Piloto de marketing: el chat manda la ubicación del teléfono solo en los mensajes de trayectos y lugares cercanos.
-      locationPilot: marketingPilot(process.env).includes(normalizarEmail(auth.user.email)) && !parsearCookies(req.headers.cookie || "")[COACH_RETURN_SESSION_COOKIE],
+      locationPilot: [ "*", normalizarEmail(auth.user.email) ].some(item => marketingPilot(process.env).includes(item)) && !parsearCookies(req.headers.cookie || "")[COACH_RETURN_SESSION_COOKIE],
       demoAutoClosePilot: COACH_DEMO_AUTO_CLOSE && COACH_DEMO_LOCAL_EMAILS.includes(normalizarEmail(auth.user.email)) && canUseDemoClose(auth,req),
       profile: profilePayload,
       marketing,

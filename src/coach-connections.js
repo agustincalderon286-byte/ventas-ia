@@ -74,7 +74,10 @@ export function connectionConfig(env) {
   const pilot = (env.COACH_CONNECTIONS_PILOT_EMAILS ?? 'calderonrigoberto51@gmail.com').toLowerCase().split(',').map(v => v.trim()).filter(Boolean);
   const demoEmail = String(env.COACH_GOOGLE_VERIFICATION_DEMO_EMAIL || '').trim().toLowerCase();
   const demo = /^[^@,\s]+@[^@,\s]+\.[^@,\s]+$/.test(demoEmail) ? [demoEmail] : [];
-  const calendarPilot = [...new Set([...pilot, ...demo])];
+  // Calendar tiene su propia lista (COACH_CALENDAR_PILOT_EMAILS) para abrirlo a todos sin abrir Gmail, que Google
+  // todavía no aprueba. Sin la variable sigue igual que antes: la lista de Gmail.
+  const calendarList = env.COACH_CALENDAR_PILOT_EMAILS ? env.COACH_CALENDAR_PILOT_EMAILS.toLowerCase().split(',').map(v => v.trim()).filter(Boolean) : pilot;
+  const calendarPilot = [...new Set([...calendarList, ...demo])];
   const domains = (env.COACH_HYCITE_DOMAINS || 'hycite.com').toLowerCase().split(',').map(v => v.trim()).filter(v => /^(?:[a-z\d-]+\.)+[a-z]{2,}$/.test(v));
   const clientId = env.COACH_GMAIL_CLIENT_ID, secret = env.COACH_GMAIL_CLIENT_SECRET;
   const sheetsPickerKey = env.COACH_SHEETS_PICKER_KEY || '';
@@ -85,7 +88,10 @@ export function connectionConfig(env) {
   const planPilot=(env.COACH_PLAN_PILOT_EMAILS ?? 'agustincalderon286@gmail.com,calderonrigoberto51@gmail.com').toLowerCase().split(',').map(v=>v.trim()).filter(Boolean);
   // Contactos salió de la verificación de Google (30-nov-2026): solo el piloto, nunca la cuenta de demostración,
   // para que el revisor no vea un permiso que no se mandó a revisar.
-  const contactsPilot = [...new Set(planPilot)].filter(email => !demo.includes(email));
+  // Lista propia (COACH_CONTACTS_PILOT_EMAILS) para abrir el plan y «Mi día» a todos sin abrir Contactos.
+  // Sin la variable sigue igual que antes: la lista del plan.
+  const contactsList = env.COACH_CONTACTS_PILOT_EMAILS ? env.COACH_CONTACTS_PILOT_EMAILS.toLowerCase().split(',').map(v => v.trim()).filter(Boolean) : planPilot;
+  const contactsPilot = [...new Set(contactsList)].filter(email => !demo.includes(email));
   const loopMicros=Number(env.COACH_AGENT_LOOP_MONTHLY_MICROS ?? 5_000_000);
   return { key, origin, pilot, calendarPilot, planPilot, contactsPilot, loopPilot:loopSellers(env), loopMonthlyMicros:Number.isSafeInteger(loopMicros) && loopMicros>0 ? loopMicros : 0, agentModel:env.COACH_AGENT_PILOT_MODEL ?? 'gpt-6.2-sol', codeTool:codeSellers(env), webTool:codeSellers(env,'COACH_AGENT_WEB'), domains, mapsRoutesKey:env.COACH_MAPS_ROUTES_KEY || '', mapsFreeMonth:env.COACH_MAPS_FREE_MONTH, mapsFreeRequests:env.COACH_MAPS_FREE_REQUESTS, mapsPlacesFreeRequests:env.COACH_MAPS_PLACES_FREE_REQUESTS, marketingPilot:marketingPilot(env), zapier:zapierConfig(env), contactsReady:Boolean(clientId && secret && key.length===32), clientId, secret, sheetsPickerKey, sheetsAppId, sheetsPilot:[...new Set([...sheetsPilot, ...demo])], sheetsReady, calendarReady: Boolean(clientId && secret && key.length === 32), ready: Boolean(clientId && secret && key.length === 32 && domains.length) };
 }
