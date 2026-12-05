@@ -10,17 +10,17 @@
 @media (prefers-reduced-motion:reduce){.coach-working-dots i{animation:none}}
 
 /* ---- Tarjetas «Conectar» dentro del chat ---- */
-.muse-connect-list{display:grid;gap:8px;width:100%;margin-top:4px}
-.muse-connect-card{display:grid;grid-template-columns:40px minmax(0,1fr) auto;align-items:center;gap:10px;padding:10px 10px 10px 12px;border:1px solid #d5e0ed;border-radius:16px;background:#fff;text-align:left}
+.muse-connect-list{display:grid;gap:8px;width:100%;min-width:0;flex:1 1 100%;margin-top:4px}
+.muse-connect-card{display:grid;grid-template-columns:40px minmax(0,1fr);align-items:center;gap:10px;padding:12px;border:1px solid #d5e0ed;border-radius:16px;background:#fff;text-align:left}
 .muse-connect-icon{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:#edf3fa;color:#18374f}
 .muse-connect-icon svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .muse-connect-copy{display:grid;gap:2px;min-width:0}
-.muse-connect-copy strong{font-size:.92rem;color:#102b4e}
-.muse-connect-copy small{font-size:.76rem;color:#5d7287;line-height:1.35}
-.muse-connect-button{min-height:40px;padding:6px 16px;border:0;border-radius:12px;background:#18374f;color:#fff;font:inherit;font-weight:700;cursor:pointer;touch-action:manipulation}
+.muse-connect-copy strong{font-size:.92rem;line-height:1.25;color:#102b4e}
+.muse-connect-copy small{display:block;font-size:.76rem;color:#5d7287;line-height:1.35}
+.muse-connect-button{grid-column:1/-1;width:100%;min-width:0;white-space:normal;min-height:44px;padding:8px 16px;border:0;border-radius:12px;background:#18374f;color:#fff;font:inherit;font-weight:700;cursor:pointer;touch-action:manipulation}
 .muse-connect-card.is-connected{border-color:#bfe0cd;background:#f2f9f5}
 .muse-connect-card.is-connected .muse-connect-icon{background:#dcefe4;color:#1d7a4f}
-.muse-connect-done{color:#1d7a4f;font-weight:700;font-size:.82rem}
+.muse-connect-done{grid-column:1/-1;color:#1d7a4f;font-weight:700;font-size:.82rem}
 
 /* ---- Tu día ---- */
 .muse-feed{display:grid;gap:14px;padding:4px 0 24px}
@@ -114,3 +114,5 @@ html[data-tec-muse-style] .coach-app-body.tec-compact-page{padding-top:env(safe-
 .muse-more-group{margin:12px 0 2px;font-size:.8rem;font-weight:700;color:#5d7287;text-transform:none}
 .muse-more-item.is-exit{background:#fff;border-color:#e3b3bb;color:#a3182f}
 .muse-more{overflow-y:auto}
+.muse-resume-actions{display:grid;gap:8px;margin-top:10px}
+.muse-resume-actions .muse-feed-action{justify-content:center}

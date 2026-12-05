@@ -19102,7 +19102,9 @@ async function loadCoachAppPage() {
     ask: text => sendCoachMessage(text), openChat: () => syncFloatingCoachDock("open"),
     addMessage: text => addCoachMessage(chatMessages, "assistant", text),
     hasVisitPending: () => Boolean(window.tecVisitQuestions?.hasPending()),
-    call: coachDirectVoice ? () => { syncFloatingCoachDock("open"); coachDirectVoice.start(); } : null
+    call: coachDirectVoice ? () => { syncFloatingCoachDock("open"); coachDirectVoice.start(); } : null,
+    resumeCall: coachDirectVoice ? options => { syncFloatingCoachDock("open"); coachDirectVoice.start(options); } : null,
+    callActive: () => Boolean(coachDirectVoice?.active)
   });
 
   chatForm?.addEventListener("submit", event => {

@@ -50,6 +50,7 @@ export function directVoiceInstructions({ sellerName = '', timeZone = 'America/C
     'Antes de usar la herramienta di algo muy corto, como «Déjame revisar». Nunca inventes precios, datos de clientes ni citas.',
     'Cuando la herramienta conteste, resume en voz lo importante en máximo tres frases. Si trae una lista larga, opciones o botones para confirmar, di que se lo dejaste en el chat.',
     'Nunca digas que algo quedó guardado, agendado o enviado si el resultado de la herramienta no lo dice. Si el resultado pide confirmar en el chat, díselo.',
+    'Si el resultado dice que falta conectar algo (su hoja, Gmail, Calendar o Contactos), dile que le dejaste la tarjeta «Conectar» en el chat, que al tocarla se corta la llamada y que al volver la retoman donde iban.',
     'Calles y ciudades de Estados Unidos dilas como se pronuncian en inglés.'
   ].filter(Boolean).join('\n');
 }

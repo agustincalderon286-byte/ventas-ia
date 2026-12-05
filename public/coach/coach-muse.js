@@ -7,10 +7,10 @@
   const RESUME_KEY = 'tec-muse-resume', LAST_KEY = 'tec-muse-last-question', HIDE_KEY = 'tec-muse-hidden', LIKE_KEY = 'tec-muse-liked';
   const RESUME_MS = 20 * 60 * 1000, HIDE_MS = 7 * 24 * 60 * 60 * 1000, REFRESH_MS = 5 * 60 * 1000;
   const SERVICES = {
-    gmail: { name: 'Gmail', why: 'Para leer tus correos y los avisos de HyCite.', glyph: 'M4 7l8 6 8-6M4 6h16v12H4z' },
-    calendar: { name: 'Google Calendar', why: 'Para ver tus citas y agendar nuevas.', glyph: 'M5 6h14v13H5zM5 10h14M9 4v4M15 4v4' },
-    sheets: { name: 'Tu hoja de Google', why: 'Para leer tus leads, referidos y la agenda del telemarketing.', glyph: 'M5 4h14v16H5zM5 9h14M5 14h14M10 9v11' },
-    contacts: { name: 'Contactos de Google', why: 'Para encontrar a tus clientes por su nombre.', glyph: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM5 20a7 7 0 0 1 14 0' }
+    gmail: { name: 'Gmail', inline: 'tu Gmail', why: 'Para leer tus correos y los avisos de HyCite.', glyph: 'M4 7l8 6 8-6M4 6h16v12H4z' },
+    calendar: { name: 'Google Calendar', inline: 'tu Google Calendar', why: 'Para ver tus citas y agendar nuevas.', glyph: 'M5 6h14v13H5zM5 10h14M9 4v4M15 4v4' },
+    sheets: { name: 'Tu hoja de Google', inline: 'tu hoja de Google', why: 'Para leer tus leads, referidos y la agenda del telemarketing.', glyph: 'M5 4h14v16H5zM5 9h14M5 14h14M10 9v11' },
+    contacts: { name: 'Contactos de Google', inline: 'tus Contactos de Google', why: 'Para encontrar a tus clientes por su nombre.', glyph: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM5 20a7 7 0 0 1 14 0' }
   };
   const SERVICE_OF_RESULT = { connected: 'gmail', sendEnabled: 'gmail', calendarConnected: 'calendar', availabilityConnected: 'calendar',
     availabilityMissing: 'calendar', contactsConnected: 'contacts', sheetsConnected: 'sheets', sheetsCreated: 'sheets', sheetsMapped: 'sheets', sheetsImported: 'sheets' };
@@ -21,7 +21,7 @@
     contactsWrongAccount: 'Elige en Google la misma cuenta que usas en TEC.',
     sheetsWrongAccount: 'Elige en Google la misma cuenta que usas en TEC.'
   };
-  let enabled = false;
+  let enabled = false, callActive = () => false;
   const storage = { get(key) { try { return window.sessionStorage.getItem(key); } catch { return null; } },
     set(key, value) { try { window.sessionStorage.setItem(key, value); } catch {} }, drop(key) { try { window.sessionStorage.removeItem(key); } catch {} } };
   const local = { read(key) { try { return JSON.parse(window.localStorage.getItem(key) || '{}') || {}; } catch { return {}; } },
@@ -50,7 +50,8 @@
         const button = el('button', 'muse-connect-button', action.reconnect ? 'Volver a conectar' : 'Conectar');
         button.type = 'button';
         button.addEventListener('click', () => {
-          storage.set(RESUME_KEY, JSON.stringify({ question: storage.get(LAST_KEY) || '', service: id, at: Date.now() }));
+          // Si estaba en llamada, al volver se ofrece seguirla (ir a Google corta la llamada).
+          storage.set(RESUME_KEY, JSON.stringify({ question: storage.get(LAST_KEY) || '', service: id, at: Date.now(), inCall: Boolean(callActive()) }));
           window.location.href = '/mis-conexiones/?conectar=' + encodeURIComponent(id) + '&desde=chat';
         });
         card.append(button);
@@ -61,7 +62,7 @@
   }
 
   // Al volver de Google: avisa en el chat y, si todo salió bien, termina lo que habías pedido.
-  function resumeAfterConnect({ ask, openChat, addMessage }) {
+  function resumeAfterConnect({ ask, openChat, addMessage, call }) {
     const params = new URLSearchParams(window.location.search);
     const code = params.get('conexion');
     if (!code) return;
@@ -76,7 +77,22 @@
     openChat();
     if (SERVICE_OF_RESULT[code]) {
       const pending = fresh && resume.question ? resume.question : '';
-      const handles = addMessage(pending ? 'Listo, ya quedó conectado ' + SERVICES[service].name + '. Sigo con lo que me pediste.' : 'Listo, ya quedó conectado ' + SERVICES[service].name + '.');
+      if (pending && resume.inCall && call) {
+        // La llamada se cortó al ir a Google: un toque la retoma donde iba (o se sigue por escrito).
+        const handles = addMessage('Listo, ya conectamos ' + SERVICES[service].inline + '. Mientras se conectaba se cortó la llamada; ¿la seguimos?');
+        handles.forEach(handle => {
+          const bar = el('div', 'muse-resume-actions');
+          const again = el('button', 'muse-connect-button', 'Seguir la llamada'); again.type = 'button';
+          const write = el('button', 'muse-feed-action', 'Seguir por escrito'); write.type = 'button';
+          const done = () => bar.querySelectorAll('button').forEach(button => { button.disabled = true; });
+          again.addEventListener('click', () => { done(); call({ resumeText: 'Ya conecté ' + SERVICES[service].inline + '. Sigue con lo que te pedí: ' + pending }); });
+          write.addEventListener('click', () => { done(); ask(pending); });
+          bar.append(again, write);
+          handle.card.append(bar);
+        });
+        return;
+      }
+      const handles = addMessage('Listo, ya conectamos ' + SERVICES[service].inline + '.' + (pending ? ' Sigo con lo que me pediste.' : ''));
       handles.forEach(handle => { const cards = connectionCards({ services: [service] }, { connected: true }); if (cards) handle.card.append(cards); });
       if (pending) window.setTimeout(() => ask(pending), 400);
       return;
@@ -305,10 +321,11 @@
     }
   }
 
-  function init({ me, ask, openChat, addMessage, request, setWorkspace, call, hasVisitPending = () => false }) {
+  function init({ me, ask, openChat, addMessage, request, setWorkspace, call, resumeCall = null, callActive: callActiveFn = null, hasVisitPending = () => false }) {
     if (!enabled) return null;
     const talk = text => { openChat(); if (text) ask(text); };
-    resumeAfterConnect({ ask, openChat, addMessage });
+    if (typeof callActiveFn === 'function') callActive = callActiveFn;
+    resumeAfterConnect({ ask, openChat, addMessage, call: resumeCall });
     buildNav({ setWorkspace, openChat });
     const root = document.querySelector('[data-muse-feed]');
     if (!root) return null;

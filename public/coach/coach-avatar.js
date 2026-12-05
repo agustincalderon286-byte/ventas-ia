@@ -41,8 +41,8 @@
     let video = null;
     if (VIDEOS && !reduced()) {
       video = document.createElement('video');
-      video.muted = true; video.loop = true; video.autoplay = true; video.playsInline = true;
-      video.setAttribute('playsinline', ''); video.setAttribute('aria-hidden', 'true'); video.preload = 'auto';
+      video.muted = true; video.defaultMuted = true; video.loop = true; video.autoplay = true; video.playsInline = true;
+      video.setAttribute('muted', ''); video.setAttribute('autoplay', ''); video.setAttribute('loop', ''); video.setAttribute('playsinline', ''); video.setAttribute('aria-hidden', 'true'); video.preload = 'auto';
       // Si el video no carga, se queda la foto.
       video.addEventListener('error', () => { video.hidden = true; }, true);
       root.append(video);
@@ -69,6 +69,10 @@
   }
 
   window.addEventListener('tec:coach-avatar', event => setState(event.detail?.state));
+  // La app de iPhone (y el modo de ahorro de batería) solo deja arrancar videos después de un toque:
+  // con cualquier toque se ponen a andar los que estén en pantalla y detenidos.
+  const wake = () => { if (document.hidden) return; for (const item of mounted) if (item.video && item.visible && item.video.paused && item.root.isConnected) item.video.play().catch(() => {}); };
+  for (const type of ['pointerdown', 'touchend', 'click', 'keydown']) document.addEventListener(type, wake, { capture: true, passive: true });
   // Fuera de pantalla los videos se pausan para no gastar batería.
   document.addEventListener('visibilitychange', () => {
     for (const item of mounted) if (item.video) { if (document.hidden || !item.visible) item.video.pause(); else item.video.play().catch(() => {}); }

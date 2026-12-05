@@ -179,7 +179,8 @@
       navigator.wakeLock?.request?.('screen').then(lock => { if (mine === token && phase !== 'idle') wakeLock = lock; else lock.release().catch(() => {}); }, () => {});
     }
 
-    async function call() {
+    // resumeText: al volver de conectar algo, la llamada nueva sigue con lo que el vendedor había pedido.
+    async function call({ resumeText = '' } = {}) {
       if (phase !== 'idle' || demoRecording) return;
       const mine = ++token;
       notice = ''; phase = 'connecting'; handledCalls.clear(); caption = '';
@@ -205,7 +206,10 @@
           if (mine !== token) return;
           phase = 'live'; startedAt = lastActivity = Date.now();
           send({ type: 'session.update', event_id: TRANSCRIPTION_EVENT, session: { type: 'realtime', audio: { input: { transcription: { model: 'gpt-realtime-whisper', language: 'es' } } } } });
-          send({ type: 'response.create', response: { instructions: 'Saluda al vendedor por su nombre en una sola frase corta y pregúntale en qué le ayudas.' } });
+          if (resumeText) {
+            send({ type: 'conversation.item.create', item: { type: 'message', role: 'user', content: [{ type: 'input_text', text: String(resumeText).slice(0, 1500) }] } });
+            send({ type: 'response.create' });
+          } else send({ type: 'response.create', response: { instructions: 'Saluda al vendedor por su nombre en una sola frase corta y pregúntale en qué le ayudas.' } });
           status('Tu Coach está hablando');
           keepAwake(mine);
           timer = window.setInterval(tick, 1000);
@@ -298,7 +302,7 @@
     });
     window.addEventListener('pagehide', () => { if (phase !== 'idle') hangup(''); });
     render();
-    return { hangup: () => hangup(''), start: () => { if (phase === 'idle') call(); }, get active() { return phase !== 'idle'; } };
+    return { hangup: () => hangup(''), start: (options = {}) => { if (phase === 'idle') call(options); }, get active() { return phase !== 'idle'; } };
   }
 
   window.TecCoachDirectVoice = Object.freeze({ init });
