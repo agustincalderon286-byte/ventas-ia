@@ -9,6 +9,7 @@ import crypto from 'node:crypto';
 
 export const DIRECT_VOICE_PATH = '/api/coach/voz-directa/llamada';
 // La app de iPhone hace la llamada por su cuenta (sigue en segundo plano): pide aquí una llave temporal de OpenAI.
+export const DIRECT_VOICE_END_PATH = '/api/coach/voz-directa/fin';
 export const DIRECT_VOICE_KEY_PATH = '/api/coach/voz-directa/clave';
 const KEY_SECONDS = 120;
 export const DIRECT_VOICES = Object.freeze(['marin', 'cedar', 'ash', 'echo', 'verse', 'ballad']);
@@ -99,7 +100,8 @@ export function directVoiceSession(env, { voice, sellerName, timeZone, now, nati
   };
 }
 
-export function registerCoachDirectVoice(app, { requireActive, switched = () => false, env = process.env, fetcher = fetch, now = () => new Date() } = {}) {
+// meter (opcional): la bolsa de minutos del plan. start(auth) aparta minutos y da callId; finish(callId, segundos, auth) cobra lo usado.
+export function registerCoachDirectVoice(app, { requireActive, switched = () => false, env = process.env, fetcher = fetch, now = () => new Date(), meter = null } = {}) {
   const usage = new Map();
   const sdpBody = express.text({ type: ['application/sdp', 'text/plain'], limit: MAX_SDP_BYTES });
   // Mismas reglas para la llamada de la página y la de la app: cuenta, piloto, llave del servidor y tope diario.
@@ -118,9 +120,25 @@ export function registerCoachDirectVoice(app, { requireActive, switched = () => 
     const count = usage.get(key) || 0;
     if (count >= MAX_CALLS_PER_DAY) { res.status(429).json({ error: 'Por hoy ya usaste todas las llamadas en vivo. Puedes escribirle o mandarle audio al Coach.' }); return null; }
     usage.set(key, count + 1);
-    // Si la llamada no arrancó, se devuelve solo esta (sin borrar las que empezaron al mismo tiempo).
-    return { auth, userId, release: () => usage.set(key, Math.max(0, (usage.get(key) || 1) - 1)) };
+    const giveBack = () => usage.set(key, Math.max(0, (usage.get(key) || 1) - 1));
+    // Minutos de la bolsa del plan (compartida con las subcuentas): sin minutos no se abre la llamada.
+    let callId = '';
+    if (meter) {
+      const taken = await meter.start(auth).catch(() => ({ ok: false, message: 'No pude revisar los minutos de tu plan. Intenta en un momento.' }));
+      if (!taken?.ok) { giveBack(); res.status(429).json({ error: taken?.message || 'Ya no quedan minutos de voz este mes.' }); return null; }
+      callId = taken.callId;
+    }
+    // Si la llamada no arrancó, se devuelve solo esta (sin borrar las que empezaron al mismo tiempo) y sus minutos.
+    return { auth, userId, callId, release: () => { giveBack(); if (callId) meter.finish(callId, 0, auth).catch(() => {}); } };
   }
+  // Al colgar, la página avisa cuánto duró la llamada para devolver a la bolsa los minutos apartados que no se usaron.
+  app.post(DIRECT_VOICE_END_PATH, express.json({ limit: '2kb' }), async (req, res) => {
+    const auth = await requireActive(req, res);
+    if (!auth) return;
+    res.set('Cache-Control', 'private, no-store');
+    if (meter) await meter.finish(String(req.body?.callId || ''), Number(req.body?.seconds), auth).catch(() => {});
+    res.status(204).end();
+  });
   app.post(DIRECT_VOICE_PATH, sdpBody, async (req, res) => {
     const sdp = typeof req.body === 'string' ? req.body : '';
     if (!sdp.startsWith('v=0') || sdp.length > MAX_SDP_BYTES) {
@@ -153,6 +171,7 @@ export function registerCoachDirectVoice(app, { requireActive, switched = () => 
         return res.status(502).json({ error: 'OpenAI no aceptó la llamada en este momento. Vuelve a intentarlo.' });
       }
       console.info('Coach direct voice call', { model: session.model, voice: session.audio.output.voice });
+      if (admitted.callId) res.set('X-TEC-Call-ID', admitted.callId);
       res.type('application/sdp').send(answer);
     } catch (error) {
       console.warn('Coach direct voice unavailable', { code: error.code || error.name });
@@ -213,7 +232,7 @@ export function registerCoachDirectVoice(app, { requireActive, switched = () => 
       console.info('Coach native voice key', { model: session.model, voice: session.audio.output.voice });
       // La app vuelve a mandar esta sesión al conectar, por si la llave no la aplicó (instrucciones, voz y herramienta).
       const { model, ...sessionUpdate } = session;
-      res.json({ value, expiresAt: Number(data.expires_at) || 0, model: session.model, session: sessionUpdate });
+      res.json({ value, expiresAt: Number(data.expires_at) || 0, model: session.model, session: sessionUpdate, ...(admitted.callId && { callId: admitted.callId }) });
     } catch (error) {
       console.warn('Coach native voice key unavailable', { code: error.code || error.name });
       admitted.release();

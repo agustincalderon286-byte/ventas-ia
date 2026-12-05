@@ -65,6 +65,8 @@ async function harness(run) {
     process: { env: { STRIPE_WEBHOOK_SECRET: secret, STRIPE_SECRET_KEY: 'sk_test_local_fixture' } },
     STRIPE_PRICE_ID_MONTHLY: 'price_tec_monthly_fixture',
     STRIPE_PRICE_ID_ANNUAL: 'price_tec_annual_fixture',
+    // Los planes nuevos sin precio todavía: el cobro de siempre sigue igual.
+    STRIPE_PRICE_ID_BASIC: '', STRIPE_PRICE_ID_DISTRIBUTOR: '',
     normalizarEmail: value => String(value || '').trim().toLowerCase(),
     convertirUnixADate: value => value ? new Date(value * 1000) : null,
     console: { error() {} }

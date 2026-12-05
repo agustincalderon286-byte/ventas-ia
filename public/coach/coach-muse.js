@@ -345,8 +345,30 @@
     if (typeof sheet.close !== 'function') sheet.close = () => sheet.removeAttribute('open');
     // Lo que estaba en el encabezado: Nuevo cliente, Mensajes (con los que no has leído) y Torre.
     const unread = () => { const badge = document.querySelector('[data-coach-unread-badge]'); return badge && !badge.hidden ? Number(badge.textContent) || 0 : 0; };
+    // Tu plan y cuánto queda de la bolsa del mes (compartida con tus subcuentas).
+    function planBox() {
+      const box = el('section', 'muse-plan'); box.setAttribute('aria-live', 'polite');
+      box.append(el('p', 'muse-plan-wait', 'Revisando tu plan…'));
+      if (!summaryRequest) { box.hidden = true; return box; }
+      summaryRequest('/api/coach/plan', { timeoutMs: 10000 }).then(plan => {
+        if (!plan?.name) { box.hidden = true; return; }
+        const row = (label, used, limit, unit) => {
+          const line = el('div', 'muse-plan-row' + (limit && used / limit >= 0.8 ? ' is-low' : ''));
+          line.append(el('span', '', label), el('strong', '', used + ' de ' + limit + (unit ? ' ' + unit : '')));
+          const bar = el('span', 'muse-plan-bar'); const fill = el('i'); fill.style.width = Math.min(100, limit ? Math.round(used / limit * 100) : 0) + '%'; bar.append(fill);
+          line.append(bar);
+          return line;
+        };
+        box.replaceChildren(el('h3', 'muse-plan-name', 'Plan ' + plan.name + ' · $' + plan.priceUsd + ' al mes'),
+          row('Minutos de voz', plan.voice.used, plan.voice.limit, 'min'),
+          row('Demos en la nube', plan.cloudDemos.used, plan.cloudDemos.limit, ''),
+          ...(plan.seats.limit ? [row('Subcuentas activas', plan.seats.used, plan.seats.limit, '')] : []));
+        if (plan.voice.limit && plan.voice.used / plan.voice.limit >= 0.8) box.append(el('p', 'muse-plan-note', 'Te queda poca voz este mes. Puedes seguir escribiéndole o mandándole audios a tu Coach; se renueva el día 1.'));
+      }, () => { box.hidden = true; });
+      return box;
+    }
     function fillMore() {
-      list.replaceChildren();
+      list.replaceChildren(planBox());
       const newClient = document.querySelector('[data-coach-new-client]');
       if (newClient && !newClient.hidden) {
         const item = el('button', 'muse-more-item is-main', 'Nuevo cliente'); item.type = 'button';

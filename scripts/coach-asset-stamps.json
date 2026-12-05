@@ -1,5 +1,5 @@
 {
-  "cache": "tec-coach-shell-20261206-pase1",
+  "cache": "tec-coach-shell-20261206-planes2",
   "files": {
     "/audiolibros/audio-delivery.js": {
       "versions": [
@@ -33,9 +33,9 @@
     },
     "/coach/app.js": {
       "versions": [
-        "v=20261206-ubicacion1"
+        "v=20261206-planes2"
       ],
-      "sha": "a89352f55e4b9c2f"
+      "sha": "41eec00112db8401"
     },
     "/coach/audiobook-reader.js": {
       "versions": [
@@ -87,9 +87,9 @@
     },
     "/coach/coach-direct-voice.js": {
       "versions": [
-        "v=20261206-auditoria1"
+        "v=20261206-planes1"
       ],
-      "sha": "944af36e76fcd939"
+      "sha": "0a8ffc8d4179b5bb"
     },
     "/coach/coach-flyer.css": {
       "versions": [
@@ -117,15 +117,15 @@
     },
     "/coach/coach-muse.css": {
       "versions": [
-        "v=20261206-conexiones2"
+        "v=20261206-planes1"
       ],
-      "sha": "5d1e6d5c303c6182"
+      "sha": "722fa67293320f01"
     },
     "/coach/coach-muse.js": {
       "versions": [
-        "v=20261206-pase1"
+        "v=20261206-planes1"
       ],
-      "sha": "e7c3da35218adf6c"
+      "sha": "67a675a867334a7d"
     },
     "/coach/coach-onboarding.css": {
       "versions": [

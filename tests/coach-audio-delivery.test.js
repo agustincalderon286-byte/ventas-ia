@@ -31,6 +31,9 @@ async function harness(run) {
       return { user: { _id: owner, email: 'test@example.invalid', name: 'Fictional test' } };
     },
     responderCoachError: (res, status, error) => res.status(status).json({ error }),
+    // La bolsa de demos en la nube del plan: aquí siempre queda (se prueba aparte en coach-plans.test.js).
+    planDeCuenta: async () => ({ ownerId: 'owner', plan: { name: 'Equipo', cloudDemos: 15 } }),
+    coachPlanMeter: { takeCloudDemo: async () => true, returnCloudDemo: async () => {} }, demoLimitMessage: () => '',
     limpiarCoachDemoAnalysis: row => ({ ...row, id: String(row._id) }),
     normalizarCoachDemoKnownOutcome: value => value || 'unknown', truncarTextoPrompt: text => text,
     COACH_DEMO_MAX_CHUNKS: 30, COACH_DEMO_MAX_SECONDS: 5400, COACH_DEMO_MAX_CHUNK_BYTES: 8 * 1024 * 1024,

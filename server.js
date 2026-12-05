@@ -46,6 +46,7 @@ import { WebSocket as CoachCallSocket } from "ws";
 import { museStyleAllowed } from "./src/coach-chat-connect.js";
 import { marketingPilot } from "./src/coach-flyers.js";
 import { registerConnectHandoff, HANDOFF_SESSION_MS } from "./src/coach-connect-handoff.js";
+import { PLANS, createPlanMeter, planForPrice, planSummary, voiceLimitMessage, demoLimitMessage, seatLimitMessage } from "./src/coach-plans.js";
 import { createLiveRecordReader } from "./src/coach-live-records.js";
 import { createLiveCoach, createLiveLedger, liveTurnBody, liveTurnPath, registerLiveJorge } from "./src/coach-live-jorge.js";
 import "express-async-errors";
@@ -179,6 +180,9 @@ const STRIPE_PRICE_ID_MONTHLY = String(
   process.env.STRIPE_PRICE_ID_MONTHLY || process.env.STRIPE_PRICE_ID || ""
 ).trim();
 const STRIPE_PRICE_ID_ANNUAL = String(process.env.STRIPE_PRICE_ID_ANNUAL || "").trim();
+// Planes nuevos (6-dic-2026): Básico $30/mes y Distribuidor $100/mes. El de $50 y el anual de $500 son «Equipo».
+const STRIPE_PRICE_ID_BASIC = String(process.env.STRIPE_PRICE_ID_BASIC || "").trim();
+const STRIPE_PRICE_ID_DISTRIBUTOR = String(process.env.STRIPE_PRICE_ID_DISTRIBUTOR || "").trim();
 const COACH_SESSION_COOKIE = "agustin_coach_session";
 const COACH_RETURN_SESSION_COOKIE = "agustin_coach_session_return";
 const COACH_SESSION_DAYS = 30;
@@ -2600,6 +2604,7 @@ const coachCallClassic = socket => createLiveSession(socket, {
 });
 // Voz directa de OpenAI en la llamada: para las cuentas de la voz directa (COACH_DIRECT_VOICE_EMAILS).
 // Las demás siguen con Jorge y su voz de Azure. Se decide al empezar el audio, sin gastar la ficha de la llamada.
+const coachPhoneCalls = new Map();
 const coachCallSession = socket => chooseCallSession(socket, {
   pick: callSid => {
     const seen = coachCall.peek(callSid);
@@ -2610,7 +2615,23 @@ const coachCallSession = socket => chooseCallSession(socket, {
     direct: proxy => createRealtimeCallSession(proxy, {
       claim: coachCall.claim, spoken: spokenAnswer,
       talk: (from, text, history) => coachWaInbox.talk(from, text, { fixedFirst: true, history }),
-      Open: (url, options) => new CoachCallSocket(url, options)
+      Open: (url, options) => new CoachCallSocket(url, options),
+      // La llamada por teléfono gasta de la misma bolsa de minutos del plan que la de la app.
+      meter: {
+        async start(call) {
+          const userDoc = call?.userId ? await CoachUser.findById(call.userId).select("accountType teamOwnerUserId stripePriceId") : null;
+          if (!userDoc) return { ok: false };
+          const { ownerId, plan } = await planDeCuenta(userDoc);
+          const taken = await coachPlanMeter.startCall(ownerId, plan, String(userDoc._id));
+          if (taken.ok) coachPhoneCalls.set(taken.callId, seconds => coachPlanMeter.finishCall(taken.callId, seconds, ownerId, String(userDoc._id)));
+          return taken;
+        },
+        async finish(callId, seconds) {
+          const finish = coachPhoneCalls.get(callId);
+          coachPhoneCalls.delete(callId);
+          if (finish) await finish(seconds);
+        }
+      }
     })
   }
 });
@@ -5636,6 +5657,30 @@ async function coachTieneAccesoOperativo(userDoc = null) {
 
   return coachTieneAccesoTotal(ownerUserDoc);
 }
+
+// Planes Básico / Equipo / Distribuidor: la bolsa del mes es de la cuenta que paga y la comparten sus subcuentas.
+const coachPlanMeter = createPlanMeter();
+async function planDeCuenta(userDoc = null) {
+  const ownerId = resolverCoachOwnerUserId(userDoc);
+  const ownerDoc = ownerId && String(ownerId) !== String(userDoc?._id)
+    ? await CoachUser.findById(ownerId).select("stripePriceId").lean()
+    : userDoc;
+  return { ownerId: String(ownerId || ""), plan: planForPrice(ownerDoc?.stripePriceId, process.env) };
+}
+async function contarSubcuentasActivas(ownerId) {
+  return CoachUser.countDocuments({ teamOwnerUserId: ownerId, accountType: { $in: ["seat", "leader"] }, seatStatus: "active" });
+}
+const coachVoiceMeter = {
+  async start(auth) {
+    const { ownerId, plan } = await planDeCuenta(auth.user);
+    const taken = await coachPlanMeter.startCall(ownerId, plan, String(auth.user._id));
+    return taken.ok ? taken : { ok: false, message: voiceLimitMessage(plan) };
+  },
+  async finish(callId, seconds, auth) {
+    const { ownerId } = await planDeCuenta(auth.user);
+    return coachPlanMeter.finishCall(callId, seconds, ownerId, String(auth.user._id));
+  }
+};
 
 async function construirCoachUserView(userDoc = null, profileDoc = null) {
   const cleanedUser = limpiarCoachUser(userDoc);
@@ -20598,11 +20643,36 @@ function normalizarPlanCoach(plan = "") {
     return "annual";
   }
 
+  // Planes Básico ($30) y Distribuidor ($100): solo si su precio de Stripe ya está configurado.
+  if (value === "basico" && STRIPE_PRICE_ID_BASIC) return "basico";
+  if (value === "distribuidor" && STRIPE_PRICE_ID_DISTRIBUTOR) return "distribuidor";
+
   return "monthly";
+}
+
+// Qué planes se pueden comprar hoy (la página de planes esconde los que aún no tienen precio en Stripe).
+function planesCoachDisponibles() {
+  return [
+    ...(STRIPE_PRICE_ID_BASIC ? ["basico"] : []),
+    ...(STRIPE_PRICE_ID_MONTHLY ? ["monthly"] : []),
+    ...(STRIPE_PRICE_ID_ANNUAL ? ["annual"] : []),
+    ...(STRIPE_PRICE_ID_DISTRIBUTOR ? ["distribuidor"] : [])
+  ];
 }
 
 function obtenerPlanCoach(plan = "") {
   const selectedPlan = normalizarPlanCoach(plan);
+
+  if (selectedPlan === "basico" || selectedPlan === "distribuidor") {
+    const tier = PLANS[selectedPlan];
+    return {
+      code: selectedPlan,
+      label: "plan " + tier.name,
+      priceId: selectedPlan === "basico" ? STRIPE_PRICE_ID_BASIC : STRIPE_PRICE_ID_DISTRIBUTOR,
+      amountUsd: tier.priceUsd,
+      interval: "month"
+    };
+  }
 
   if (selectedPlan === "annual") {
     if (!STRIPE_PRICE_ID_ANNUAL) {
@@ -21024,7 +21094,7 @@ async function asegurarCoachCustomer(userDoc) {
 
 function obtenerCoachBillingSync() {
   return createCoachBillingSync({ stripe, users: CoachUser,
-    priceIds: [STRIPE_PRICE_ID_MONTHLY, STRIPE_PRICE_ID_ANNUAL] });
+    priceIds: [STRIPE_PRICE_ID_MONTHLY, STRIPE_PRICE_ID_ANNUAL, STRIPE_PRICE_ID_BASIC, STRIPE_PRICE_ID_DISTRIBUTOR] });
 }
 
 async function sincronizarCoachDesdeCheckoutSession(sessionId) {
@@ -29455,6 +29525,14 @@ app.post("/api/coach/team/seats", async (req, res) => {
     return responderCoachError(res, 403, "Ese correo está reservado para administración. Usa otro correo para la subcuenta.");
   }
 
+  // Cuántas subcuentas activas incluye el plan (Básico 0, Equipo 2, Distribuidor 5). La Torre no tiene tope.
+  if (!usuarioPuedeVerTorreControl(auth.user)) {
+    const { ownerId: seatOwnerId, plan: seatPlan } = await planDeCuenta(auth.user);
+    if (await contarSubcuentasActivas(seatOwnerId) >= seatPlan.seats) {
+      return responderCoachError(res, 403, seatLimitMessage(seatPlan));
+    }
+  }
+
   try {
     const existingUser = await CoachUser.findOne({ email }).select("_id");
 
@@ -29565,6 +29643,15 @@ app.patch("/api/coach/team/seats/:userId", async (req, res) => {
     }
 
     const now = new Date();
+
+    // Volver a activar una subcuenta pausada cuenta contra las subcuentas que incluye el plan.
+    if (shouldUpdateStatus && requestedStatus === "active" && normalizarCoachSeatStatus(seatDoc.seatStatus || "active") !== "active" &&
+        !usuarioPuedeVerTorreControl(auth.user)) {
+      const { plan: seatPlan } = await planDeCuenta(auth.user);
+      if (await contarSubcuentasActivas(managerOwnerUserId) >= seatPlan.seats) {
+        return responderCoachError(res, 403, seatLimitMessage(seatPlan));
+      }
+    }
 
     if (shouldUpdateStatus) {
       seatDoc.seatStatus = requestedStatus;
@@ -30105,8 +30192,29 @@ registerCoachTeamChat(app, {
 registerCoachVoice(app, { requireActive: requireCoachActivo });
 registerCoachDirectVoice(app, {
   requireActive: requireCoachActivo,
-  switched: req => Boolean(parsearCookies(req.headers.cookie || "")[COACH_RETURN_SESSION_COOKIE])
+  switched: req => Boolean(parsearCookies(req.headers.cookie || "")[COACH_RETURN_SESSION_COOKIE]),
+  meter: coachVoiceMeter
 });
+// Tu plan y lo que queda de la bolsa del mes (minutos de voz, demos en la nube y subcuentas), para «Más».
+app.get("/api/coach/plan", async (req, res) => {
+  const auth = await requireCoachActivo(req, res);
+  if (!auth) return;
+  res.set("Cache-Control", "private, no-store");
+  try {
+    const { ownerId, plan } = await planDeCuenta(auth.user);
+    const [used, seats] = await Promise.all([coachPlanMeter.read(ownerId), contarSubcuentasActivas(ownerId)]);
+    res.json(planSummary(plan, used, seats));
+  } catch (error) {
+    console.error("Error leyendo el plan:", error.message);
+    responderCoachError(res, 500, "No pude leer tu plan en este momento.");
+  }
+});
+// Planes que se pueden comprar hoy: la página de planes esconde los que todavía no tienen precio en Stripe.
+app.get("/api/coach/planes-disponibles", (req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json({ plans: planesCoachDisponibles() });
+});
+
 // Conectar Google desde la app de iPhone: pase de un solo uso para la ventana de Safari (ver src/coach-connect-handoff.js).
 // La sesión que abre dura 30 minutos, solo en esa ventana, y no cierra las sesiones de otros aparatos.
 registerConnectHandoff(app, {
@@ -32485,6 +32593,7 @@ app.post("/api/coach/demo-analyses", async (req, res) => {
     return responderCoachError(res, 400, "Confirma el consentimiento antes de grabar.");
   }
 
+  let cloudDemoOwner = "";
   try {
     const now = new Date();
     const requestedStart = new Date(req.body?.startedAt || now);
@@ -32522,6 +32631,12 @@ app.post("/api/coach/demo-analyses", async (req, res) => {
       autoClose = { zone:validTimeZone(req.body?.coachTimeZone), calendarGrant:calendar.value?.grant || '', sheetsGrant:sheets.value?.grant || '',
         crmOwner: closeCrmId ? String(resolverCoachOwnerUserId(auth.user)) : '' };
     }
+    // Una demo transcrita en la nube gasta de la bolsa del plan; la de la Mac no.
+    if (!useLocal) {
+      const { ownerId: demoOwnerId, plan: demoPlan } = await planDeCuenta(auth.user);
+      if (!await coachPlanMeter.takeCloudDemo(demoOwnerId, demoPlan)) return responderCoachError(res, 429, demoLimitMessage(demoPlan));
+      cloudDemoOwner = demoOwnerId;
+    }
     const doc = await CoachDemoAnalysis.create({
       ...(closeVisitId ? {closeVisitId,closeCrmId,closeVersion:0} : {}),
       ...(autoClose && { autoClose, live: liveDemo.initial() }),
@@ -32544,6 +32659,7 @@ app.post("/api/coach/demo-analyses", async (req, res) => {
 
     res.status(201).json({ analysis: limpiarCoachDemoAnalysis(doc.toObject(), { includeDetail: true, viewerUserId: auth.user._id }) });
   } catch (error) {
+    if (cloudDemoOwner) await coachPlanMeter.returnCloudDemo(cloudDemoOwner).catch(() => {});
     console.error("Error iniciando analisis de demostracion:", error.message);
     responderCoachError(res, 500, "No pude iniciar la grabacion en este momento.");
   }

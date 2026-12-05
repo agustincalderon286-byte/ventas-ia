@@ -59,28 +59,50 @@
       <section class="plan-layout">
         <article class="plan-card">
           <div class="eyebrow">Elige tu acceso</div>
-          <h2 class="section-heading">Una membresía TEC, dos formas de pagar.</h2>
+          <h2 class="section-heading">Un plan para cada etapa de tu negocio.</h2>
           <p class="section-copy">
-            Recibe el Coach completo y elige entre flexibilidad mensual o el ahorro del plan anual.
+            Todos traen el Coach completo. Cambia la bolsa de minutos de voz, las demos en la nube y cuántas subcuentas puedes darle a tu equipo.
           </p>
 
           <div class="pricing-options">
+            <article class="pricing-option" data-plan-card data-plan="basico" data-plan-optional hidden>
+              <div class="pricing-option-top">
+                <div>
+                  <div class="plan-badge subtle">Para empezar</div>
+                  <h3>Plan Básico</h3>
+                </div>
+                <div class="plan-option-price">
+                  <strong>$30</strong>
+                  <span>USD / mes</span>
+                </div>
+              </div>
+              <p>Para un vendedor que trabaja solo y usa el Coach de vez en cuando.</p>
+              <details class="plan-benefits" open><summary>Ver lo que incluye</summary><ul>
+                <li>el Coach completo para 1 vendedor</li>
+                <li>40 minutos de llamada en vivo al mes</li>
+                <li>5 demos transcritas en la nube al mes</li>
+              </ul></details>
+              <button type="button" class="secondary-button plan-action" data-plan-select="basico">
+                Elegir Básico
+              </button>
+            </article>
+
             <article class="pricing-option is-selected" data-plan-card data-plan="monthly">
               <div class="pricing-option-top">
                 <div>
                   <div class="plan-badge subtle">Mensual</div>
-                  <h3>Plan mensual</h3>
+                  <h3>Plan Equipo</h3>
                 </div>
                 <div class="plan-option-price">
                   <strong>$50</strong>
                   <span>USD / mes</span>
                 </div>
               </div>
-              <p>Para distribuidores que quieren acceso continuo al Coach y prefieren pagar poco a poco.</p>
-              <details class="plan-benefits" open><summary>Ver beneficios del plan</summary><ul>
-                <li>acceso privado completo</li>
-                <li>objeciones, cierres, pagos y paquetes</li>
-                <li>entra y sales mes por mes</li>
+              <p>Para el vendedor con experiencia que ya tiene quien le ayude.</p>
+              <details class="plan-benefits" open><summary>Ver lo que incluye</summary><ul>
+                <li>tú y hasta 2 subcuentas</li>
+                <li>150 minutos de llamada en vivo al mes para todos</li>
+                <li>15 demos transcritas en la nube al mes</li>
               </ul></details>
               <button type="button" class="secondary-button plan-action" data-plan-select="monthly">
                 Elegir mensual
@@ -91,21 +113,43 @@
               <div class="pricing-option-top">
                 <div>
                   <div class="plan-badge highlight">Ahorra 2 meses</div>
-                  <h3>Plan anual</h3>
+                  <h3>Equipo anual</h3>
                 </div>
                 <div class="plan-option-price">
                   <strong>$500</strong>
                   <span>USD / año</span>
                 </div>
               </div>
-              <p>La mejor opción si ya sabes que lo vas a usar de verdad y quieres pagar menos por todo el año.</p>
-              <details class="plan-benefits" open><summary>Ver beneficios del plan</summary><ul>
+              <p>El plan Equipo pagado por todo el año: pagas 10 meses y usas 12.</p>
+              <details class="plan-benefits" open><summary>Ver lo que incluye</summary><ul>
+                <li>todo lo del plan Equipo</li>
                 <li>equivale a 10 meses pagados</li>
-                <li>mejor valor para uso constante</li>
-                <li>mismo Coach completo todo el año</li>
+                <li>la bolsa se renueva cada mes</li>
               </ul></details>
               <button type="button" class="secondary-button plan-action" data-plan-select="annual">
                 Elegir anual
+              </button>
+            </article>
+
+            <article class="pricing-option" data-plan-card data-plan="distribuidor" data-plan-optional hidden>
+              <div class="pricing-option-top">
+                <div>
+                  <div class="plan-badge highlight">Para equipos</div>
+                  <h3>Plan Distribuidor</h3>
+                </div>
+                <div class="plan-option-price">
+                  <strong>$100</strong>
+                  <span>USD / mes</span>
+                </div>
+              </div>
+              <p>Para el distribuidor que forma a sus nuevos vendedores dentro de TEC.</p>
+              <details class="plan-benefits" open><summary>Ver lo que incluye</summary><ul>
+                <li>tú y hasta 5 subcuentas</li>
+                <li>350 minutos de llamada en vivo al mes para todos</li>
+                <li>40 demos transcritas en la nube al mes</li>
+              </ul></details>
+              <button type="button" class="secondary-button plan-action" data-plan-select="distribuidor">
+                Elegir Distribuidor
               </button>
             </article>
           </div>
@@ -119,7 +163,7 @@
 
           <div class="selected-plan-box">
             <div class="eyebrow">Plan elegido</div>
-            <h4 data-selected-plan-name>Plan mensual de $50</h4>
+            <h4 data-selected-plan-name>Plan Equipo de $50</h4>
             <p data-selected-plan-copy>
               Acceso privado completo por 50 dolares al mes para usar el Coach de forma continua.
             </p>
@@ -243,7 +287,7 @@
     <script src="/coach/password-visibility.js?v=20261117-signup1"></script>
     <script src="/coach/signup-ux.js?v=20261117-signup1"></script>
     <script src="/coach/session-lock.js?v=20261121-lector5"></script>
-    <script src="/coach/app.js?v=20261206-ubicacion1"></script>
+    <script src="/coach/app.js?v=20261206-planes2"></script>
     <script type="module" src="/coach/analytics.js?v=20261104-analytics1"></script>
 </body>
 </html>

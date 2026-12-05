@@ -1137,19 +1137,33 @@ const COACH_CRM_STATUS_LABELS = {
   no_venta: "No venta"
 };
 const COACH_PLAN_CONFIG = {
+  basico: {
+    name: "Plan Básico de $30",
+    copy: "El Coach completo para un vendedor: 40 minutos de voz y 5 demos en la nube al mes.",
+    signupLabel: "Crear cuenta y continuar al Básico",
+    memberLabel: "Continuar con el plan Básico",
+    memberCopy: "Tu cuenta ya existe. Solo falta abrir el plan Básico para activar tu Coach."
+  },
   monthly: {
-    name: "Plan mensual de $50",
-    copy: "Acceso privado completo por 50 dolares al mes para usar el Coach de forma continua.",
-    signupLabel: "Crear cuenta y continuar al mensual",
-    memberLabel: "Continuar con plan mensual",
-    memberCopy: "Tu cuenta ya existe. Solo falta abrir el plan mensual para activar tu Coach."
+    name: "Plan Equipo de $50",
+    copy: "Tú y hasta 2 subcuentas: 150 minutos de voz y 15 demos en la nube al mes para todos.",
+    signupLabel: "Crear cuenta y continuar al plan Equipo",
+    memberLabel: "Continuar con el plan Equipo",
+    memberCopy: "Tu cuenta ya existe. Solo falta abrir el plan Equipo para activar tu Coach."
   },
   annual: {
-    name: "Plan anual de $500",
-    copy: "Acceso completo por 12 meses. Ahorras 2 meses al pagar anual.",
+    name: "Plan Equipo anual de $500",
+    copy: "Todo lo del plan Equipo por 12 meses. Ahorras 2 meses al pagar anual.",
     signupLabel: "Crear cuenta y continuar al anual",
-    memberLabel: "Continuar con plan anual",
+    memberLabel: "Continuar con el plan anual",
     memberCopy: "Tu cuenta ya existe. Solo falta abrir el plan anual para activar tu Coach."
+  },
+  distribuidor: {
+    name: "Plan Distribuidor de $100",
+    copy: "Tú y hasta 5 subcuentas: 350 minutos de voz y 40 demos en la nube al mes para todos.",
+    signupLabel: "Crear cuenta y continuar al plan Distribuidor",
+    memberLabel: "Continuar con el plan Distribuidor",
+    memberCopy: "Tu cuenta ya existe. Solo falta abrir el plan Distribuidor para activar tu Coach."
   }
 };
 const ORDER_CALC_PRODUCT_COUNT = 3;
@@ -16614,6 +16628,12 @@ async function initPlanPage() {
   const user = me.user || null;
   updateAuthTargets(user);
   let selectedPlan = "monthly";
+  // Básico y Distribuidor aparecen solo cuando ya tienen precio en Stripe.
+  Promise.resolve(globalThis.fetch?.("/api/coach/planes-disponibles", { credentials: "same-origin" }))
+    .then(response => response?.ok ? response.json() : null).then(data => {
+    const available = Array.isArray(data?.plans) ? data.plans : [];
+    document.querySelectorAll("[data-plan-optional]").forEach(card => { card.hidden = !available.includes(card.dataset.plan); });
+  }).catch(() => {});
 
   function getPlanConfig(plan) {
     return COACH_PLAN_CONFIG[plan] || COACH_PLAN_CONFIG.monthly;

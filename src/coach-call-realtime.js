@@ -73,7 +73,10 @@ export function callSessionConfig(env, { name = '', zone = 'America/Chicago', no
 // socket: el WebSocket de Twilio ({ send, close, on }). claim(callSid, token) → la llamada verificada, una vez.
 // talk(from, text, history) → la respuesta del agente ({ text, options, copied }) o null si el número ya no está vinculado.
 // spoken(answer) → el texto para decir en voz. Open(url, options) abre el WebSocket hacia OpenAI.
-export function createRealtimeCallSession(socket, { claim, talk, spoken, env = process.env, Open, now = Date.now, limit = 30 * MINUTE, startWithin = 10_000, idleLimit = IDLE_LIMIT }) {
+// meter (opcional): la bolsa de minutos del plan. start(call) → { ok, callId }; finish(callId, segundos) al colgar.
+// Sin minutos en la bolsa, la llamada sigue con el Coach clásico (más barato), no con la voz directa.
+export function createRealtimeCallSession(socket, { claim, talk, spoken, env = process.env, Open, now = Date.now, limit = 30 * MINUTE, startWithin = 10_000, idleLimit = IDLE_LIMIT, meter = null }) {
+  let meterCall = '', meterStart = 0;
   let call = null, streamSid = '', ai = null, closing = false, timer = null, opened = false, greeted = false;
   let lastItem = '', responseStart = null, latest = 0, marks = [], responding = false, waiting = null, lastRequested = null;
   let lastActivity = now(), watchdog = null, keypadBusy = Promise.resolve();
@@ -210,6 +213,26 @@ export function createRealtimeCallSession(socket, { claim, talk, spoken, env = p
     ai.on('close', () => { if (!closing) fallback('socket closed'); });
   }
 
+  // Arranca la voz directa: tope de duración, vigilante de silencio y conexión con OpenAI.
+  function begin() {
+    timer = setTimeout(() => {
+      respond({ instructions: 'Eres tu Coach de TEC. Dile en español que ya llevan un buen rato, despídete en una frase y usa terminar_llamada.' });
+      // Si no se despide en un minuto (p. ej. le siguen hablando), se cuelga de todos modos.
+      const hard = setTimeout(() => { if (!closing) { log('Direct voice hard limit'); hangUp(); socket.close(); } }, MINUTE);
+      hard.unref?.();
+    }, limit);
+    timer.unref?.();
+    // Sin voz de nadie por 2 minutos (teléfono olvidado en el bolsillo): se despide y cuelga.
+    watchdog = setInterval(() => {
+      if (closing || !opened || now() - lastActivity < idleLimit) return;
+      log('Direct voice idle hang-up');
+      hangUp();
+      socket.close();
+    }, 15_000);
+    watchdog.unref?.();
+    open();
+  }
+
   const unclaimed = setTimeout(() => { if (!call) socket.close(); }, startWithin);
   unclaimed.unref?.();
   socket.on('message', raw => {
@@ -225,22 +248,14 @@ export function createRealtimeCallSession(socket, { claim, talk, spoken, env = p
       const count = (dailyCalls.get(key) || 0) + 1;
       dailyCalls.set(key, count);
       if (count > CALLS_PER_DAY) { call.ending = 'fallback'; log('Direct voice daily cap reached'); socket.close(); return; }
-      timer = setTimeout(() => {
-        respond({ instructions: 'Eres tu Coach de TEC. Dile en español que ya llevan un buen rato, despídete en una frase y usa terminar_llamada.' });
-        // Si no se despide en un minuto (p. ej. le siguen hablando), se cuelga de todos modos.
-        const hard = setTimeout(() => { if (!closing) { log('Direct voice hard limit'); hangUp(); socket.close(); } }, MINUTE);
-        hard.unref?.();
-      }, limit);
-      timer.unref?.();
-      // Sin voz de nadie por 2 minutos (teléfono olvidado en el bolsillo): se despide y cuelga.
-      watchdog = setInterval(() => {
-        if (closing || !opened || now() - lastActivity < idleLimit) return;
-        log('Direct voice idle hang-up');
-        hangUp();
-        socket.close();
-      }, 15_000);
-      watchdog.unref?.();
-      open();
+      if (!meter) { begin(); return; }
+      const started = call;
+      Promise.resolve().then(() => meter.start(started)).then(taken => {
+        if (closing) { if (taken?.ok) meter.finish(taken.callId, 0); return; }
+        if (!taken?.ok) { started.ending = 'fallback'; log('Plan voice minutes used up'); socket.close(); return; }
+        meterCall = taken.callId; meterStart = now();
+        begin();
+      }, () => { started.ending = 'fallback'; socket.close(); });
       return;
     }
     if (!call) return;
@@ -272,6 +287,7 @@ export function createRealtimeCallSession(socket, { claim, talk, spoken, env = p
   });
   socket.on('close', () => {
     clearTimeout(unclaimed); clearTimeout(timer); clearInterval(watchdog);
+    if (meterCall) { const id = meterCall; meterCall = ''; Promise.resolve().then(() => meter.finish(id, (now() - meterStart) / 1000)).catch(() => {}); }
     closing = true;
     try { ai?.close(); } catch {}
   });

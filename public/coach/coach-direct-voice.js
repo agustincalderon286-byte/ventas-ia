@@ -3,7 +3,7 @@
   // Llamada en vivo con tu Coach de TEC: el teléfono habla directo con la voz de OpenAI (WebRTC). Un toque llama y otro
   // cuelga; se le puede interrumpir. Cuando hace falta un dato o una acción, la voz pide «consultar_coach» y aquí
   // se manda esa pregunta al chat normal del Coach, que contesta con sus herramientas y deja sus botones en el chat.
-  const PATH = '/api/coach/voz-directa/llamada';
+  const PATH = '/api/coach/voz-directa/llamada', END_PATH = '/api/coach/voz-directa/fin';
   const MAX_CALL_MS = 15 * 60 * 1000, IDLE_MS = 2 * 60 * 1000, AWAY_MS = 2 * 60 * 1000;
   const VOICE_KEY = 'tec-direct-voice';
   const VOICES = [['marin', 'Marin (mujer)'], ['cedar', 'Cedar'], ['ash', 'Ash'], ['echo', 'Echo'], ['verse', 'Verse'], ['ballad', 'Ballad']];
@@ -24,7 +24,7 @@
     const nativeCall = window.webkit?.messageHandlers?.tecCall || null;
     if (!nativeCall && (!window.RTCPeerConnection || !navigator.mediaDevices?.getUserMedia)) return null;
     let phase = 'idle', pc = null, channel = null, stream = null, player = null, wakeLock = null;
-    let startedAt = 0, lastActivity = 0, hiddenAt = 0, timer = null, token = 0, voice = storedVoice();
+    let callId = '', startedAt = 0, lastActivity = 0, hiddenAt = 0, timer = null, token = 0, voice = storedVoice();
     let caption = '', statusText = '', notice = '', toolRunning = false, toolsInFlight = 0, heardTimer = null, meterStop = () => {};
     let demoRecording = document.documentElement?.dataset?.tecDemoRecording === 'true';
     const handledCalls = new Set(), controls = [];
@@ -70,8 +70,17 @@
 
     function audioSession(type) { try { if (navigator.audioSession && navigator.audioSession.type !== type) navigator.audioSession.type = type; } catch {} }
 
+    // Al colgar se avisa cuánto duró para devolver a la bolsa del plan los minutos apartados que no se usaron.
+    function reportEnd() {
+      if (!startedAt && !callId) return;
+      const body = JSON.stringify({ callId, seconds: startedAt ? Math.round((Date.now() - startedAt) / 1000) : 0 });
+      callId = '';
+      try { fetch(END_PATH, { method: 'POST', credentials: 'same-origin', keepalive: true, headers: { 'Content-Type': 'application/json' }, body }).catch(() => {}); } catch {}
+    }
+
     function hangup(message = '', { fromNative = false } = {}) {
       if (nativeCall) window.TecCoachAvatar?.hold?.(false);
+      if (phase !== 'idle' || callId) reportEnd();
       if (nativeCall && !fromNative && phase !== 'idle') nativeCall.postMessage({ action: 'hangup' }).catch(() => {});
       token++;
       window.clearInterval(timer); timer = null;
@@ -282,6 +291,7 @@
           },
           body: offer.sdp
         });
+        callId = response.headers.get('X-TEC-Call-ID') || '';
         if (!response.ok) {
           const data = await response.json().catch(() => ({}));
           throw new Error(data.error || 'No pude conectar la llamada. Vuelve a intentarlo.');

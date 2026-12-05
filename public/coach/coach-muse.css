@@ -140,3 +140,12 @@ html[data-tec-muse-style] .coach-app-body.tec-compact-page{padding-top:env(safe-
   .muse-connect-button{grid-column:auto;width:auto;min-height:44px;padding:8px 16px;white-space:nowrap}
   .muse-connect-done{grid-column:auto;white-space:nowrap}
 }
+/* Tu plan y la bolsa del mes, arriba de «Más». */
+.muse-plan{display:grid;gap:8px;margin:0 0 12px;padding:12px 14px;border:1px solid #d5e0ed;border-radius:16px;background:#f6f9fc}
+.muse-plan-name{margin:0;font-size:.95rem;color:#102b4e}
+.muse-plan-wait,.muse-plan-note{margin:0;font-size:.8rem;color:#5d7287;line-height:1.4}
+.muse-plan-row{display:grid;grid-template-columns:1fr auto;gap:2px 8px;font-size:.84rem;color:#314b65}
+.muse-plan-row strong{color:#102b4e}
+.muse-plan-bar{grid-column:1/-1;height:6px;border-radius:3px;background:#e3e9f1;overflow:hidden}
+.muse-plan-bar i{display:block;height:100%;background:#1d7a4f;border-radius:3px}
+.muse-plan-row.is-low .muse-plan-bar i{background:#bf253d}
