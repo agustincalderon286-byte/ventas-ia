@@ -55,7 +55,30 @@ export function missingConnections(trace) {
   const services=[...new Set(steps.map(step=>connectionServices[agentTools.find(tool=>tool.name===step.name)?.source]).filter(Boolean))];
   return {services,reconnect:steps.some(step=>step.estado==='renovar_permiso')};
 }
-const claimsDisconnected = /\b(?:no (?:tengo|tienes|cuento con|hay|esta|estan|puedo acceder)|sin|falta) [^.\n]{0,40}\b(?:conect\w*|conexion(?:es)?|acceso|vinculad\w*)\b/;
+// «Conecta mi hoja», «reconectar Google Sheets», «renueva el permiso del calendario»: la tarjeta sale en el chat sin
+// pasar por el modelo. «Mándamelo aquí» justo después de pedirlo también cuenta. Solo verbos de pedir, nunca
+// «¿está conectada?» (eso lo contesta el asistente con estado_conexiones).
+const connectVerb = /\b(?:re)?conect(?:a|ar|ala|arla|alo|arlo|ame|o|e)\b|\b(?:vincul|autoriz)(?:a|ar|ala|arla|o|e)\b|\b(?:renov(?:ar|ame)?|renuev(?:a|ame|e))(?: (?:el|mi|los|mis))? permisos?\b/;
+const connectServiceWords = [['sheets',/\b(?:sheets?|hojas?(?: tec| de (?:google|calculo|referidos))?|4 en 14)\b/],
+  ['calendar',/\b(?:calendario|calendar)\b/],['gmail',/\b(?:gmail|mi correo|correo de google)\b/],['contacts',/\bcontactos\b/]];
+const connectFollowUp = /\b(?:mandame\w*|enviame\w*|pasame\w*|ponme\w*|dame\w*|aqui|por aqui|en el chat|el enlace|el link|la liga|la tarjeta|el boton)\b/;
+export function connectRequest(text, previous = '') {
+  const asked=fold(text).slice(0,300), before=fold(previous).slice(0,300);
+  const services=value=>connectServiceWords.filter(([,words])=>words.test(value)).map(([id])=>id);
+  const direct=connectVerb.test(asked) ? services(asked) : [];
+  const followed=!direct.length && asked.length<=60 && connectFollowUp.test(asked) && connectVerb.test(before) ? services(before) : [];
+  const found=direct.length ? direct : followed;
+  if (!found.length) return null;
+  return {services:found,reconnect:/\b(?:reconect|renov|renuev)\w*/.test(direct.length ? asked : before)};
+}
+const connectNames = {sheets:'tu hoja de Google',calendar:'tu calendario de Google',gmail:'tu correo de Gmail',contacts:'tus contactos de Google'};
+export function connectReply({services,reconnect}) {
+  const names=services.map(id=>connectNames[id]);
+  const list=names.length>1 ? names.slice(0,-1).join(', ')+' y '+names.at(-1) : names[0];
+  return 'Aquí lo tienes para '+(reconnect ? 'volver a conectar ' : 'conectar ')+list+'. Toca el botón de abajo, autoriza en Google y regresas a este chat.'+
+    (services.includes('sheets') ? ' Si Google te pide elegir el archivo, escoge tu Hoja TEC.' : '');
+}
+const claimsDisconnected =/\b(?:no (?:tengo|tienes|cuento con|hay|esta|estan|puedo acceder)|sin|falta) [^.\n]{0,40}\b(?:conect\w*|conexion(?:es)?|acceso|vinculad\w*)\b/;
 const fold = value => String(value || '').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
 
 // Lo que el vendedor tiene en la app en este momento: el paso de la demostración que marcó con «Estoy aquí»,
@@ -204,6 +227,14 @@ export function createSellerAgent({config,bindTools,memory,plans,mailContext,inb
       if (!await budget.allow(owner)) return reply('Este mes ya usaste todo el asistente conectado a tus cuentas (citas, hoja y correo). Te sigo ayudando con consejos y el catálogo; tus cuentas se vuelven a consultar el próximo mes.');
       const record=await memory.load(scope);
       const state={turns:[],refs:{},secrets:{},labels:{},...record?.data};
+      // Pedir conectar una cuenta no necesita al modelo: la tarjeta para conectarla sale aquí mismo.
+      const connect=connectRequest(text,state.turns.at(-1)?.user);
+      if (connect) {
+        const answer=connectReply(connect);
+        const turns=[...state.turns,{user:text.trim().slice(0,600),assistant:answer}].slice(-3);
+        await memory.save(scope,record?.revision,{...state,turns}).catch(()=>null);
+        return reply(answer,[{type:'connections',label:'Mis conexiones',...connect}]);
+      }
       const refs={...state.refs};
       const actor={owner,session,email:auth.user.email,name:String(auth.user.name || '').trim(),zone,current,now};
       // Propuesta propia que el vendedor tiene a la vista y aún no confirma: se puede corregir o ampliar.

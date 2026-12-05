@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import express from 'express';
 import { runAgentLoop } from '../src/coach-agent-loop.js';
-import { workingStatus, missingConnections } from '../src/coach-agent-seller.js';
+import { workingStatus, missingConnections, connectRequest, connectReply } from '../src/coach-agent-seller.js';
 import { CHAT_CONNECT_COOKIE, chatConnectRequest, chatConnectReturn, museStyleAllowed, sendChatConnectPage } from '../src/coach-chat-connect.js';
 
 const read = path => fs.readFileSync(new URL('../' + path, import.meta.url), 'utf8');
@@ -45,6 +45,21 @@ test('la conexión que falta sale de la herramienta que no pudo leer', () => {
   assert.deepEqual(missingConnections([{ name: 'leer_bandeja', estado: 'sin_conexion' }, { name: 'consultar_agenda', estado: 'ok' }]), { services: ['gmail'], reconnect: false });
   assert.deepEqual(missingConnections([{ name: 'buscar_contactos', estado: 'renovar_permiso' }]), { services: ['contacts'], reconnect: true });
   assert.deepEqual(missingConnections([]), { services: [], reconnect: false });
+});
+
+test('pedir conectar una cuenta saca la tarjeta en el chat, también con «mándamelo aquí»', () => {
+  assert.deepEqual(connectRequest('¿Qué debo hacer para conectar Google Sheets?'), { services: ['sheets'], reconnect: false });
+  assert.deepEqual(connectRequest('Mándamelo aquí', 'Cómo reconecto mi hoja de google sheets'), { services: ['sheets'], reconnect: true });
+  assert.deepEqual(connectRequest('renueva el permiso del calendario'), { services: ['calendar'], reconnect: true });
+  assert.deepEqual(connectRequest('conecta mi calendario y mi correo'), { services: ['calendar', 'gmail'], reconnect: false });
+  // No es pedir conexión: preguntar el estado, mandar el enlace de la hoja o consejos de venta.
+  assert.equal(connectRequest('¿Está conectada mi hoja?'), null);
+  assert.equal(connectRequest('Mándame el enlace de la hoja'), null);
+  assert.equal(connectRequest('¿Cómo conecto con el cliente por correo?'), null);
+  assert.equal(connectRequest('Mándamelo aquí', '¿Qué citas tengo mañana?'), null);
+  assert.equal(connectRequest('Mándamelo aquí por favor, con todos los detalles de la cita de mañana y la dirección', 'conecta mi hoja'), null);
+  assert.match(connectReply({ services: ['sheets'], reconnect: true }), /^Aquí lo tienes para volver a conectar tu hoja de Google\. .*Hoja TEC/);
+  assert.match(connectReply({ services: ['calendar', 'gmail'], reconnect: false }), /conectar tu calendario de Google y tu correo de Gmail\./);
 });
 
 test('conectar desde el chat solo abre servicios válidos y disponibles para la cuenta', () => {

@@ -535,3 +535,15 @@ test('preguntas sobre sus propias ventas o agenda no se van al Coach del catálo
     assert.equal(catalogOnly(q), false, q);
   for (const q of ['¿Cuánto cuesta la Power Blender?','¿Qué garantía tienen las ollas?']) assert.equal(catalogOnly(q), true, q);
 });
+
+test('pedir conectar la hoja da la tarjeta en el chat sin llamar al modelo, y «mándamelo aquí» también',async()=>{
+  let calls=0;
+  const {ask,saved,charged}=seller({stored:{revision:'rev1',data:{turns:[{user:'como reconecto mi hoja de google sheets',assistant:'Abre Mis conexiones.'}]}},
+    run:async()=>{calls++;return done('no');}});
+  const reply=await ask('Mándamelo aquí');
+  assert.equal(calls,0);
+  assert.deepEqual(charged,[]);
+  assert.deepEqual(reply.coachHelpActions,[{type:'connections',label:'Mis conexiones',services:['sheets'],reconnect:true}]);
+  assert.match(reply.respuesta,/^Aquí lo tienes para volver a conectar tu hoja de Google\./);
+  assert.equal(saved[0].data.turns.at(-1).user,'Mándamelo aquí');
+});
