@@ -25,7 +25,7 @@
     if (!nativeCall && (!window.RTCPeerConnection || !navigator.mediaDevices?.getUserMedia)) return null;
     let phase = 'idle', pc = null, channel = null, stream = null, player = null, wakeLock = null;
     let startedAt = 0, lastActivity = 0, hiddenAt = 0, timer = null, token = 0, voice = storedVoice();
-    let caption = '', statusText = '', notice = '', toolRunning = false, heardTimer = null, meterStop = () => {};
+    let caption = '', statusText = '', notice = '', toolRunning = false, toolsInFlight = 0, heardTimer = null, meterStop = () => {};
     let demoRecording = document.documentElement?.dataset?.tecDemoRecording === 'true';
     const handledCalls = new Set(), controls = [];
 
@@ -58,9 +58,12 @@
     const send = event => { if (channel?.readyState === 'open') channel.send(JSON.stringify(event)); };
     // OpenAI acepta una sola respuesta a la vez: si el Coach sigue hablando, la siguiente espera a que termine
     // para no perder lo que trajo una consulta.
-    let responding = false, waiting = null;
+    let responding = false, waiting = null, lastRequested = null;
     function respond(response) {
       if (responding) { waiting = response || waiting || {}; return; }
+      lastRequested = response || {};
+      // Solo cuenta como «en curso» si de verdad salió; si el canal no está abierto, se pide al abrir.
+      if (channel?.readyState !== 'open') { waiting = lastRequested; return; }
       responding = true;
       send(response ? { type: 'response.create', response } : { type: 'response.create' });
     }
@@ -81,7 +84,7 @@
       wakeLock?.release().catch(() => {});
       pc = channel = stream = player = wakeLock = null;
       const wasLive = phase !== 'idle';
-      phase = 'idle'; caption = ''; statusText = ''; startedAt = 0; toolRunning = false; handledCalls.clear(); responding = false; waiting = null;
+      phase = 'idle'; caption = ''; statusText = ''; startedAt = 0; toolRunning = false; toolsInFlight = 0; handledCalls.clear(); responding = false; waiting = null; lastRequested = null;
       notice = message;
       if (wasLive) avatar('esperando');
       audioSession('auto');
@@ -94,7 +97,7 @@
       const calls = items.filter(item => item?.type === 'function_call' && item.call_id && !handledCalls.has(item.call_id));
       if (!calls.length) return;
       const mine = token;
-      toolRunning = true; lastActivity = Date.now();
+      toolsInFlight += 1; toolRunning = true; lastActivity = Date.now();
       for (const call of calls) {
         handledCalls.add(call.call_id);
         let question = '';
@@ -115,7 +118,8 @@
         if (mine !== token) return;
         send({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: call.call_id, output: JSON.stringify(output) } });
       }
-      toolRunning = false; lastActivity = Date.now();
+      // Con dos consultas a la vez, «revisando» sigue hasta que terminen las dos.
+      toolsInFlight = Math.max(0, toolsInFlight - 1); toolRunning = toolsInFlight > 0; lastActivity = Date.now();
       respond();
       status('Tu Coach está hablando');
     }
@@ -160,7 +164,7 @@
           // La transcripción de lo que dice el vendedor es solo un subtítulo: si falla, la llamada sigue.
           if (event.error?.event_id === TRANSCRIPTION_EVENT) break;
           // Pidió una respuesta mientras otra seguía: se vuelve a pedir en cuanto termine.
-          if (event.error?.code === 'conversation_already_has_active_response') { responding = true; waiting ||= {}; break; }
+          if (event.error?.code === 'conversation_already_has_active_response') { responding = true; waiting ||= lastRequested || {}; break; }
           console.warn('Voz directa', event.error?.code || event.error?.type || 'error');
           break;
       }
@@ -255,7 +259,12 @@
           if (resumeText) {
             send({ type: 'conversation.item.create', item: { type: 'message', role: 'user', content: [{ type: 'input_text', text: String(resumeText).slice(0, 1500) }] } });
             respond();
-          } else respond({ instructions: 'Saluda al vendedor por su nombre en una sola frase corta y pregúntale en qué le ayudas.' });
+          } else {
+            // El saludo va como indicación aparte: si fuera «instructions» de la respuesta, reemplazaría las del Coach
+            // (su nombre, su voz y sus reglas) y saldría «[tu nombre]».
+            send({ type: 'conversation.item.create', item: { type: 'message', role: 'system', content: [{ type: 'input_text', text: 'La llamada acaba de empezar: saluda al vendedor por su nombre en una sola frase corta y pregúntale en qué le ayudas.' }] } });
+            respond();
+          }
           status('Tu Coach está hablando');
           keepAwake(mine);
           timer = window.setInterval(tick, 1000);

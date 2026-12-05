@@ -118,7 +118,8 @@ export function registerCoachDirectVoice(app, { requireActive, switched = () => 
     const count = usage.get(key) || 0;
     if (count >= MAX_CALLS_PER_DAY) { res.status(429).json({ error: 'Por hoy ya usaste todas las llamadas en vivo. Puedes escribirle o mandarle audio al Coach.' }); return null; }
     usage.set(key, count + 1);
-    return { auth, userId, release: () => usage.set(key, count) };
+    // Si la llamada no arrancó, se devuelve solo esta (sin borrar las que empezaron al mismo tiempo).
+    return { auth, userId, release: () => usage.set(key, Math.max(0, (usage.get(key) || 1) - 1)) };
   }
   app.post(DIRECT_VOICE_PATH, sdpBody, async (req, res) => {
     const sdp = typeof req.body === 'string' ? req.body : '';

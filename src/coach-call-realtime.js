@@ -158,7 +158,8 @@ export function createRealtimeCallSession(socket, { claim, talk, spoken, env = p
         greeted = true;
         lastActivity = now();
         toTwilio({ event: 'media', streamSid, media: { payload: event.delta } });
-        if (responseStart === null) responseStart = latest;
+        // Cada respuesta nueva se mide desde su propio inicio, para recortar bien si el vendedor la interrumpe.
+        if (responseStart === null || (event.item_id && event.item_id !== lastItem)) responseStart = latest;
         if (event.item_id) lastItem = event.item_id;
         toTwilio({ event: 'mark', streamSid, mark: { name: 'r' } });
         marks.push('r');
