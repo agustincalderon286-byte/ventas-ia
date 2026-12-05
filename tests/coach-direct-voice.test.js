@@ -168,7 +168,13 @@ test('la app de iPhone recibe una llave de 2 minutos con la sesión que fija el 
     const post = (headers = {}) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-TEC-Account-ID': 'u1', ...headers }, body: JSON.stringify({ timeZone: 'America/Chicago', voice: 'marin' }) });
     const response = await post();
     assert.equal(response.status, 200);
-    assert.deepEqual(await response.json(), { value: 'ek_prueba', expiresAt: 1765000000, model: 'gpt-realtime-2.1' });
+    const reply = await response.json();
+    assert.deepEqual({ ...reply, session: undefined }, { value: 'ek_prueba', expiresAt: 1765000000, model: 'gpt-realtime-2.1', session: undefined });
+    // La app vuelve a mandar la sesión al conectar: sin el modelo (no se cambia a media sesión).
+    assert.equal(reply.session.type, 'realtime');
+    assert.equal(reply.session.model, undefined);
+    assert.equal(reply.session.audio.output.voice, 'marin');
+    assert.match(reply.session.instructions, /Vendedor Prueba/);
     assert.equal(calls[0].url, 'https://api.openai.com/v1/realtime/client_secrets');
     assert.equal(calls[0].init.headers.Authorization, 'Bearer sk-test');
     const body = JSON.parse(calls[0].init.body);
@@ -191,4 +197,21 @@ test('dentro de la app de iPhone la llamada la hace la app y la página solo la 
   assert.match(client, /if \(phase !== 'idle' && !nativeCall\) hangup\(''\)/);
   assert.match(client, /if \(phase !== 'idle' && !nativeCall\) hangup\('Colgué al cerrar el Coach\.'\)/);
   assert.match(app, /chatSession: \(\) => \(\{ sessionId: getCoachChatSessionId\(\), visitorId: getCoachVisitorId\(\) \}\)/);
+});
+
+test('los avisos de la app durante la llamada solo guardan datos técnicos y tienen tope', async () => {
+  const app = express();
+  const logged = [];
+  const original = console.info;
+  console.info = (...args) => { if (args[0] === 'Coach native call') logged.push(args); };
+  registerCoachDirectVoice(app, { requireActive: async () => ({ user: SELLER }), env: { OPENAI_API_KEY: 'sk', COACH_DIRECT_VOICE_EMAILS: 'vendedor@example.invalid' }, now: () => new Date('2026-12-05T18:00:00Z') });
+  const server = app.listen(0);
+  await new Promise(resolve => server.once('listening', resolve));
+  try {
+    const url = `http://127.0.0.1:${server.address().port}/api/coach/voz-directa/diagnostico`;
+    const post = (body, account = 'u1') => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-TEC-Account-ID': account }, body: JSON.stringify(body) });
+    assert.equal((await post({ stage: 'audio<script>', detail: { running: true, rate: 48000, route: 'Speaker', 'mal nombre': 'x', nested: { a: 1 }, texto: 'a'.repeat(200) } })).status, 200);
+    assert.deepEqual(logged[0], ['Coach native call', 'audioscript', { running: true, rate: 48000, route: 'Speaker', texto: 'a'.repeat(60) }]);
+    assert.equal((await post({ stage: 'x' }, 'otra')).status, 403);
+  } finally { console.info = original; server.close(); }
 });

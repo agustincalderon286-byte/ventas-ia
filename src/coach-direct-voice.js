@@ -150,6 +150,30 @@ export function registerCoachDirectVoice(app, { requireActive, switched = () => 
     }
   });
 
+  // Avisos de la app durante la llamada para encontrar fallas (sin nombres, teléfonos ni lo que se habla).
+  const diagnostics = new Map();
+  app.post('/api/coach/voz-directa/diagnostico', express.json({ limit: '2kb' }), async (req, res) => {
+    const auth = await requireActive(req, res);
+    if (!auth) return;
+    const userId = String(auth.user._id);
+    if (req.get('X-TEC-Account-ID') !== userId || !directVoiceAllowed(env, auth.user.email)) return res.status(403).json({ error: 'No permitido.' });
+    const minute = Math.floor(now().getTime() / 60000), key = userId + ':' + minute;
+    for (const stored of diagnostics.keys()) if (!stored.endsWith(':' + minute)) diagnostics.delete(stored);
+    const count = (diagnostics.get(key) || 0) + 1;
+    diagnostics.set(key, count);
+    if (count > 60) return res.status(429).json({ ok: false });
+    const stage = String(req.body?.stage || '').replace(/[^a-z0-9-]/gi, '').slice(0, 40);
+    const detail = {};
+    for (const [name, value] of Object.entries(req.body?.detail || {}).slice(0, 12)) {
+      if (!/^[a-z][a-z0-9]{0,24}$/i.test(name)) continue;
+      if (typeof value === 'number' && Number.isFinite(value)) detail[name] = Math.round(value * 100) / 100;
+      else if (typeof value === 'boolean') detail[name] = value;
+      else if (typeof value === 'string') detail[name] = value.replace(/[^\w .:/-]/g, '').slice(0, 60);
+    }
+    console.info('Coach native call', stage, detail);
+    res.json({ ok: true });
+  });
+
   // Llave de 2 minutos para que la app de iPhone abra la llamada directo con OpenAI. La sesión (instrucciones,
   // voz y herramienta) la fija el servidor dentro de la llave; la app no la puede cambiar por otra cuenta.
   app.post(DIRECT_VOICE_KEY_PATH, express.json({ limit: '4kb' }), async (req, res) => {
@@ -174,7 +198,9 @@ export function registerCoachDirectVoice(app, { requireActive, switched = () => 
         return res.status(502).json({ error: 'OpenAI no aceptó la llamada en este momento. Vuelve a intentarlo.' });
       }
       console.info('Coach native voice key', { model: session.model, voice: session.audio.output.voice });
-      res.json({ value, expiresAt: Number(data.expires_at) || 0, model: session.model });
+      // La app vuelve a mandar esta sesión al conectar, por si la llave no la aplicó (instrucciones, voz y herramienta).
+      const { model, ...sessionUpdate } = session;
+      res.json({ value, expiresAt: Number(data.expires_at) || 0, model: session.model, session: sessionUpdate });
     } catch (error) {
       console.warn('Coach native voice key unavailable', { code: error.code || error.name });
       admitted.release();

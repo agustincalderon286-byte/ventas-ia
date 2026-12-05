@@ -305,7 +305,8 @@
       panel.className = 'coach-live-panel'; panel.hidden = true;
       const head = document.createElement('div'); head.className = 'coach-live-head';
       // Piloto «Tu día»: el androide aparece grande en la llamada.
-      if (window.TecCoachMuse?.enabled && window.TecCoachAvatar) panel.append(window.TecCoachAvatar.create({ size: 96, className: 'coach-live-avatar' }));
+      // En la app de iPhone el androide ya está en el círculo de la app; aquí no se repite.
+      if (window.TecCoachMuse?.enabled && window.TecCoachAvatar && !nativeCall) panel.append(window.TecCoachAvatar.create({ size: 96, className: 'coach-live-avatar' }));
       const dot = document.createElement('span'); dot.className = 'coach-live-dot'; dot.setAttribute('aria-hidden', 'true');
       const state = document.createElement('span'); state.className = 'coach-live-state'; state.setAttribute('role', 'status'); state.setAttribute('aria-live', 'polite');
       const time = document.createElement('span'); time.className = 'coach-live-time'; time.setAttribute('aria-hidden', 'true');
