@@ -81,6 +81,8 @@ export async function runAgentLoop({model='gpt-6.2-sol', instructions, input, to
       // Las herramientas que corre OpenAI también cuentan como consultadas (la revisión de la respuesta las ve).
       if (item?.type==='code_interpreter_call') { containers.add(String(item.container_id || item.id || containers.size)); trace.push({name:'calculadora',args:null,estado:'ok'}); }
       if (item?.type==='web_search_call') { usage.searches++; trace.push({name:'buscar_en_internet',args:null,estado:item.status==='failed' ? 'fallo' : 'ok'}); }
+      // Zapier (MCP): cada acción cuenta como consultada; el nombre de la acción no lleva datos del vendedor.
+      if (item?.type==='mcp_call') trace.push({name:'zapier',args:null,estado:item.error ? 'fallo' : 'ok'});
     }
     usage.containers=containers.size;
     // Entrega el consumo acumulado incluso si un paso posterior no termina.

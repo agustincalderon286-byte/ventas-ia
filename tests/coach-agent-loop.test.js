@@ -570,3 +570,18 @@ test('lugares y flyers: solo el piloto de marketing ve esas herramientas, y el c
   await seller({config:{marketingPilot:['otra@example.invalid']},run:async options=>{names.push(options.tools.map(tool=>tool.name));return done('Hola.');}}).ask('hola');
   assert.ok(!names[0].includes('crear_flyer') && !names[0].includes('buscar_lugares'));
 });
+
+test('Zapier: el Coach lo recibe solo en la cuenta del experimento, con la regla de preguntar antes de enviar, y su acción cuenta como hecha',async()=>{
+  const seen=[];
+  const zapier={url:'https://mcp.zapier.com/api/mcp/s/x/mcp',token:'',emails:['a@example.invalid']};
+  const run=async options=>{seen.push(options);return done('Listo, ya lo mandé.',[{name:'zapier',args:null,estado:'ok'}]);};
+  const reply=await seller({config:{zapier},run}).ask('manda el resumen a mi equipo por slack');
+  assert.equal(seen.length,1,'con una acción de Zapier, «ya lo mandé» no se corrige');
+  assert.equal(seen[0].hosted.at(-1).type,'mcp');
+  assert.ok(seen[0].input.some(item=>item.role==='developer' && /espera a que te diga que sí/.test(item.content)));
+  assert.match(reply.respuesta,/^Listo, ya lo mandé\./);
+  seen.length=0;
+  await seller({config:{zapier:{...zapier,emails:['otra@example.invalid']}},run}).ask('manda el resumen');
+  assert.ok(!seen[0].hosted.some(tool=>tool.type==='mcp'));
+  assert.ok(!seen[0].input.some(item=>item.role==='developer' && /Zapier/.test(item.content)));
+});

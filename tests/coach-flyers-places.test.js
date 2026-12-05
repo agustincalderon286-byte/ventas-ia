@@ -147,3 +147,27 @@ test('la tarjeta del flyer se carga en la app y no usa emojis ni logos de otras 
   assert.match(card, /Distribuidor independiente/);
   assert.doesNotMatch(card, /Royal Prestige|\p{Extended_Pictographic}/u);
 });
+
+test('Zapier: solo un servidor de Zapier por https, solo para las cuentas listadas, y su clave no sale en el texto', async () => {
+  const { zapierConfig, zapierAllowed, zapierTool } = await import('../src/coach-zapier.js');
+  const config = zapierConfig({ COACH_ZAPIER_MCP_URL: 'https://mcp.zapier.com/api/mcp/s/secreto/mcp', COACH_ZAPIER_MCP_TOKEN: 'tok', COACH_ZAPIER_EMAILS: 'A@example.invalid' });
+  assert.equal(zapierAllowed(config, 'a@example.invalid'), true);
+  assert.equal(zapierAllowed(config, 'b@example.invalid'), false);
+  assert.deepEqual(zapierTool(config), { type: 'mcp', server_label: 'zapier', server_description: 'Acciones de Zapier que el vendedor activó en su cuenta.',
+    server_url: 'https://mcp.zapier.com/api/mcp/s/secreto/mcp', require_approval: 'never', headers: { Authorization: 'Bearer tok' } });
+  for (const url of ['http://mcp.zapier.com/x', 'https://zapier.com.evil.test/x', 'https://user:pw@mcp.zapier.com/x', 'no es url'])
+    assert.equal(zapierConfig({ COACH_ZAPIER_MCP_URL: url, COACH_ZAPIER_EMAILS: 'a@example.invalid' }).url, '', url);
+  assert.equal('headers' in zapierTool(zapierConfig({ COACH_ZAPIER_MCP_URL: 'https://mcp.zapier.com/x' })), false);
+});
+
+test('el ciclo anota cada acción de Zapier como hecha o fallida', async () => {
+  const { runAgentLoop } = await import('../src/coach-agent-loop.js');
+  const fetchImpl = async () => ({ ok: true, json: async () => ({ status: 'completed', output: [
+    { type: 'mcp_list_tools', server_label: 'zapier', tools: [] },
+    { type: 'mcp_call', server_label: 'zapier', name: 'slack_send', arguments: '{}', output: 'ok' },
+    { type: 'mcp_call', server_label: 'zapier', name: 'gmail_send', arguments: '{}', error: 'sin permiso' },
+    { type: 'message', content: [{ type: 'output_text', text: 'Hecho.' }] }] }) });
+  const result = await runAgentLoop({ apiKey: 'k', fetchImpl, input: [], instructions: '', tools: [], execute: async () => ({}), hosted: [{ type: 'mcp' }] });
+  assert.equal(result.text, 'Hecho.');
+  assert.deepEqual(result.trace.map(step => [step.name, step.estado]), [['zapier', 'ok'], ['zapier', 'fallo']]);
+});

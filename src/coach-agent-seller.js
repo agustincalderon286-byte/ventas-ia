@@ -12,6 +12,7 @@ import {initialPlan, planView} from './coach-conversation-plan.js';
 import {validTimeZone} from './coach-followup-input.js';
 import {dialNumber} from './coach-postsale.js';
 import {placeDirections} from './coach-places-google.js';
+import {zapierAllowed, zapierTool, zapierNote} from './coach-zapier.js';
 
 const hash = value => createHash('sha256').update(value).digest('hex');
 const direct = auth => !!(auth?.user && auth.session?.tokenHash) &&
@@ -256,12 +257,13 @@ export function createSellerAgent({config,bindTools,memory,plans,mailContext,inb
         '. Si pide corregirla, vuelve a preparar esa parte con los datos nuevos; el resto se conserva. Si pregunta otra cosa, respóndele: la propuesta sigue disponible con su botón.'}] : [];
       const screen=screenNote(body);
       const input=[...state.turns.flatMap(turn=>[{role:'user',content:turn.user},{role:'assistant',content:turn.assistant}]),...openNote,
-        ...(screen ? [{role:'developer',content:screen}] : []),{role:'user',content:text.trim()}];
+        ...(screen ? [{role:'developer',content:screen}] : []),...(zapierAllowed(config.zapier,email) ? [{role:'developer',content:zapierNote}] : []),
+        {role:'user',content:text.trim()}];
       const enabled=tool=>tool===true || (Array.isArray(tool) && tool.includes(email));
-      const calculator=enabled(config.codeTool), web=enabled(config.webTool);
+      const calculator=enabled(config.codeTool), web=enabled(config.webTool), zapier=zapierAllowed(config.zapier,email);
       const instructions=sellerInstructions({name:actor.name,zone,now:now(),calculator,web});
       const hosted=[...(calculator ? [{type:'code_interpreter',container:{type:'auto',memory_limit:'1g'}}] : []),
-        ...(web ? [{type:'web_search'}] : [])];
+        ...(web ? [{type:'web_search'}] : []),...(zapier ? [zapierTool(config.zapier)] : [])];
       const usage={inputTokens:0,cachedInputTokens:0,cacheWriteTokens:0,longCacheWriteTokens:0,outputTokens:0};
       // El consumo se cobra aunque el modelo no termine el turno: el ciclo lo informa tras cada petición.
       const attempt=async extra=>{
@@ -356,8 +358,10 @@ function review(result, state, asked = '') {
   const wantedWrite=asksToWrite.test(fold(asked));
   // Un flyer sí se está creando de verdad: «tu flyer está creado» no es una mentira que corregir.
   const flyer=calls.some(step=>step.name==='crear_flyer' && step.estado==='preparado');
-  const falseClaim=claimsDoneFirstPerson.test(String(result.text || '')) || (!flyer &&
-    (claimsDone.test(text) || claimsDonePlain.test(text)) && (prepared || !calls.some(step=>step.estado==='ok') || (wantedWrite && !prepared)));
+  // Con Zapier el Coach sí puede hacer una acción de verdad: «ya lo mandé» puede ser cierto.
+  const zapierDone=calls.some(step=>step.name==='zapier' && step.estado==='ok');
+  const falseClaim=!zapierDone && (claimsDoneFirstPerson.test(String(result.text || '')) || (!flyer &&
+    (claimsDone.test(text) || claimsDonePlain.test(text)) && (prepared || !calls.some(step=>step.estado==='ok') || (wantedWrite && !prepared))));
   if (falseClaim) {
     return 'Tu respuesta da algo por guardado, agendado o enviado, y tú no puedes hacerlo: solo queda una propuesta que el vendedor confirma con su botón. Si todavía no la preparaste, prepárala ahora. Después corrige tu respuesta y di que quedó lista para que la revise y confirme.';
   }
