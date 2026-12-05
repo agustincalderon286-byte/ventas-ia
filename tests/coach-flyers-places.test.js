@@ -171,3 +171,15 @@ test('el ciclo anota cada acción de Zapier como hecha o fallida', async () => {
   assert.equal(result.text, 'Hecho.');
   assert.deepEqual(result.trace.map(step => [step.name, step.estado]), [['zapier', 'ok'], ['zapier', 'fallo']]);
 });
+
+test('la imagen guardada sale con su tamaño real aunque la memoria de fondo sea más grande', async () => {
+  const pooled = Buffer.from(Buffer.alloc(4000, 7).toString('base64'), 'base64');
+  const big = new Uint8Array(65536); big.set(pooled, 100);
+  const views = [pooled, big.subarray(100, 4100), { _bsontype: 'Binary', buffer: big.subarray(100, 4100), position: 4000 }];
+  for (const image of views) {
+    const flyers = createFlyers({ apiKey: 'k', store: { findOne: () => ({ lean: async () => ({ image, mime: 'image/jpeg' }) }) } });
+    const found = await flyers.image('u1', 'c'.repeat(24));
+    assert.equal(found.image.length, 4000);
+    assert.equal(found.image[0], 7);
+  }
+});

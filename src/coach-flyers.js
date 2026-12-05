@@ -14,6 +14,19 @@ const DAY = 24 * 60 * 60 * 1000;
 const STALE_MS = 4 * 60 * 1000;
 const idPattern = /^[a-f0-9]{24}$/;
 
+// La imagen guardada llega como Buffer, Uint8Array o Binary de MongoDB (con .lean()). Se copia solo su parte usada:
+// el ArrayBuffer de fondo puede ser más grande (Node reparte memoria en bloques de 64 KB).
+function bytes(value) {
+  if (!value) return null;
+  if (Buffer.isBuffer(value)) return value;
+  if (value instanceof Uint8Array) return Buffer.from(value.buffer, value.byteOffset, value.byteLength);
+  if (value._bsontype === 'Binary' && value.buffer instanceof Uint8Array) {
+    const length = Number.isInteger(value.position) ? value.position : value.buffer.byteLength;
+    return Buffer.from(value.buffer.buffer, value.buffer.byteOffset, length);
+  }
+  return null;
+}
+
 const schema = new mongoose.Schema({
   _id: String, owner: { type: String, index: true }, status: String, kind: String,
   fields: { titulo: String, fecha: String, lugar: String, detalles: String, contacto: String, vendedor: String },
@@ -94,7 +107,8 @@ export function createFlyers({ apiKey = process.env.OPENAI_API_KEY, store = Stor
     async image(owner, id) {
       if (!idPattern.test(String(id))) return null;
       const doc = await store.findOne({ _id: id, owner: String(owner), status: 'ready' }, 'image mime').lean();
-      return doc?.image ? { image: Buffer.from(doc.image.buffer || doc.image), mime: doc.mime || 'image/jpeg' } : null;
+      const image = bytes(doc?.image);
+      return image ? { image, mime: doc.mime || 'image/jpeg' } : null;
     },
     register(app, own, allowed) {
       app.get(FLYER_PATH + ':flyer', own(async (req, res, { id, email }) => {
