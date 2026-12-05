@@ -56,7 +56,8 @@ export function flyerPrompt(kind, scene) {
 }
 
 export function createFlyers({ apiKey = process.env.OPENAI_API_KEY, store = Store, fetcher = fetch, now = Date.now,
-  model = process.env.COACH_FLYER_IMAGE_MODEL || 'gpt-image-1', dailyLimit = FLYER_DAILY_LIMIT, log = console.warn } = {}) {
+  // gpt-image-1 se apagó el 23-oct-2026; COACH_FLYER_IMAGE_MODEL permite cambiarlo sin publicar código.
+  model = process.env.COACH_FLYER_IMAGE_MODEL || 'gpt-image-2', dailyLimit = FLYER_DAILY_LIMIT, log = console.warn } = {}) {
   async function generate(id, prompt) {
     try {
       const response = await fetcher('https://api.openai.com/v1/images/generations', {
@@ -68,7 +69,7 @@ export function createFlyers({ apiKey = process.env.OPENAI_API_KEY, store = Stor
       const b64 = body?.data?.[0]?.b64_json;
       if (!response.ok || typeof b64 !== 'string') {
         // Solo el código del error, nunca el texto del flyer.
-        log('[flyers] La imagen no se creó:', response.status, clean(body?.error?.code || body?.error?.type || '', 60));
+        log('[flyers] La imagen no se creó:', response.status, clean(body?.error?.code || body?.error?.type || '', 60), clean(body?.error?.param || '', 40), model);
         await store.updateOne({ _id: id }, { $set: { status: 'failed' } });
         return;
       }

@@ -33,6 +33,7 @@ test('el flyer se crea aparte: la foto sin letras de la IA se guarda y solo su d
   await tick(); await tick();
   assert.equal(calls[0].url, 'https://api.openai.com/v1/images/generations');
   assert.equal(calls[0].body.size, '1024x1536');
+  assert.equal(calls[0].body.model, 'gpt-image-2', 'gpt-image-1 ya no existe');
   assert.match(calls[0].body.prompt, /a fair booth/);
   assert.match(calls[0].body.prompt, /no text, letters, numbers/);
   assert.doesNotMatch(calls[0].body.prompt, /Agustín|Blue Island/, 'los datos del flyer no van a la IA de imágenes');
