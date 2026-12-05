@@ -19,13 +19,13 @@ class Node {
  closest(){return this.menu||null;}
  pause(){this.pauses++;this.paused=true;}
 }
-function fixture({seen=new Map(),storageBroken=false,editing=false,hiddenApp=false,playing=false}={}){
+function fixture({seen=new Map(),storageBroken=false,editing=false,hiddenApp=false,playing=false,globals={}}={}){
  const root=new Node(),app=new Node(),dialog=new Node(),opener=new Node(),menu=new Node(),summary=new Node(),tutorial=new Node(),media=new Node(),window=new Node();
  app.hidden=hiddenApp;dialog.hidden=true;opener.hidden=true;opener.menu=menu;menu.open=true;menu.nodes.set('summary',summary);root.activeElement={matches:()=>editing};media.paused=!playing;
  root.nodes.set('[data-coach-app-page]',app);root.nodes.set('[data-coach-onboarding]',dialog);root.nodes.set('[data-open-coach-onboarding]',[opener]);root.nodes.set('[data-open-coach-tutorial]',tutorial);root.nodes.set('[data-visit-account-menu] > summary',summary);root.nodes.set('audio,video',[media]);
  const keys=['next','back','skip','tutorial','title','copy','progress','route','hint'];const controls={};for(const name of keys){controls[name]=new Node();dialog.nodes.set(`[data-onboarding-${name}]`,controls[name]);}
  const store={getItem(key){if(storageBroken)throw new Error('blocked');return seen.get(key)||null;},setItem(key,value){if(storageBroken)throw new Error('blocked');seen.set(key,value);}};
- window.localStorage=store;vm.runInNewContext(source,{window,document:root});return{root,app,dialog,opener,summary,controls,seen,window,media,tutorial,api:window.TecCoachOnboarding,store};
+ window.localStorage=store;vm.runInNewContext(source,{window,document:root,...globals});return{root,app,dialog,opener,summary,controls,seen,window,media,tutorial,api:window.TecCoachOnboarding,store};
 }
 test('a first signed-in visit opens three informational steps and writes only on explicit completion',()=>{
  const f=fixture();f.api.init({user:{id:'account-A'}});assert.equal(f.dialog.open,true);assert.equal(f.seen.size,0);assert.match(f.controls.title.textContent,/Cierre/);assert.equal(f.controls.back.hidden,true);
@@ -49,4 +49,29 @@ test('the guide does not run on login, before account visibility, while editing,
 });
 test('finishing into the tutorial closes first, avoids stealing focus, and opens only the help dialog',()=>{
  const f=fixture();let opened=0;f.tutorial.addEventListener('click',()=>{assert.equal(f.dialog.open,false);opened++;});f.api.init({user:{id:'A'}});f.controls.next.click();f.controls.next.click();f.controls.tutorial.click();assert.equal(opened,1);assert.equal(f.summary.focused,false);assert.equal(f.seen.size,1);
+});
+
+test('en el piloto la guía habla de Tu día, Coach y Más (no de la barra de arriba que ya no está)',()=>{
+ const f=fixture();f.root.documentElement={dataset:{tecMuseStyle:'true'}};f.api.init({user:{id:'A'}});
+ assert.match(f.controls.title.textContent,/Tu día/);assert.doesNotMatch(f.controls.copy.textContent+f.controls.route.textContent,/Mi cuenta →|Empieza por Cierre/);
+ f.controls.next.click();assert.match(f.controls.copy.textContent,/teléfono verde/);f.controls.next.click();
+ assert.match(f.controls.route.textContent,/Más → Nuevo cliente · Mensajes · Mi cuenta/);assert.equal(f.controls.tutorial.hidden,false);
+ const classic=fixture();classic.api.init({user:{id:'A'}});assert.match(classic.controls.title.textContent,/Empieza por Cierre/);
+});
+test('la primera vez la guía espera a que contesten la hoja de estadísticas en lugar de taparla',()=>{
+ const watchers=[],timers=[];
+ class MutationObserver{constructor(fn){this.fn=fn;watchers.push(this);}observe(node){this.node=node;}disconnect(){this.off=true;}}
+ const f=fixture({globals:{MutationObserver,setTimeout:fn=>timers.push(fn)}});
+ const consent={hidden:false,isConnected:true};f.root.nodes.set('#tec-analytics-choice',consent);
+ f.api.init({user:{id:'A'}});assert.equal(f.dialog.open,false);assert.equal(watchers.length,1);
+ consent.hidden=true;watchers[0].fn();assert.equal(watchers[0].off,true);timers.forEach(fn=>fn());assert.equal(f.dialog.open,true);
+ const answered=fixture({globals:{MutationObserver,setTimeout:fn=>timers.push(fn)}});answered.root.nodes.set('#tec-analytics-choice',{hidden:true});answered.api.init({user:{id:'B'}});assert.equal(answered.dialog.open,true);
+});
+test('«Tutorial y ayuda» tiene la guía de bienvenida dentro y la guía se abre cerrando el tutorial',()=>{
+ const html=fs.readFileSync(new URL('../private/coach-app.html',import.meta.url),'utf8');
+ const tutorial=html.slice(html.indexOf('<dialog class="tec-tutorial"'),html.indexOf('</dialog>',html.indexOf('<dialog class="tec-tutorial"')));
+ assert.match(tutorial,/data-open-coach-onboarding hidden>Ver la guía de bienvenida<\/button>/);
+ assert.match(html,/Puedes repetir esta guía cuando quieras desde Tutorial y ayuda\./);
+ const f=fixture();const host={tagName:'DIALOG',open:true,close(){this.open=false;}};f.opener.closest=selector=>selector==='dialog'?host:null;f.seen.set('tec-coach-welcome-v1:A','{}');
+ f.api.init({user:{id:'A'}});f.root.nodes.set('dialog[open]',null);f.opener.click();assert.equal(host.open,false);assert.equal(f.dialog.open,true);
 });

@@ -11,3 +11,5 @@ html .tec-install{width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 3
 .coach-public-body .tec-public-install{display:flex;justify-content:space-between;align-items:center;gap:24px;margin:0 0 28px;padding:24px 28px;background:#fff;border:1px solid #dce5ed;border-radius:16px}
 .coach-public-body .tec-public-install h2{font-size:1.25rem;margin:0 0 8px}.coach-public-body .tec-public-install p{font-size:.85rem;color:#4b6279;margin:0;line-height:1.7}.coach-public-body .tec-public-install button{flex-shrink:0}
 @media(max-width:680px){.coach-public-body .tec-public-install{display:block;padding:22px}.coach-public-body .tec-public-install button{margin-top:16px}}
+/* Dentro de la app de iPhone el botón «Instalar TEC» queda escondido aunque su estilo lo muestre. */
+[data-open-tec-install][hidden]{display:none!important}

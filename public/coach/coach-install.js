@@ -2,6 +2,9 @@
   'use strict';
   function init(root=document,env=window){
     const openers=Array.from(root.querySelectorAll('[data-open-tec-install]'));
+    // Dentro de la app de iPhone TEC ya está instalada: «Instalar TEC» no se muestra.
+    const nativeApp=/TEC-iOS\//.test(env.navigator?.userAgent||'') || Boolean(env.webkit?.messageHandlers?.tecCall);
+    if(nativeApp){for(const button of openers)button.hidden=true;return;}
     if(!openers.length || root.querySelector('[data-tec-install-dialog]'))return;
     const dialog=root.createElement('dialog');
     dialog.className='tec-install';dialog.id='tec-install-dialog';dialog.dataset.tecInstallDialog='';

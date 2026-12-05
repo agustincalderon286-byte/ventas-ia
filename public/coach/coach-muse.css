@@ -33,7 +33,16 @@
 .muse-feed-quick button{min-height:44px;padding:8px 16px;border-radius:14px;font:inherit;font-weight:700;cursor:pointer;touch-action:manipulation}
 .muse-feed-call{border:0;background:#45e0a0;color:#08321f}
 .muse-feed-chat{border:1px solid #ffffff66;background:transparent;color:#fff}
-.muse-feed-note{margin:0;padding:10px 14px;border-radius:14px;background:#f6f9fc;color:#52657a;font-size:.85rem}
+.muse-feed-note{display:grid;gap:10px;justify-items:start;margin:0;padding:12px 14px;border-radius:14px;background:#f6f9fc;color:#52657a;font-size:.85rem}
+.muse-feed-note p{margin:0}
+.muse-feed-note.is-error{border:1px solid #e9c9a0;background:#fff8ee;color:#6b4a12}
+/* Mientras carga: una tarjeta gris que late, sin decir «Todo al día». */
+.muse-feed-loading{display:grid;gap:10px;padding:16px;border:1px solid #d5e0ed;border-radius:18px;background:#fff}
+.muse-feed-loading p{margin:0;color:#52657a;font-size:.88rem}
+.muse-feed-loading-bar{display:block;height:14px;border-radius:7px;background:#e8eef5;animation:muse-feed-wait 1.4s ease-in-out infinite}
+.muse-feed-loading-bar+.muse-feed-loading-bar{width:62%}
+@keyframes muse-feed-wait{0%,100%{opacity:1}50%{opacity:.45}}
+@media (prefers-reduced-motion:reduce){.muse-feed-loading-bar{animation:none}}
 .muse-feed-card{display:grid;gap:8px;padding:16px;border:1px solid #d5e0ed;border-left-width:5px;border-radius:18px;background:#fff;color:#102b4e}
 .muse-feed-card.is-urgent{border-left-color:#bf253d}
 .muse-feed-card.is-pending{border-left-color:#e0a21b}
@@ -47,12 +56,8 @@
 .muse-feed-progress{height:10px;border-radius:6px;background:#e3ebf3;overflow:hidden}
 .muse-feed-progress span{display:block;height:100%;border-radius:6px;background:linear-gradient(90deg,#2c6e9e,#45c08a)}
 .muse-feed-actions{display:flex;flex-wrap:wrap;gap:8px}
-.muse-feed-action{display:inline-flex;align-items:center;min-height:42px;padding:6px 14px;border:1px solid #c9d4df;border-radius:12px;background:#fff;color:#18374f;font:inherit;font-size:.88rem;font-weight:700;text-decoration:none;cursor:pointer;touch-action:manipulation}
+.muse-feed-action{display:inline-flex;align-items:center;min-height:44px;padding:6px 14px;border:1px solid #c9d4df;border-radius:12px;background:#fff;color:#18374f;font:inherit;font-size:.88rem;font-weight:700;text-decoration:none;cursor:pointer;touch-action:manipulation}
 .muse-feed-action.is-primary{border-color:#18374f;background:#18374f;color:#fff}
-.muse-feed-feedback{display:flex;gap:8px;justify-content:flex-end}
-.muse-feed-feedback button{min-height:32px;padding:2px 10px;border:1px solid #e1e8ef;border-radius:999px;background:transparent;color:#5d7287;font:inherit;font-size:.74rem;cursor:pointer}
-.muse-feed-like.is-on{border-color:#1d7a4f;color:#1d7a4f;background:#f2f9f5}
-.muse-feed-gone{margin:0;color:#5d7287;font-size:.85rem}
 .muse-feed-card .muse-connect-list{margin:0}
 
 /* ---- Barra de abajo: Tu día, Coach, Cierre y Más ---- */
@@ -76,6 +81,12 @@ html[data-tec-muse-style] .coach-float-toggle{display:none}
 html[data-tec-muse-style] body{padding-bottom:calc(92px + env(safe-area-inset-bottom,0px))}
 html[data-tec-muse-style] .royalone-dock{bottom:calc(150px + env(safe-area-inset-bottom,0px))!important}
 html[data-tec-muse-style] .tec-audio-float{bottom:calc(92px + env(safe-area-inset-bottom,0px))!important}
+/* RoyalOne y Audio solo flotan en Cierre o mientras se graba una demo: en «Tu día» y lo demás tapaban las tarjetas. */
+html[data-tec-muse-style]:not([data-muse-workspace="cierre"]):not([data-tec-demo-recording="true"]) :is(.royalone-dock,.tec-audio-float){display:none!important}
+/* Cuando flotan, el final de la página sube lo suficiente para que nada quede debajo de ellos. */
+html[data-tec-muse-style][data-muse-workspace="cierre"] body,html[data-tec-muse-style][data-tec-demo-recording="true"] body{padding-bottom:calc(210px + env(safe-area-inset-bottom,0px))}
+/* Botones de al menos 44 px para el dedo. */
+html[data-tec-muse-style] .tec-audio-float,html[data-tec-muse-style] .coach-app-body .royalone-dock-toggle{min-height:44px!important}
 /* Con el chat abierto la barra se quita para no tapar dónde escribes. */
 html[data-tec-muse-style] body:has(.coach-float-dock.is-chat-open) .muse-nav{display:none}
 

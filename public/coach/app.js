@@ -18208,6 +18208,28 @@ function createFloatingCoachSurface(panel) {
   };
 }
 
+// «Mi día» (Mi actividad) y «Tu día» leen lo mismo al abrir: la segunda lectura usa la que ya va en camino o
+// la que acaba de llegar (cada quien recibe su propia copia). Cualquier cambio (POST) olvida la lectura guardada,
+// y cada parte nunca reusa dos veces la misma, así que sus recargas siguen pidiendo datos nuevos.
+function shareCoachGet(request, freshMs = 10000) {
+  let last = null;
+  const copy = data => (data && typeof data === "object" ? JSON.parse(JSON.stringify(data)) : data);
+  return user => (url, options = {}) => {
+    if ((options.method || "GET") !== "GET" || options.body) { last = null; return request(url, options); }
+    const key = url + "|" + String(options.headers?.["X-TEC-Account-ID"] || "");
+    if (last && last.key === key && !last.users.has(user) && (last.pending || Date.now() - last.at < freshMs)) {
+      last.users.add(user);
+      return last.promise.then(copy);
+    }
+    const entry = { key, users: new Set([user]), pending: true, at: 0 };
+    entry.promise = request(url, options).then(
+      data => { entry.pending = false; entry.at = Date.now(); return data; },
+      error => { if (last === entry) last = null; throw error; });
+    last = entry;
+    return entry.promise.then(copy);
+  };
+}
+
 async function initCoachAppPage() {
   const appPage = document.querySelector("[data-coach-app-page]");
   if (!appPage) return;
@@ -18334,6 +18356,7 @@ async function loadCoachAppPage() {
     });
     window.TecClosingSupervisor?.init({ userId: me.user.id, request: apiRequest });
   }
+  const myDayRequest = shareCoachGet(apiRequest);
   // Piloto «Tu día»: la pantalla nueva aparece antes de preparar las pestañas para que sea la primera.
   if (me.museStylePilot && !isTelemarketingPortal) window.TecCoachMuse?.prepare();
   initCoachWorkspaceTabs();
@@ -18346,7 +18369,7 @@ async function loadCoachAppPage() {
       (wrap || document.querySelector(toggleSelector))?.scrollIntoView({ behavior: "smooth", block: "start" });
     };
     window.TecMyDay?.init({
-      userId: me.user.id, request: apiRequest,
+      userId: me.user.id, request: myDayRequest("mi-actividad"),
       openWorkspace: tab => setCoachWorkspaceTab(tab),
       askCoach: (text, options) => window.tecAskCoach?.(text, options),
       remember: (label, detail) => registerCoachDemoEvent({ id: "mi_dia_" + Date.now(), label, detail }),
@@ -19109,7 +19132,7 @@ async function loadCoachAppPage() {
     }
   }) || null : null;
   window.TecCoachMuse?.init({
-    me, request: apiRequest, setWorkspace: setCoachWorkspaceTab,
+    me, request: myDayRequest("tu-dia"), setWorkspace: setCoachWorkspaceTab,
     ask: text => sendCoachMessage(text), openChat: () => syncFloatingCoachDock("open"),
     addMessage: text => addCoachMessage(chatMessages, "assistant", text),
     hasVisitPending: () => Boolean(window.tecVisitQuestions?.hasPending()),

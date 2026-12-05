@@ -9647,3 +9647,21 @@ body:has(.coach-demo-recording-dock:not([hidden])) .tec-offline-status {
 .visit-questions-host { font-weight: 700; }
 .visit-questions-waiting { color: #7a4b00; }
 .visit-questions-hint { font-size: 0.85rem; color: #4a5672; }
+
+/* El iPhone acerca la pantalla al tocar un campo con letra de menos de 16px: en pantallas táctiles y chicas
+   los campos usan letra de 16px. */
+@media (max-width: 1024px) and (pointer: coarse), (max-width: 640px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([type="hidden"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="image"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
+/* Con movimiento reducido el punto rojo de la grabación no late. */
+@media (prefers-reduced-motion: reduce) {
+  .coach-demo-live-dot,
+  .coach-demo-analysis-notice[data-state="processing"]::before {
+    animation: none;
+  }
+}

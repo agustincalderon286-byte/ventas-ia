@@ -14,6 +14,17 @@
   const reduced = () => window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
   const src = (state, ext) => BASE + state + '.' + ext + '?v=' + VERSION;
 
+  // Un muñequito que ya estuvo en pantalla y se quitó (p. ej. al rearmar «Tu día») se olvida: deja de observarse
+  // y su video suelta lo que tenía cargado.
+  function forget(item) {
+    mounted.delete(item);
+    item.observer?.disconnect();
+    if (item.video) { item.video.pause(); item.video.replaceChildren(); item.video.removeAttribute('poster'); try { item.video.load(); } catch {} }
+  }
+  function prune() {
+    for (const item of mounted) { if (item.root.isConnected) item.seen = true; else if (item.seen) forget(item); }
+  }
+
   function paint(item) {
     const state = current;
     item.root.dataset.state = state;
@@ -42,20 +53,27 @@
     if (VIDEOS && !reduced()) {
       video = document.createElement('video');
       video.muted = true; video.defaultMuted = true; video.loop = true; video.autoplay = true; video.playsInline = true;
-      video.setAttribute('muted', ''); video.setAttribute('autoplay', ''); video.setAttribute('loop', ''); video.setAttribute('playsinline', ''); video.setAttribute('aria-hidden', 'true'); video.preload = 'auto';
+      video.setAttribute('muted', ''); video.setAttribute('autoplay', ''); video.setAttribute('loop', ''); video.setAttribute('playsinline', ''); video.setAttribute('aria-hidden', 'true');
+      // No se descarga hasta que se ve en pantalla (la foto sale mientras tanto).
+      video.preload = 'none';
       // Si el video no carga, se queda la foto.
       video.addEventListener('error', () => { video.hidden = true; }, true);
       root.append(video);
     }
-    const item = { root, image, video, visible: true };
+    const item = { root, image, video, visible: true, seen: false, observer: null };
     // Solo se reproduce mientras se ve en pantalla, para no gastar batería.
     if (video && typeof IntersectionObserver !== 'undefined') {
       item.visible = false;
-      new IntersectionObserver(entries => {
+      item.observer = new IntersectionObserver(entries => {
+        if (!root.isConnected) { if (item.seen) forget(item); return; }
+        item.seen = true;
         item.visible = entries.some(entry => entry.isIntersecting);
+        if (item.visible) video.preload = 'auto';
         if (item.visible && !document.hidden && !held) video.play().catch(() => {}); else video.pause();
-      }).observe(root);
-    }
+      });
+      item.observer.observe(root);
+    } else if (video) video.preload = 'auto';
+    prune();
     mounted.add(item);
     paint(item);
     return root;
@@ -65,7 +83,7 @@
     const next = ALIAS[state] || state;
     if (!STATES.includes(next) || next === current) return;
     current = next;
-    for (const item of mounted) { if (item.root.isConnected) paint(item); else mounted.delete(item); }
+    for (const item of mounted) { if (item.root.isConnected) paint(item); else if (item.seen) forget(item); }
   }
 
   window.addEventListener('tec:coach-avatar', event => setState(event.detail?.state));

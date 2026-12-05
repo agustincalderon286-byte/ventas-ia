@@ -110,7 +110,10 @@ test('la app carga Tu día, las tarjetas en el chat y la barra solo para el pilo
   assert.match(voice, /avatar\(\/\^Te escucho\/\.test\(text\) \? 'escuchando' : \/hablando\/\.test\(text\) \? 'hablando' : 'pensando'\)/);
   assert.ok(html.indexOf('coach-avatar.js') < html.indexOf('/coach/app.js'));
   assert.match(muse, /'\/mis-conexiones\/\?conectar=' \+ encodeURIComponent\(id\) \+ '&desde=chat'/);
-  assert.match(muse, /\/api\/coach\/mi-dia\?zone=/);
+  // «Tu día» y «Mi día» leen /api/coach/mi-dia una sola vez al abrir: app.js les da la misma lectura compartida.
+  assert.match(muse, /'\/api\/coach\/mi-dia\?accountId=' \+ encodeURIComponent\(accountId\)/);
+  assert.match(app, /userId: me\.user\.id, request: myDayRequest\("mi-actividad"\)/);
+  assert.match(app, /me, request: myDayRequest\("tu-dia"\), setWorkspace/);
   assert.match(connections, /chatConnectReturn\(res, result\) \|\| page \+ '\?estado=' \+ result/);
   // Nada del flujo real que los vendedores no hacen: confirmar citas o escribir a clientes por WhatsApp.
   assert.doesNotMatch(muse, /[Cc]onfirmar (la )?cita|WhatsApp/);

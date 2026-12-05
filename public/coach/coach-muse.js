@@ -4,8 +4,10 @@
   // · tarjetas «Conectar» dentro del chat que regresan al mismo chat y siguen con lo que pediste;
   // · «Tu día», la primera pantalla, con tarjetas que se arman solas con tus datos de TEC;
   // · una barra de abajo con cuatro botones: Tu día, Coach, Cierre y Más.
-  const RESUME_KEY = 'tec-muse-resume', LAST_KEY = 'tec-muse-last-question', HIDE_KEY = 'tec-muse-hidden', LIKE_KEY = 'tec-muse-liked';
-  const RESUME_MS = 20 * 60 * 1000, HIDE_MS = 7 * 24 * 60 * 60 * 1000, REFRESH_MS = 5 * 60 * 1000;
+  const RESUME_KEY = 'tec-muse-resume', LAST_KEY = 'tec-muse-last-question';
+  // Las tarjetas ya no se esconden ni se califican: se borra lo que quedó guardado de antes para que todas vuelvan a salir.
+  const OLD_KEYS = ['tec-muse-hidden', 'tec-muse-liked'];
+  const RESUME_MS = 20 * 60 * 1000, REFRESH_MS = 5 * 60 * 1000, RETRY_FIRST_MS = 30 * 1000, RETRY_MS = 2 * 60 * 1000;
   const SERVICES = {
     gmail: { name: 'Gmail', inline: 'tu Gmail', why: 'Para leer tus correos y los avisos de HyCite.', glyph: 'M4 7l8 6 8-6M4 6h16v12H4z' },
     calendar: { name: 'Google Calendar', inline: 'tu Google Calendar', why: 'Para ver tus citas y agendar nuevas.', glyph: 'M5 6h14v13H5zM5 10h14M9 4v4M15 4v4' },
@@ -24,8 +26,6 @@
   let enabled = false, callActive = () => false;
   const storage = { get(key) { try { return window.sessionStorage.getItem(key); } catch { return null; } },
     set(key, value) { try { window.sessionStorage.setItem(key, value); } catch {} }, drop(key) { try { window.sessionStorage.removeItem(key); } catch {} } };
-  const local = { read(key) { try { return JSON.parse(window.localStorage.getItem(key) || '{}') || {}; } catch { return {}; } },
-    write(key, value) { try { window.localStorage.setItem(key, JSON.stringify(value)); } catch {} } };
   const el = (tag, className, text) => { const node = document.createElement(tag); if (className) node.className = className; if (text !== undefined) node.textContent = text; return node; };
   const icon = path => { const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true');
     const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', path); svg.append(p); return svg; };
@@ -115,24 +115,6 @@
   }
 
   // ---------- Tu día ----------
-  function hidden(kind) { const until = local.read(HIDE_KEY)[kind]; return Number(until) > Date.now(); }
-  function feedback(kind, card) {
-    const row = el('div', 'muse-feed-feedback');
-    const liked = Boolean(local.read(LIKE_KEY)[kind]);
-    const yes = el('button', 'muse-feed-like' + (liked ? ' is-on' : ''), 'Me sirve'); yes.type = 'button'; yes.setAttribute('aria-pressed', String(liked));
-    const no = el('button', 'muse-feed-hide', 'No me sirve'); no.type = 'button';
-    yes.addEventListener('click', () => {
-      const likes = local.read(LIKE_KEY); likes[kind] = !likes[kind]; local.write(LIKE_KEY, likes);
-      yes.classList.toggle('is-on', Boolean(likes[kind])); yes.setAttribute('aria-pressed', String(Boolean(likes[kind])));
-    });
-    no.addEventListener('click', () => {
-      const hide = local.read(HIDE_KEY); hide[kind] = Date.now() + HIDE_MS; local.write(HIDE_KEY, hide);
-      card.replaceChildren(el('p', 'muse-feed-gone', 'Listo. No te mostraré este tipo de tarjeta durante una semana.'));
-    });
-    row.append(yes, no);
-    return row;
-  }
-
   function feedCard({ kind, tone = 'info', title, text, rows = [], actions = [] }) {
     const card = el('article', 'muse-feed-card is-' + tone);
     card.dataset.kind = kind;
@@ -154,7 +136,6 @@
       });
       card.append(bar);
     }
-    card.append(feedback(kind, card));
     return card;
   }
 
@@ -198,11 +179,12 @@
     const upcoming = (citas.upcoming || []).slice(0, 3);
     if (upcoming.length) cards.push({ kind: 'proximas', tone: 'info', title: 'Tus próximas citas', text: upcoming.map(item => item.when + ' · ' + item.title).join('\n') });
     if (state && citas.calendarConnected === false) cards.push({ kind: 'conectar-calendario', tone: 'pending', title: 'Conecta tu calendario', text: 'Así tus citas salen aquí solas.', connect: 'calendar' });
-    return cards.filter(card => !hidden(card.kind));
+    return cards;
   }
 
-  function renderFeed(root, { state, error, name, talk, setWorkspace, visitPending, call }) {
+  function renderFeed(root, { state, loading = false, error = '', retry = null, name, talk, setWorkspace, visitPending, call }) {
     root.replaceChildren();
+    root.setAttribute('aria-busy', String(loading));
     const head = el('header', 'muse-feed-head');
     if (window.TecCoachAvatar) head.append(window.TecCoachAvatar.create({ size: 76, className: 'muse-feed-avatar' }));
     const hour = new Date().getHours();
@@ -214,7 +196,23 @@
     const chat = el('button', 'muse-feed-chat', 'Escribirle'); chat.type = 'button'; chat.addEventListener('click', () => talk('')); quick.append(chat);
     head.append(quick);
     root.append(head);
-    if (error) root.append(el('p', 'muse-feed-note', error));
+    // Mientras carga no se dice «Todo al día»: todavía no sabemos.
+    if (loading && !state) {
+      const wait = el('div', 'muse-feed-loading');
+      wait.setAttribute('role', 'status');
+      wait.append(el('span', 'muse-feed-loading-bar'), el('span', 'muse-feed-loading-bar'), el('p', '', 'Cargando tu día…'));
+      root.append(wait);
+      return;
+    }
+    if (error) {
+      const note = el('div', 'muse-feed-note is-error');
+      note.setAttribute('role', 'status');
+      note.append(el('p', '', error));
+      if (retry) { const again = el('button', 'muse-feed-action', 'Reintentar'); again.type = 'button'; again.addEventListener('click', retry); note.append(again); }
+      root.append(note);
+    }
+    // Con error y sin datos no hay tarjetas: no se puede decir que todo está al día.
+    if (!state) return;
     const cards = buildCards(state, { talk, setWorkspace, visitPending });
     if (!cards.length) {
       root.append(feedCard({ kind: 'al-dia', tone: 'done', title: 'Todo al día', text: 'No hay nada pendiente por ahora. Pídele al Coach un plan para prospectar.',
@@ -225,7 +223,7 @@
       if (card.connect) {
         const node = feedCard({ ...card, actions: [] });
         const connect = connectionCards({ services: [card.connect] });
-        if (connect) node.insertBefore(connect, node.querySelector('.muse-feed-feedback'));
+        if (connect) node.append(connect);
         root.append(node);
         continue;
       }
@@ -234,7 +232,7 @@
         const bar = el('div', 'muse-feed-progress'); bar.setAttribute('role', 'progressbar');
         bar.setAttribute('aria-valuemin', '0'); bar.setAttribute('aria-valuemax', '100'); bar.setAttribute('aria-valuenow', String(Math.round(card.progress * 100)));
         const fill = el('span'); fill.style.width = Math.round(card.progress * 100) + '%'; bar.append(fill);
-        node.insertBefore(bar, node.querySelector('.muse-feed-actions, .muse-feed-feedback'));
+        node.insertBefore(bar, node.querySelector('.muse-feed-actions'));
       }
       root.append(node);
     }
@@ -260,6 +258,8 @@
     const list = el('div', 'muse-more-list');
     sheet.append(el('h2', '', 'Más'), list, close);
     sheet.addEventListener('click', event => { if (event.target === sheet) sheet.close(); });
+    // Sin showModal (navegadores viejos) el atributo «open» se quita a mano.
+    if (typeof sheet.close !== 'function') sheet.close = () => sheet.removeAttribute('open');
     // Lo que estaba en el encabezado: Nuevo cliente, Mensajes (con los que no has leído) y Torre.
     const unread = () => { const badge = document.querySelector('[data-coach-unread-badge]'); return badge && !badge.hidden ? Number(badge.textContent) || 0 : 0; };
     function fillMore() {
@@ -284,8 +284,12 @@
         item.addEventListener('click', () => { sheet.close(); setWorkspace(id); });
         list.append(item);
       });
-      // «Mi cuenta», que estaba en la barra de arriba: tutorial, guía, instalar, plan, conexiones, torre, salir…
-      const account = [...document.querySelectorAll('[data-visit-account-menu] .coach-nav-links > :is(a, button)')].filter(node => !node.hidden);
+      // «Mi cuenta», que estaba en la barra de arriba: tutorial, plan, conexiones, torre, salir…
+      // Sin «Inicio» (saca de la app), sin la guía repetida (está dentro de «Tutorial y ayuda») y el Chef solo para
+      // quien también ve la Torre. «Instalar TEC» no sale dentro de la app de iPhone (coach-install.js lo esconde).
+      const admin = [...document.querySelectorAll('[data-control-tower-link]')].some(node => !node.hidden);
+      const skip = node => node.matches('[data-open-coach-onboarding], a[href="/coach/"]') || (node.matches('[data-tec-chef-admin-link]') && !admin);
+      const account = [...document.querySelectorAll('[data-visit-account-menu] .coach-nav-links > :is(a, button)')].filter(node => !node.hidden && !skip(node));
       if (account.length) {
         const name = document.querySelector('[data-coach-user-name]')?.textContent.trim();
         list.append(el('h3', 'muse-more-group', name ? 'Mi cuenta · ' + name : 'Mi cuenta'));
@@ -310,12 +314,20 @@
     buttons.tudia.addEventListener('click', () => setWorkspace('tudia'));
     buttons.cierre.addEventListener('click', () => setWorkspace('cierre'));
     buttons.coach.addEventListener('click', () => openChat());
-    buttons.mas.addEventListener('click', () => { fillMore(); sheet.showModal?.() ?? sheet.setAttribute('open', ''); });
-    const mark = workspace => Object.entries(buttons).forEach(([id, button]) => {
-      const on = id === workspace || (id === 'mas' && !['tudia', 'cierre'].includes(workspace));
-      button.classList.toggle('is-active', on);
-      if (on) button.setAttribute('aria-current', 'page'); else button.removeAttribute('aria-current');
+    buttons.mas.addEventListener('click', () => {
+      fillMore();
+      if (sheet.open) return;
+      if (typeof sheet.showModal === 'function') sheet.showModal(); else sheet.setAttribute('open', '');
     });
+    const mark = workspace => {
+      // Para el CSS: RoyalOne y Audio solo flotan en Cierre (o mientras se graba una demo).
+      if (workspace) document.documentElement.dataset.museWorkspace = workspace;
+      Object.entries(buttons).forEach(([id, button]) => {
+        const on = id === workspace || (id === 'mas' && !['tudia', 'cierre'].includes(workspace));
+        button.classList.toggle('is-active', on);
+        if (on) button.setAttribute('aria-current', 'page'); else button.removeAttribute('aria-current');
+      });
+    };
     window.addEventListener('coach:workspace-change', event => mark(event.detail?.workspace));
     document.body.append(nav, sheet);
     mark(document.querySelector('.coach-workspace-tabs [data-coach-workspace-tab].is-active')?.dataset.coachWorkspaceTab || 'tudia');
@@ -325,6 +337,7 @@
   function prepare() {
     enabled = true;
     document.documentElement.dataset.tecMuseStyle = 'true';
+    for (const key of OLD_KEYS) { try { window.localStorage.removeItem(key); } catch {} }
     document.querySelectorAll('[data-muse-only]').forEach(node => { node.hidden = false; });
     // El androide arriba del chat, junto al título.
     const title = document.querySelector('.coach-float-header h3');
@@ -343,23 +356,44 @@
     const root = document.querySelector('[data-muse-feed]');
     if (!root) return null;
     const name = String(me?.user?.name || '').trim().split(/\s+/)[0] || '';
-    let loading = false, loadedAt = 0;
+    const accountId = String(me?.user?.id || '');
+    let loading = false, loadedAt = 0, lastState = null, failures = 0, retryTimer = 0, retryDue = false;
+    const visible = () => !document.hidden && !root.hidden;
+    const draw = extra => renderFeed(root, { state: lastState, name, talk, setWorkspace, visitPending: hasVisitPending(), call, ...extra });
+    // Si no se pudo leer, se vuelve a intentar solo: a los 30 s y luego cada 2 min mientras «Tu día» esté a la vista.
+    function scheduleRetry() {
+      window.clearTimeout(retryTimer);
+      retryTimer = window.setTimeout(() => { if (visible()) refresh(); else retryDue = true; }, failures > 1 ? RETRY_MS : RETRY_FIRST_MS);
+    }
     async function refresh() {
       if (loading) return;
-      loading = true;
-      let state = null, error = '';
+      loading = true; retryDue = false;
+      window.clearTimeout(retryTimer);
+      if (!lastState) draw({ loading: true });
+      let error = '', retry = true;
       try {
-        const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Chicago';
-        state = await request('/api/coach/mi-dia?zone=' + encodeURIComponent(zone), { timeoutMs: 15000 });
-      } catch { error = 'No pude leer tus datos del día en este momento. Lo intento otra vez en un rato.'; }
-      finally { loading = false; }
-      loadedAt = Date.now();
-      renderFeed(root, { state, error, name, talk, setWorkspace, visitPending: hasVisitPending(), call });
+        const zone = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Chicago'; } catch { return 'America/Chicago'; } })();
+        // La misma lectura que «Mi día» (cuenta y zona): app.js comparte la que ya va en camino.
+        lastState = await request('/api/coach/mi-dia?accountId=' + encodeURIComponent(accountId) + '&zone=' + encodeURIComponent(zone),
+          { headers: { 'X-TEC-Account-ID': accountId }, timeoutMs: 15000 });
+        failures = 0;
+        loadedAt = Date.now();
+      } catch (problem) {
+        failures += 1;
+        // 403: la cuenta cambió o «Mi día» no está activo; reintentar solo no lo arregla.
+        retry = problem?.status !== 403;
+        error = retry ? 'No pude leer tus datos del día. Lo vuelvo a intentar solo en un momento.' : (problem?.message || 'No pude leer tus datos del día.');
+      } finally { loading = false; }
+      draw({ error, retry: error ? refresh : null });
+      if (error && retry) scheduleRetry();
     }
-    renderFeed(root, { state: null, error: 'Cargando tu día…', name, talk, setWorkspace, visitPending: hasVisitPending(), call });
     refresh();
-    window.addEventListener('coach:workspace-change', event => { if (event.detail?.workspace === 'tudia' && Date.now() - loadedAt > 60000) refresh(); });
-    document.addEventListener('visibilitychange', () => { if (!document.hidden && !root.hidden && Date.now() - loadedAt > REFRESH_MS) refresh(); });
+    const resume = () => { if (retryDue || (!loading && Date.now() - loadedAt > REFRESH_MS && loadedAt)) refresh(); };
+    window.addEventListener('coach:workspace-change', event => {
+      if (event.detail?.workspace !== 'tudia') return;
+      if (retryDue || (loadedAt && Date.now() - loadedAt > 60000)) refresh();
+    });
+    document.addEventListener('visibilitychange', () => { if (visible()) resume(); });
     return { refresh };
   }
 
