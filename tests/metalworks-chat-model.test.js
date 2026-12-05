@@ -7,8 +7,8 @@ const reply = text => ({ output: [{ type: 'message', content: [{ type: 'output_t
 const body = { max_output_tokens: 240, reasoning: { effort: 'low' }, text: { verbosity: 'low', format: { type: 'text' } },
   input: [{ role: 'user', content: 'Cliente de prueba: necesito un barandal de 10 pies en Cicero' }] };
 
-test('los dos chats del CRM usan gpt-6.1-terra, el reemplazo de gpt-5-mini que se retira el 11 de diciembre', () => {
-  assert.equal(METALWORKS_CHAT_MODEL, 'gpt-6.1-terra');
+test('los dos chats del CRM usan gpt-6-luna en lugar de gpt-5-mini, que se retira el 11 de diciembre', () => {
+  assert.equal(METALWORKS_CHAT_MODEL, 'gpt-6-luna');
   const source = readFileSync(new URL('../src/metalworks-crm.js', import.meta.url), 'utf8');
   assert.ok(!/["']gpt-5-mini["']/.test(source), 'ningún chat pide el modelo que se retira');
   assert.equal(source.match(/requestMetalworksResponse\(\{/g)?.length, 2, 'los dos chats pasan por la misma llamada');
@@ -22,7 +22,7 @@ test('una respuesta normal manda el modelo nuevo y las mismas opciones', async (
   assert.equal(data.output[0].content[0].text, 'Con gusto, ¿me das tu teléfono?');
   assert.equal(sent.length, 1);
   assert.equal(sent[0].url, 'https://api.openai.com/v1/responses');
-  assert.equal(sent[0].body.model, 'gpt-6.1-terra');
+  assert.equal(sent[0].body.model, 'gpt-6-luna');
   assert.deepEqual(sent[0].body.reasoning, { effort: 'low' });
   assert.equal(sent[0].auth, 'Bearer clave-de-prueba');
 });

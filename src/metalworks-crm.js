@@ -7004,8 +7004,9 @@ function extractAssistantResponseText(data = null) {
 }
 
 // Modelo de los dos chats del CRM (asistente de la página y del operador). gpt-5-mini deja de funcionar el
-// 11-dic-2026; OpenAI recomienda gpt-6.1-terra. METALWORKS_CHAT_MODEL permite cambiarlo sin publicar código.
-export const METALWORKS_CHAT_MODEL = String(process.env.METALWORKS_CHAT_MODEL || "gpt-6.1-terra").trim();
+// 11-dic-2026. Agustín eligió gpt-6-luna (5-dic-2026), el mismo del Coach: acepta fotos y cuesta 10 veces menos
+// que gpt-6.1-terra, el reemplazo que sugiere OpenAI. METALWORKS_CHAT_MODEL permite cambiarlo sin publicar código.
+export const METALWORKS_CHAT_MODEL = String(process.env.METALWORKS_CHAT_MODEL || "gpt-6-luna").trim();
 
 // Una sola llamada a la Responses API para los dos chats. Si OpenAI rechaza una opción secundaria
 // (respuestas breves o el nivel de razonamiento), reintenta una vez sin ella en vez de caer en la respuesta fija.
