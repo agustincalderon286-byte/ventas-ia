@@ -1,3 +1,5 @@
+import { createFlyers, marketingPilot, FLYER_PATH } from './coach-flyers.js';
+import { createPlaceSearch } from './coach-places-google.js';
 import {createCoachContactsAgent} from './coach-contacts-agent.js';
 import {createCoachContactsConnections} from './coach-contacts-connections.js';
 import {createCoachRouteAgent} from './coach-route-agent.js';
@@ -84,7 +86,7 @@ export function connectionConfig(env) {
   // para que el revisor no vea un permiso que no se mandó a revisar.
   const contactsPilot = [...new Set(planPilot)].filter(email => !demo.includes(email));
   const loopMicros=Number(env.COACH_AGENT_LOOP_MONTHLY_MICROS ?? 5_000_000);
-  return { key, origin, pilot, calendarPilot, planPilot, contactsPilot, loopPilot:loopSellers(env), loopMonthlyMicros:Number.isSafeInteger(loopMicros) && loopMicros>0 ? loopMicros : 0, agentModel:env.COACH_AGENT_PILOT_MODEL ?? 'gpt-6.2-sol', codeTool:codeSellers(env), webTool:codeSellers(env,'COACH_AGENT_WEB'), domains, mapsRoutesKey:env.COACH_MAPS_ROUTES_KEY || '', mapsFreeMonth:env.COACH_MAPS_FREE_MONTH, mapsFreeRequests:env.COACH_MAPS_FREE_REQUESTS, contactsReady:Boolean(clientId && secret && key.length===32), clientId, secret, sheetsPickerKey, sheetsAppId, sheetsPilot:[...new Set([...sheetsPilot, ...demo])], sheetsReady, calendarReady: Boolean(clientId && secret && key.length === 32), ready: Boolean(clientId && secret && key.length === 32 && domains.length) };
+  return { key, origin, pilot, calendarPilot, planPilot, contactsPilot, loopPilot:loopSellers(env), loopMonthlyMicros:Number.isSafeInteger(loopMicros) && loopMicros>0 ? loopMicros : 0, agentModel:env.COACH_AGENT_PILOT_MODEL ?? 'gpt-6.2-sol', codeTool:codeSellers(env), webTool:codeSellers(env,'COACH_AGENT_WEB'), domains, mapsRoutesKey:env.COACH_MAPS_ROUTES_KEY || '', mapsFreeMonth:env.COACH_MAPS_FREE_MONTH, mapsFreeRequests:env.COACH_MAPS_FREE_REQUESTS, mapsPlacesFreeRequests:env.COACH_MAPS_PLACES_FREE_REQUESTS, marketingPilot:marketingPilot(env), contactsReady:Boolean(clientId && secret && key.length===32), clientId, secret, sheetsPickerKey, sheetsAppId, sheetsPilot:[...new Set([...sheetsPilot, ...demo])], sheetsReady, calendarReady: Boolean(clientId && secret && key.length === 32), ready: Boolean(clientId && secret && key.length === 32 && domains.length) };
 }
 
 export function registerCoachConnections(app, { requireActive, switched, config = connectionConfig(process.env), store = Store, gmail = gmailClient(config), drafts = createMailDrafts({key:config.key}),
@@ -94,7 +96,7 @@ export function registerCoachConnections(app, { requireActive, switched, config 
   // Gmail time offers need the real Mongo stores unless a test injects its own.
   offers,
   // «Mi día»: null lo apaga (pruebas); por defecto usa los modelos de TEC.
-  myDayDependencies = {}, waInbox = null }) {
+  myDayDependencies = {}, waInbox = null, flyers = createFlyers() }) {
   const followupStore = followups || createFollowupStore({key:config.key});
   const offerStore = offers !== undefined ? offers : store === Store ? createMailOffers({key:config.key,
     rememberEvent:(b,receipt) => followupStore.rememberEvent(b,receipt)}) : null;
@@ -137,7 +139,7 @@ export function registerCoachConnections(app, { requireActive, switched, config 
       const assistantRequest = req.path.startsWith(assistantApi);
       const waInboxRequest = req.path.startsWith(COACH_WA_INBOX_PATH);
       if (assistantRequest && !assistantPilot) return res.status(403).send('Esta cuenta aún no participa en el piloto del asistente.');
-      if (!calendarRequest && !sheetsRequest && !contactsRequest && !assistantRequest && !waInboxRequest && req.path !== page && req.path !== '/mis-conexiones' && req.path !== connectionsSummaryPath && !pilot) return res.status(403).send('Esta cuenta aún no participa en el piloto.');
+      if (!calendarRequest && !sheetsRequest && !contactsRequest && !assistantRequest && !waInboxRequest && req.path !== page && req.path !== '/mis-conexiones' && req.path !== connectionsSummaryPath && !req.path.startsWith(FLYER_PATH) && !pilot) return res.status(403).send('Esta cuenta aún no participa en el piloto.');
       if (req.method === 'POST' && req.body?.csrf !== session) return res.status(403).send('La sesión cambió. Vuelve a abrir Mis conexiones.');
       if (req.method === 'POST' && (sheetsRequest || contactsRequest || assistantRequest || waInboxRequest || req.path.startsWith(waProfileApi))) {
         const site = req.get('Sec-Fetch-Site');
@@ -170,6 +172,8 @@ export function registerCoachConnections(app, { requireActive, switched, config 
   };
 
   waInbox?.registerConnections(app, own, back);
+  // Flyers del piloto de marketing: la tarjeta del chat pregunta si ya está y luego pide la imagen, solo su dueño.
+  flyers?.register(app, own, email => Boolean(config.marketingPilot?.some(item => item === '*' || item === email)));
   calendar.register(app, own, back);
   contacts.register(app, own, back);
   sheets.register(app, own, back);
@@ -355,7 +359,7 @@ export function registerCoachConnections(app, { requireActive, switched, config 
   // Asistente con ciclo de herramientas. Solo actúa para COACH_AGENT_LOOP_EMAILS; para los demás devuelve null.
   const mailAad=(owner,session,grant)=>'draft-question:'+owner+':'+session+':'+grant;
   const runLoop=createSellerAgent({config,plans:createPlanStore({key:config.key}),memory:createPlanStore({key:config.key}),
-    bindTools:createAgentTools({config,calendar:calendar.service,store,gmail,syncSales,sheets:sheets.service,sheetTools,contacts:contacts.service,channels:planChannels,routes:createTrafficRoutes(config),myDay,
+    bindTools:createAgentTools({config,calendar:calendar.service,store,gmail,syncSales,sheets:sheets.service,sheetTools,contacts:contacts.service,channels:planChannels,routes:createTrafficRoutes(config),places:createPlaceSearch(config),flyers,myDay,
       readConnections:agentConnectionReader({config,store,sheets:sheets.service,calendar:calendar.service})}),
     // Mismo formato y vínculo que la ficha de bandeja del agente de Gmail, para que «Responde al primero» continúe allí.
     inboxToken:({owner,session,grant,ids})=>sealToken(JSON.stringify({kind:'inbox',ids,until:Date.now()+30*60000}),config.key,mailAad(owner,session,grant)),

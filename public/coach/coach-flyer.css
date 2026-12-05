@@ -1,0 +1,14 @@
+/* Tarjeta del flyer en el chat (piloto de marketing). */
+.tec-flyer{display:grid;gap:10px;width:100%;min-width:0;flex:1 1 100%;margin-top:6px}
+.tec-flyer-frame{position:relative;display:grid;place-items:center;width:100%;max-width:340px;aspect-ratio:2/3;border-radius:16px;overflow:hidden;background:linear-gradient(160deg,#102b4e,#1f4e79)}
+.tec-flyer-frame.is-empty{aspect-ratio:auto;min-height:0;background:none}
+.tec-flyer-image{display:block;width:100%;height:100%;object-fit:cover}
+.tec-flyer-spinner{width:44px;height:44px;border:4px solid #ffffff44;border-top-color:#fff;border-radius:50%;animation:tec-flyer-spin 1s linear infinite}
+@keyframes tec-flyer-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.tec-flyer-spinner{animation:none}}
+.tec-flyer-status{margin:0;color:#314b65;font-size:.86rem}
+.tec-flyer-actions{display:flex;flex-wrap:wrap;gap:8px}
+.tec-flyer-button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 16px;border:1px solid #c9d6e6;border-radius:12px;background:#fff;color:#18374f;font:inherit;font-weight:700;text-decoration:none;cursor:pointer;touch-action:manipulation}
+.tec-flyer-button.is-primary{border-color:#18374f;background:#18374f;color:#fff}
+.tec-flyer-caption summary{cursor:pointer;color:#18374f;font-weight:600;font-size:.86rem;min-height:32px}
+.tec-flyer-caption p{margin:6px 0 0;white-space:pre-wrap;color:#2b3f52;font-size:.86rem;line-height:1.45}

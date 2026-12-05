@@ -84,6 +84,18 @@ export const agentTools = Object.freeze([
       tipo:{type:'string',enum:['referido','boleta']},anfitrion:{type:'string',maxLength:80,description:'Nombre del anfitrión para un referido. Vacío para una boleta.'}}),
   tool('preparar_mensaje','sms','Deja listo un mensaje de texto para una persona de la hoja. El vendedor verá el texto y un botón que abre la aplicación Mensajes de su teléfono con el número y el texto puestos; él lo envía. Máximo tres por respuesta.',
     {ref:fichaRef,texto:{type:'string',maxLength:480,description:'Mensaje completo en nombre del vendedor, corto y natural, sin marcadores.'}}),
+  tool('buscar_lugares','places','Busca en Google Maps lugares para prospectar o poner exhibidor: mercados de pulgas, ferias, iglesias, tiendas, parques, salones. Devuelve hasta 8 con nombre, dirección y tipo; el chat pone solo el botón «Cómo llegar» de los primeros cinco. Si responde «no_disponible», dilo y no inventes lugares.',
+    {busqueda:{type:'string',maxLength:120,description:'Qué buscar, en palabras simples: «mercado de pulgas», «iglesia católica», «tienda mexicana».'},
+      cerca:{type:'string',maxLength:120,description:'Ciudad y estado o dirección como lo dijo el vendedor: «Blue Island, IL». Vacío si no lo dijo.'}}),
+  tool('crear_flyer','flyer','Crea un flyer vertical en estilo TEC (exhibidor, demo de cocina, reclutamiento, evento o promoción) y el texto para publicarlo en Facebook o Instagram. La IA hace solo la foto, sin letras; TEC pone encima el texto exacto y el nombre del vendedor como «Distribuidor independiente». Tarda menos de un minuto y sale en el chat con botones para compartir, descargar y copiar la publicación. Usa solo datos que dio el vendedor: no inventes precios, descuentos, fechas, regalos ni promesas de salud, y no pongas marcas ni logos. Un flyer por respuesta.',
+    {tipo:{type:'string',enum:['exhibidor','demo','reclutamiento','evento','promocion']},
+      titulo:{type:'string',maxLength:60,description:'Frase grande, corta y atractiva, en español: «¡Ven a cocinar sano!».'},
+      fecha:{type:'string',maxLength:60,description:'Día y hora como los dijo el vendedor: «Sábado 13 de diciembre · 10 am a 4 pm». Vacío si no aplica.'},
+      lugar:{type:'string',maxLength:120,description:'Lugar o dirección del evento, o vacío.'},
+      detalles:{type:'string',maxLength:160,description:'Una o dos frases más: qué van a encontrar. Vacío si no hace falta.'},
+      contacto:{type:'string',maxLength:60,description:'Teléfono o contacto que el vendedor pidió poner en el flyer, o vacío.'},
+      escena:{type:'string',maxLength:300,description:'La foto de fondo descrita en inglés, sin texto ni marcas: «a warm family kitchen with steaming stainless steel pots and fresh vegetables».'},
+      publicacion:{type:'string',maxLength:700,description:'Texto para publicar junto con el flyer, en español, cálido y corto, con 3 a 5 hashtags. Sin precios ni promesas de salud.'}}),
   tool('pasar_al_coach',null,'Entrega el mensaje al flujo existente del Coach cuando el vendedor pide consejo o entrenamiento de ventas, un correo, un WhatsApp, un cambio en sus Contactos de Google, varias altas a la vez o la captura de una hoja del 4 en 14, un trayecto entre visitas o la postventa enlazada a su hoja.',
     {motivo:{type:'string',enum:['consejo','gestion','trayecto','postventa','otro']}})
 ]);
@@ -127,7 +139,7 @@ const pendingNote = 'Quedó como propuesta: no se ha guardado, reservado ni envi
 // channels: el mismo preparador de citas que usa el plan de conversación. Los correos siguen en el flujo existente:
 // su redactor recibe la dirección del destinatario, y el asistente no entrega direcciones al modelo.
 // routes: minutos de manejo de Google Maps, dentro del cupo gratuito que administra coach-route-allowance.js.
-export function createAgentTools({config,calendar,store,gmail,syncSales,sheets,sheetTools,contacts,readConnections,channels,routes,myDay=null}) {
+export function createAgentTools({config,calendar,store,gmail,syncSales,sheets,sheetTools,contacts,readConnections,channels,routes,places=null,flyers=null,myDay=null}) {
   const inList = (list,email) => Boolean(list?.some(item=>item==='*' || item===email));
 
   // actor: {owner,session,email,name,zone,current,now}. refs conserva las referencias entre turnos.
@@ -422,6 +434,34 @@ export function createAgentTools({config,calendar,store,gmail,syncSales,sheets,s
           contactos:found.slice(0,8).map(c=>({nombre:clean(c.name,130),
             telefonos:c.phones.slice(0,4).map(value=>marker('tel',c.resourceName,clean(value,40),c.name)),
             correos:c.emails.slice(0,4).map(value=>marker('correo',c.resourceName,clean(value,254)))}))};
+      },
+
+      async buscar_lugares({busqueda,cerca}) {
+        if (!inList(config.marketingPilot,email)) return {estado:'no_disponible',nota:'La búsqueda de lugares todavía no está activada para esta cuenta.'};
+        if (!places?.enabled) return {estado:'no_disponible',nota:'La búsqueda con Google Maps no está activada este mes. No inventes lugares.'};
+        try {
+          const found=await places.search(busqueda,cerca);
+          const shown=turn.places ||= [];
+          for (const place of found) if (shown.length<5 && !shown.some(item=>item.address===place.address)) shown.push(place);
+          return {estado:'ok',lugares:found.map(place=>({nombre:place.name,direccion:place.address,tipo:place.kind})),
+            nota:found.length ? 'Los botones «Cómo llegar» de los primeros cinco salen solos debajo de tu respuesta.' : 'Google Maps no encontró lugares con esa búsqueda. Sugiere otras palabras.'};
+        } catch (error) {
+          if (error?.invalid) return invalid('Indica qué buscar.');
+          if (error?.freeAllowance) return {estado:'no_disponible',nota:'Se acabó el cupo gratis de búsquedas de Google Maps de este mes. No inventes lugares.'};
+          return {estado:'fallo',nota:'Google Maps no respondió. No se buscó nada.'};
+        }
+      },
+
+      async crear_flyer({tipo,titulo,fecha,lugar,detalles,contacto,escena,publicacion}) {
+        if (!inList(config.marketingPilot,email) || !flyers?.ready) return {estado:'no_disponible',nota:'Los flyers todavía no están activados para esta cuenta.'};
+        if (turn.flyers?.length) return invalid('Ya hay un flyer en esta respuesta. Haz el siguiente en otro mensaje.');
+        if (!clean(titulo,60)) return invalid('Escribe la frase grande del flyer.');
+        const made=await flyers.create({owner:actor.owner,kind:tipo,scene:escena,caption:publicacion,
+          fields:{titulo,fecha,lugar,detalles,contacto,vendedor:actor.name}});
+        if (made.limit) return {estado:'no_disponible',nota:'Hoy ya se hicieron los 10 flyers del día. Mañana puede hacer más.'};
+        if (!made.id) return {estado:'fallo',nota:'No se pudo empezar el flyer. No se creó nada.'};
+        turn.flyers=[{id:made.id}];
+        return {estado:'preparado',nota:'El flyer se está creando: el vendedor lo verá aquí en el chat en menos de un minuto, con botones para compartir, descargar y copiar la publicación. Dile en una o dos frases qué preparaste; no copies la publicación completa.'};
       },
 
       async estado_conexiones() {

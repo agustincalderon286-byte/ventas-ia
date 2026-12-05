@@ -11,6 +11,7 @@ import {excludedReads} from './coach-plan-responses.js';
 import {initialPlan, planView} from './coach-conversation-plan.js';
 import {validTimeZone} from './coach-followup-input.js';
 import {dialNumber} from './coach-postsale.js';
+import {placeDirections} from './coach-places-google.js';
 
 const hash = value => createHash('sha256').update(value).digest('hex');
 const direct = auth => !!(auth?.user && auth.session?.tokenHash) &&
@@ -23,7 +24,7 @@ const reply = (respuesta,actions=[],pending,plan,links=[]) => ({mode:'coach',coa
   ...(typeof pending==='string' && pending && {coachMailPending:pending}),...(plan && {coachPlanPending:plan})});
 const legacyQuestions = ['calendar','whatsapp','sheets','contacts','route'];
 const sourceLabels = {agenda:'Google Calendar',slots:'Google Calendar',inbox:'Gmail',thread:'Gmail',sales:'Gmail',
-  referrals:'Google Sheets',calls:'Google Sheets',tecagenda:'Google Sheets',summary:'Google Sheets',distance:'Google Maps',contacts:'Contactos de Google',myday:'Mi día'};
+  referrals:'Google Sheets',calls:'Google Sheets',tecagenda:'Google Sheets',summary:'Google Sheets',distance:'Google Maps',places:'Google Maps',contacts:'Contactos de Google',myday:'Mi día'};
 const excludedSources = {agenda:['agenda','slots','appointment','move','cancel'],inbox:['inbox','thread'],sales:['sales'],sheet:['referrals','calls','distance','note','add','sms','tecagenda','result','summary']};
 const proposalSources = ['note','appointment','move','cancel','result','add','sms'];
 // Lo que el vendedor ve mientras el Coach trabaja. Nunca lleva datos personales: solo qué tipo de cosa revisa.
@@ -31,7 +32,8 @@ const workingLabels = {agenda:'Revisando tu calendario',slots:'Buscando horarios
   sales:'Revisando tus ventas de HyCite',referrals:'Buscando en tu hoja del 4 en 14',calls:'Ordenando tus llamadas',distance:'Calculando distancias',
   contacts:'Buscando en tus contactos',connections:'Revisando tus conexiones',note:'Preparando la nota',appointment:'Preparando la cita',
   move:'Preparando el cambio de cita',cancel:'Preparando el borrado de la cita',tecagenda:'Leyendo la agenda de tu hoja',
-  result:'Preparando el resultado de la cita',summary:'Leyendo tu resumen',myday:'Revisando tu día',add:'Preparando el alta',sms:'Preparando el mensaje'};
+  result:'Preparando el resultado de la cita',summary:'Leyendo tu resumen',myday:'Revisando tu día',add:'Preparando el alta',sms:'Preparando el mensaje',
+  places:'Buscando lugares en Google Maps',flyer:'Creando tu flyer'};
 export function workingStatus(names) {
   const labels=[...new Set((names || []).map(name=>workingLabels[agentTools.find(tool=>tool.name===name)?.source]).filter(Boolean))];
   return labels.length ? labels.slice(0,2).map((label,i)=>i ? label[0].toLowerCase()+label.slice(1) : label).join(' y ')+'…' : '';
@@ -213,7 +215,9 @@ export function createSellerAgent({config,bindTools,memory,plans,mailContext,inb
     const excluded=excludedReads(text);
     if (excluded.has('all')) return null;
     const blocked=new Set([...excluded].flatMap(source=>excludedSources[source] || []));
-    const tools=agentTools.filter(tool=>!blocked.has(tool.source));
+    // Lugares y flyers solo para el piloto de marketing: los demás ni ven esas herramientas.
+    const marketing=Boolean(config.marketingPilot?.some(item=>item==='*' || item===email));
+    const tools=agentTools.filter(tool=>!blocked.has(tool.source) && (marketing || !['places','flyer'].includes(tool.source)));
 
     const owner=auth.user._id, session=hash(auth.session.tokenHash+':'+sessionId);
     const current=async()=>{
@@ -326,7 +330,9 @@ export function createSellerAgent({config,bindTools,memory,plans,mailContext,inb
       await memory.save(scope,record?.revision,{turns,refs:Object.fromEntries(Object.entries(refs).slice(-80)),secrets,labels}).catch(()=>null);
       // Lo que se conserva es el texto del modelo, con marcadores en lugar de teléfonos, direcciones y correos.
       if (reviewLog) await reviewLog.record({owner,question:text.trim(),answer:result.text,tools:result.trace}).catch(()=>null);
-      const actions=[...calls,...messages.map(message=>({type:'smsOpen',to:message.to,text:message.text,label:'Abrir Mensajes · '+message.name})),
+      const placeLinks=(turn.places || []).map(place=>({type:'routeMap',label:'Cómo llegar · '+place.name.slice(0,60),url:placeDirections(place.name,place.address)}));
+      const flyerCards=(turn.flyers || []).map(flyer=>({type:'flyer',id:flyer.id}));
+      const actions=[...flyerCards,...placeLinks,...calls,...messages.map(message=>({type:'smsOpen',to:message.to,text:message.text,label:'Abrir Mensajes · '+message.name})),
         ...(needsConnection ? [{type:'connections',label:'Mis conexiones',...missingConnections(result.trace)}] : [])];
       const mailLinks=turn.inbox ? turn.inbox.ids.map((id,index)=>({type:'mailSource',mailbox:turn.inbox.mailbox,id,label:'Abrir correo '+(index+1)})) : [];
       if (planReply) return {...reply(answer,[...planReply.coachHelpActions,...mailLinks,...actions],'','',links),coachPlanAgent:true,coachPlanPending:planReply.coachPlanPending};
@@ -348,8 +354,10 @@ function review(result, state, asked = '') {
   const calls=result.trace.filter(step=>step.name!=='desconocida');
   const prepared=calls.some(step=>proposalSources.includes(agentTools.find(tool=>tool.name===step.name)?.source));
   const wantedWrite=asksToWrite.test(fold(asked));
-  const falseClaim=claimsDoneFirstPerson.test(String(result.text || '')) ||
-    ((claimsDone.test(text) || claimsDonePlain.test(text)) && (prepared || !calls.some(step=>step.estado==='ok') || (wantedWrite && !prepared)));
+  // Un flyer sí se está creando de verdad: «tu flyer está creado» no es una mentira que corregir.
+  const flyer=calls.some(step=>step.name==='crear_flyer' && step.estado==='preparado');
+  const falseClaim=claimsDoneFirstPerson.test(String(result.text || '')) || (!flyer &&
+    (claimsDone.test(text) || claimsDonePlain.test(text)) && (prepared || !calls.some(step=>step.estado==='ok') || (wantedWrite && !prepared)));
   if (falseClaim) {
     return 'Tu respuesta da algo por guardado, agendado o enviado, y tú no puedes hacerlo: solo queda una propuesta que el vendedor confirma con su botón. Si todavía no la preparaste, prepárala ahora. Después corrige tu respuesta y di que quedó lista para que la revise y confirme.';
   }

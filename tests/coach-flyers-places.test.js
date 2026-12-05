@@ -1,0 +1,149 @@
+// Flyers, publicaciones y lugares de Google Maps (piloto COACH_MARKETING_EMAILS).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { createFlyers, flyerPrompt, marketingPilot, FLYER_PATH } from '../src/coach-flyers.js';
+import { createPlaceSearch, placeDirections } from '../src/coach-places-google.js';
+import { createRouteAllowance } from '../src/coach-route-allowance.js';
+import { createAgentTools, agentTools } from '../src/coach-agent-tools.js';
+
+const NOW = Date.parse('2026-12-06T18:00:00Z');
+const tick = () => new Promise(resolve => setImmediate(resolve));
+
+function memoryStore() {
+  const docs = new Map();
+  const match = (doc, filter) => Object.entries(filter).every(([key, value]) => value?.$gte ? doc[key] >= value.$gte : doc[key] === value);
+  return {
+    docs,
+    async create(doc) { docs.set(doc._id, structuredClone(doc)); },
+    async countDocuments(filter) { return [...docs.values()].filter(doc => match(doc, filter)).length; },
+    async updateOne(filter, update) { const doc = docs.get(filter._id); if (doc) Object.assign(doc, update.$set); return { acknowledged: true }; },
+    findOne(filter) { return { lean: async () => { const doc = [...docs.values()].find(item => match(item, filter)); return doc ? structuredClone(doc) : null; } }; }
+  };
+}
+const jpeg = Buffer.alloc(4000, 7).toString('base64');
+
+test('el flyer se crea aparte: la foto sin letras de la IA se guarda y solo su dueño la ve', async () => {
+  const store = memoryStore(), calls = [];
+  const flyers = createFlyers({ apiKey: 'k', store, now: () => NOW, log: () => {},
+    fetcher: async (url, options) => { calls.push({ url, body: JSON.parse(options.body) }); return { ok: true, status: 200, json: async () => ({ data: [{ b64_json: jpeg }] }) }; } });
+  const made = await flyers.create({ owner: 'u1', kind: 'exhibidor', scene: 'a fair booth', caption: 'Te esperamos #cocina\u0007',
+    fields: { titulo: '¡Ven a cocinar sano!', fecha: 'Sábado 10 am', lugar: 'Blue Island, IL', detalles: '', contacto: '', vendedor: 'Agustín' } });
+  assert.match(made.id, /^[a-f0-9]{24}$/);
+  await tick(); await tick();
+  assert.equal(calls[0].url, 'https://api.openai.com/v1/images/generations');
+  assert.equal(calls[0].body.size, '1024x1536');
+  assert.match(calls[0].body.prompt, /a fair booth/);
+  assert.match(calls[0].body.prompt, /no text, letters, numbers/);
+  assert.doesNotMatch(calls[0].body.prompt, /Agustín|Blue Island/, 'los datos del flyer no van a la IA de imágenes');
+  assert.deepEqual(await flyers.read('u1', made.id), { status: 'ready', kind: 'exhibidor', caption: 'Te esperamos #cocina',
+    fields: { titulo: '¡Ven a cocinar sano!', fecha: 'Sábado 10 am', lugar: 'Blue Island, IL', detalles: '', contacto: '', vendedor: 'Agustín' } });
+  assert.equal(await flyers.read('otro', made.id), null);
+  assert.equal(await flyers.image('otro', made.id), null);
+  assert.equal((await flyers.image('u1', made.id)).image.length, 4000);
+  assert.equal(await flyers.read('u1', '../x'), null);
+});
+
+test('si la IA falla o el servidor se reinició, la tarjeta no se queda esperando; y hay un máximo al día', async () => {
+  const store = memoryStore(); let time = NOW;
+  const failing = createFlyers({ apiKey: 'k', store, now: () => time, log: () => {}, dailyLimit: 2,
+    fetcher: async () => ({ ok: false, status: 400, json: async () => ({ error: { code: 'moderation_blocked', message: 'texto privado' } }) }) });
+  const first = await failing.create({ owner: 'u1', kind: 'demo', fields: { titulo: 'Hola' } });
+  await tick(); await tick();
+  assert.equal((await failing.read('u1', first.id)).status, 'failed');
+  const stuck = createFlyers({ apiKey: 'k', store, now: () => time, log: () => {}, dailyLimit: 2, fetcher: () => new Promise(() => {}) });
+  const second = await stuck.create({ owner: 'u1', kind: 'nada', fields: { titulo: 'Hola' } });
+  assert.equal((await stuck.read('u1', second.id)).kind, 'demo');
+  assert.equal((await stuck.read('u1', second.id)).status, 'pending');
+  time += 5 * 60 * 1000;
+  assert.equal((await stuck.read('u1', second.id)).status, 'failed');
+  assert.deepEqual(await stuck.create({ owner: 'u1', kind: 'demo', fields: { titulo: 'Otra' } }), { limit: true });
+  assert.deepEqual(await createFlyers({ apiKey: '', store }).create({ owner: 'u1', fields: {} }), { unavailable: true });
+});
+
+test('las rutas del flyer piden la sesión del dueño y el piloto de marketing', async () => {
+  const routes = new Map();
+  const flyers = createFlyers({ apiKey: 'k', store: memoryStore(), now: () => NOW, log: () => {},
+    fetcher: async () => ({ ok: true, status: 200, json: async () => ({ data: [{ b64_json: jpeg }] }) }) });
+  const own = handler => (req, res) => handler(req, res, { id: req.owner, email: req.email });
+  flyers.register({ get: (path, handler) => routes.set(path, handler) }, own, email => email === 'a@example.invalid');
+  const { id } = await flyers.create({ owner: 'u1', kind: 'demo', fields: { titulo: 'Hola' } });
+  await tick(); await tick();
+  const call = async (path, req) => { const res = { code: 200, status(n) { this.code = n; return this; }, json(v) { this.body = v; }, sendStatus(n) { this.code = n; },
+    type(t) { this.mime = t; return this; }, send(v) { this.body = v; } }; await routes.get(path)({ params: { flyer: id }, ...req }, res); return res; };
+  assert.equal((await call(FLYER_PATH + ':flyer', { owner: 'u1', email: 'a@example.invalid' })).body.status, 'ready');
+  assert.equal((await call(FLYER_PATH + ':flyer', { owner: 'u1', email: 'b@example.invalid' })).code, 403);
+  assert.equal((await call(FLYER_PATH + ':flyer', { owner: 'u2', email: 'a@example.invalid' })).code, 404);
+  const image = await call(FLYER_PATH + ':flyer/imagen', { owner: 'u1', email: 'a@example.invalid' });
+  assert.equal(image.mime, 'image/jpeg');
+  assert.deepEqual(marketingPilot({ COACH_MARKETING_EMAILS: ' A@example.invalid, ' }), ['a@example.invalid']);
+  assert.match(flyerPrompt('reclutamiento', ''), /young professional team/);
+});
+
+test('Google Maps: el cupo gratis puede seguir el mes solo, y cada servicio cuenta aparte', async () => {
+  const counters = new Map();
+  const store = { async updateOne(filter, update) {
+    const count = counters.get(filter._id) || 0;
+    if (count >= filter.requests.$lt) { const error = new Error('dup'); error.code = 11000; throw error; }
+    counters.set(filter._id, count + update.$inc.requests); return { acknowledged: true, modifiedCount: count ? 1 : 0, upsertedCount: count ? 0 : 1 };
+  } };
+  const routes = createRouteAllowance({ mapsFreeMonth: 'auto', mapsFreeRequests: '1' }, { store, now: () => NOW });
+  const places = createRouteAllowance({ mapsFreeMonth: 'auto', mapsFreeRequests: '1' }, { store, now: () => NOW, sku: 'places-text-pro' });
+  assert.equal(routes.configured(), true);
+  assert.equal(await routes.reserve(), true);
+  assert.equal(await routes.reserve(), false);
+  assert.equal(await places.reserve(), true);
+  assert.deepEqual([...counters.keys()], ['compute-routes-pro:2026-12', 'places-text-pro:2026-12']);
+  assert.equal(createRouteAllowance({ mapsFreeMonth: '2026-11', mapsFreeRequests: '5' }, { store, now: () => NOW }).configured(), false);
+});
+
+test('buscar lugares manda solo qué y dónde, y devuelve nombre, dirección y tipo de negocios abiertos', async () => {
+  let sent;
+  const search = createPlaceSearch({ mapsRoutesKey: 'key' }, { allowance: { configured: () => true, reserve: async () => true },
+    fetcher: async (url, options) => { sent = { url, options }; return { ok: true, json: async () => ({ places: [
+      { displayName: { text: 'Swap-O-Rama' }, formattedAddress: '4600 W Lake St, Melrose Park, IL', primaryTypeDisplayName: { text: 'Mercado' }, businessStatus: 'OPERATIONAL' },
+      { displayName: { text: 'Cerrado' }, formattedAddress: '1 Main St', businessStatus: 'CLOSED_PERMANENTLY' },
+      { displayName: { text: 'Sin dirección' } }] }) }; } });
+  assert.equal(search.enabled, true);
+  const found = await search.search('mercado de pulgas', 'Melrose Park, IL');
+  assert.deepEqual(found, [{ name: 'Swap-O-Rama', address: '4600 W Lake St, Melrose Park, IL', kind: 'Mercado' }]);
+  assert.equal(sent.url, 'https://places.googleapis.com/v1/places:searchText');
+  assert.deepEqual(JSON.parse(sent.options.body), { textQuery: 'mercado de pulgas en Melrose Park, IL', languageCode: 'es', regionCode: 'US', pageSize: 8 });
+  assert.doesNotMatch(sent.options.headers['X-Goog-FieldMask'], /rating|Hours|phone/i);
+  await assert.rejects(createPlaceSearch({ mapsRoutesKey: '' }).search('x', ''), error => error.freeAllowance);
+  // El botón «Cómo llegar» usa el formato que el chat ya acepta.
+  const url = new URL(placeDirections('Swap-O-Rama', '4600 W Lake St'));
+  assert.equal(url.origin + url.pathname, 'https://www.google.com/maps/dir/');
+  assert.equal(url.searchParams.get('api'), '1');
+});
+
+test('las herramientas del Coach: solo el piloto de marketing busca lugares y hace flyers', async () => {
+  assert.ok(agentTools.some(tool => tool.name === 'crear_flyer' && tool.source === 'flyer'));
+  assert.ok(agentTools.some(tool => tool.name === 'buscar_lugares' && tool.source === 'places'));
+  const created = [];
+  const flyers = { ready: true, create: async args => { created.push(args); return { id: 'a'.repeat(24) }; } };
+  const places = { enabled: true, search: async () => [{ name: 'Iglesia San Juan', address: '1 Main St, Cicero, IL', kind: 'Iglesia' }] };
+  const bind = createAgentTools({ config: { marketingPilot: ['a@example.invalid'] }, flyers, places });
+  const actor = email => ({ owner: 'u1', email, name: 'Agustín', zone: 'America/Chicago', current: async () => true, now: () => NOW });
+  const turn = {};
+  const run = bind(actor('A@example.invalid'), {}, turn);
+  const flyer = await run('crear_flyer', { tipo: 'exhibidor', titulo: '¡Ven!', fecha: '', lugar: '', detalles: '', contacto: '', escena: '', publicacion: 'Hola' });
+  assert.equal(flyer.estado, 'preparado');
+  assert.equal(created[0].fields.vendedor, 'Agustín');
+  assert.deepEqual(turn.flyers, [{ id: 'a'.repeat(24) }]);
+  assert.equal((await run('crear_flyer', { tipo: 'demo', titulo: 'Otro' })).estado, 'peticion_invalida', 'uno por respuesta');
+  const found = await run('buscar_lugares', { busqueda: 'iglesia', cerca: 'Cicero, IL' });
+  assert.equal(found.lugares[0].nombre, 'Iglesia San Juan');
+  assert.equal(turn.places.length, 1);
+  const other = bind(actor('b@example.invalid'), {}, {});
+  assert.equal((await other('crear_flyer', { tipo: 'demo', titulo: 'x' })).estado, 'no_disponible');
+  assert.equal((await other('buscar_lugares', { busqueda: 'x', cerca: '' })).estado, 'no_disponible');
+});
+
+test('la tarjeta del flyer se carga en la app y no usa emojis ni logos de otras marcas', () => {
+  const html = fs.readFileSync(new URL('../private/coach-app.html', import.meta.url), 'utf8');
+  const card = fs.readFileSync(new URL('../public/coach/coach-flyer.js', import.meta.url), 'utf8');
+  assert.ok(html.indexOf('coach-flyer.js') < html.indexOf('/coach/app.js'));
+  assert.match(card, /Distribuidor independiente/);
+  assert.doesNotMatch(card, /Royal Prestige|\p{Extended_Pictographic}/u);
+});

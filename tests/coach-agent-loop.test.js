@@ -280,13 +280,13 @@ test('Gmail entrega extractos con referencias cortas y el hilo solo acepta refer
 });
 
 // --- Asistente del vendedor ---------------------------------------------------
-function seller({run,config={},body={},stored=null,midPlan=null,mailKind='',allow=true,live=true,consented=true,secrets=null}={}) {
+function seller({run,config={},body={},stored=null,midPlan=null,mailKind='',allow=true,live=true,consented=true,secrets=null,effect=null}={}) {
   const saved=[], charged=[];
   const auth={user:{_id:owner,email:'A@example.invalid',name:'Agustín',accountType:'owner'},session:{tokenHash:'th',accessMode:'direct'}};
   const agent=createSellerAgent({
     config:{loopPilot:['a@example.invalid'],agentModel:'gpt-6.2-sol',...config},
     bindTools:(actor,refs,turnState)=>async(name)=>{ if (name==='leer_bandeja') turnState.inbox={mailbox:'a@example.invalid',grant:'mg',ids:['MSG1']};
-      if (secrets) turnState.secrets={...secrets}; return {estado:'ok'}; },
+      if (secrets) turnState.secrets={...secrets}; return effect ? effect(name,turnState) : {estado:'ok'}; },
     memory:{load:async()=>stored,save:async(scope,revision,data)=>{saved.push({revision,data});return 'rev2';}},
     plans:{load:async()=>midPlan},
     mailContext:async()=>mailKind,inboxToken:({ids,grant})=>'ficha:'+grant+':'+ids.join(','),
@@ -546,4 +546,27 @@ test('pedir conectar la hoja da la tarjeta en el chat sin llamar al modelo, y «
   assert.deepEqual(reply.coachHelpActions,[{type:'connections',label:'Mis conexiones',services:['sheets'],reconnect:true}]);
   assert.match(reply.respuesta,/^Aquí lo tienes para volver a conectar tu hoja de Google\./);
   assert.equal(saved[0].data.turns.at(-1).user,'Mándamelo aquí');
+});
+
+test('lugares y flyers: solo el piloto de marketing ve esas herramientas, y el chat recibe la tarjeta y los botones «Cómo llegar»',async()=>{
+  const names=[];
+  const effect=(name,turn)=>{
+    if (name==='crear_flyer') { turn.flyers=[{id:'b'.repeat(24)}]; return {estado:'preparado'}; }
+    if (name==='buscar_lugares') { turn.places=[{name:'Swap-O-Rama',address:'4600 W Lake St, Melrose Park, IL'}]; return {estado:'ok'}; }
+    return {estado:'ok'};
+  };
+  const run=async options=>{names.push(options.tools.map(tool=>tool.name));
+    await options.execute('crear_flyer',{});await options.execute('buscar_lugares',{});
+    return done('Tu flyer está creado y aquí tienes un mercado cerca.',[{name:'crear_flyer',estado:'preparado'},{name:'buscar_lugares',estado:'ok'}]);};
+  const pilot=seller({config:{marketingPilot:['a@example.invalid']},effect,run});
+  const reply=await pilot.ask('hazme un flyer para el exhibidor y busca dónde ponerlo');
+  assert.ok(names[0].includes('crear_flyer') && names[0].includes('buscar_lugares'));
+  assert.equal(names.length,1,'«está creado» no se corrige: el flyer sí se está creando');
+  assert.deepEqual(reply.coachHelpActions[0],{type:'flyer',id:'b'.repeat(24)});
+  assert.equal(reply.coachHelpActions[1].type,'routeMap');
+  assert.equal(reply.coachHelpActions[1].label,'Cómo llegar · Swap-O-Rama');
+  assert.match(reply.respuesta,/Fuentes consultadas: Google Maps\./);
+  names.length=0;
+  await seller({config:{marketingPilot:['otra@example.invalid']},run:async options=>{names.push(options.tools.map(tool=>tool.name));return done('Hola.');}}).ask('hola');
+  assert.ok(!names[0].includes('crear_flyer') && !names[0].includes('buscar_lugares'));
 });

@@ -1,5 +1,5 @@
 {
-  "cache": "tec-coach-shell-20261206-conexiones3",
+  "cache": "tec-coach-shell-20261206-flyers1",
   "files": {
     "/audiolibros/audio-delivery.js": {
       "versions": [
@@ -33,9 +33,9 @@
     },
     "/coach/app.js": {
       "versions": [
-        "v=20261206-conexiones1"
+        "v=20261206-flyers1"
       ],
-      "sha": "232d7c079093e2ad"
+      "sha": "aa8d02a5f0d7b057"
     },
     "/coach/audiobook-reader.js": {
       "versions": [
@@ -90,6 +90,18 @@
         "v=20261206-auditoria1"
       ],
       "sha": "944af36e76fcd939"
+    },
+    "/coach/coach-flyer.css": {
+      "versions": [
+        "v=20261206-flyers1"
+      ],
+      "sha": "0e32055b6db318b9"
+    },
+    "/coach/coach-flyer.js": {
+      "versions": [
+        "v=20261206-flyers1"
+      ],
+      "sha": "90a952997cd46d61"
     },
     "/coach/coach-install.css": {
       "versions": [
