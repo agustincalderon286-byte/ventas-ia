@@ -1,0 +1,256 @@
+(() => {
+  'use strict';
+  // Llamada en vivo con Jorge: el teléfono habla directo con la voz de OpenAI (WebRTC). Un toque llama y otro
+  // cuelga; se le puede interrumpir. Cuando hace falta un dato o una acción, la voz pide «consultar_coach» y aquí
+  // se manda esa pregunta al chat normal del Coach, que contesta con sus herramientas y deja sus botones en el chat.
+  const PATH = '/api/coach/voz-directa/llamada';
+  const MAX_CALL_MS = 15 * 60 * 1000, IDLE_MS = 2 * 60 * 1000, AWAY_MS = 2 * 60 * 1000;
+  const VOICE_KEY = 'tec-direct-voice';
+  const VOICES = [['cedar', 'Cedar'], ['ash', 'Ash'], ['echo', 'Echo'], ['verse', 'Verse'], ['ballad', 'Ballad'], ['marin', 'Marin (mujer)']];
+  const TRANSCRIPTION_EVENT = 'tec-transcripcion';
+  const PHONE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="call" d="M6.6 3.5 9 3l1.6 4-2 1.3a11 11 0 0 0 7.1 7.1l1.3-2 4 1.6-.5 2.4a2 2 0 0 1-2 1.6A15.6 15.6 0 0 1 3 5.5a2 2 0 0 1 1.6-2z"/><path class="wave" d="M15 3.5a5.5 5.5 0 0 1 5.5 5.5M15 7a2 2 0 0 1 2 2"/></svg>';
+  const clock = ms => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+
+  function storedVoice() {
+    try { const value = window.localStorage.getItem(VOICE_KEY); if (VOICES.some(([id]) => id === value)) return value; } catch {}
+    return 'cedar';
+  }
+
+  function init({ accountId, forms = [], ask, onCallChange = () => {} }) {
+    if (!accountId || !forms.length || typeof ask !== 'function') return null;
+    if (!window.RTCPeerConnection || !navigator.mediaDevices?.getUserMedia) return null;
+    let phase = 'idle', pc = null, channel = null, stream = null, player = null, wakeLock = null;
+    let startedAt = 0, lastActivity = 0, hiddenAt = 0, timer = null, token = 0, voice = storedVoice();
+    let caption = '', statusText = '', notice = '', toolRunning = false;
+    let demoRecording = document.documentElement?.dataset?.tecDemoRecording === 'true';
+    const handledCalls = new Set(), controls = [];
+
+    function render() {
+      const live = phase !== 'idle';
+      for (const item of controls) {
+        const recording = item.form.classList.contains('is-voice-recording');
+        item.button.classList.toggle('is-live', live);
+        item.button.setAttribute('aria-pressed', live ? 'true' : 'false');
+        item.button.disabled = !live && (demoRecording || recording);
+        item.button.title = live ? 'Colgar la llamada con Jorge' : demoRecording ? 'Mientras grabas la demo, escríbele a Jorge' : 'Hablar en vivo con Jorge';
+        item.button.setAttribute('aria-label', item.button.title);
+        item.form.classList.toggle('is-live-call', live);
+        item.panel.hidden = !live && !notice;
+        item.panel.classList.toggle('is-live', live);
+        item.state.textContent = live ? statusText : notice;
+        item.caption.textContent = live ? caption : '';
+        item.caption.hidden = !live || !caption;
+        item.time.textContent = live && startedAt ? clock(Date.now() - startedAt) : '';
+        item.time.hidden = !live;
+        item.voice.value = voice;
+        item.voiceRow.hidden = !live;
+        item.hangup.hidden = !live;
+      }
+    }
+    const status = text => { statusText = text; render(); };
+    const send = event => { if (channel?.readyState === 'open') channel.send(JSON.stringify(event)); };
+
+    function audioSession(type) { try { if (navigator.audioSession && navigator.audioSession.type !== type) navigator.audioSession.type = type; } catch {} }
+
+    function hangup(message = '') {
+      token++;
+      window.clearInterval(timer); timer = null;
+      try { channel?.close(); } catch {}
+      try { pc?.getSenders().forEach(sender => sender.track?.stop()); pc?.close(); } catch {}
+      stream?.getTracks().forEach(track => track.stop());
+      if (player) { player.pause(); player.srcObject = null; player.remove(); }
+      wakeLock?.release().catch(() => {});
+      pc = channel = stream = player = wakeLock = null;
+      const wasLive = phase !== 'idle';
+      phase = 'idle'; caption = ''; statusText = ''; startedAt = 0; toolRunning = false; handledCalls.clear();
+      notice = message;
+      audioSession('auto');
+      render();
+      if (wasLive) onCallChange(false);
+      if (message) window.setTimeout(() => { if (notice === message && phase === 'idle') { notice = ''; render(); } }, 8000);
+    }
+
+    async function runTools(items) {
+      const calls = items.filter(item => item?.type === 'function_call' && item.call_id && !handledCalls.has(item.call_id));
+      if (!calls.length) return;
+      const mine = token;
+      toolRunning = true; lastActivity = Date.now();
+      for (const call of calls) {
+        handledCalls.add(call.call_id);
+        let question = '';
+        try { question = String(JSON.parse(call.arguments || '{}').pregunta || '').trim(); } catch {}
+        let output;
+        if (call.name !== 'consultar_coach' || !question) output = { ok: false, respuesta: 'No entendí qué consultar. Pídele al vendedor que lo repita.' };
+        else {
+          status('Revisando en TEC…');
+          try {
+            const result = await ask(question);
+            output = { ok: result?.ok === true, respuesta: String(result?.reply || 'El Coach no pudo contestar en este momento.').slice(0, 6000) };
+            if (result?.hasActions) output.nota = 'Hay botones para confirmar en el chat de TEC.';
+          } catch (error) {
+            output = { ok: false, respuesta: error?.message || 'El Coach no pudo contestar en este momento.' };
+          }
+        }
+        if (mine !== token) return;
+        send({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: call.call_id, output: JSON.stringify(output) } });
+      }
+      toolRunning = false; lastActivity = Date.now();
+      send({ type: 'response.create' });
+      status('Jorge está hablando');
+    }
+
+    function onEvent(event) {
+      if (!event?.type) return;
+      switch (event.type) {
+        case 'input_audio_buffer.speech_started':
+          lastActivity = Date.now(); caption = ''; if (!toolRunning) status('Te escucho');
+          break;
+        case 'conversation.item.input_audio_transcription.completed':
+          if (event.transcript) { caption = `Tú: ${String(event.transcript).trim()}`; render(); }
+          break;
+        case 'response.output_audio_transcript.delta':
+          lastActivity = Date.now();
+          if (!caption.startsWith('Jorge: ')) caption = 'Jorge: ';
+          caption += event.delta || '';
+          if (!toolRunning) statusText = 'Jorge está hablando';
+          render();
+          break;
+        case 'output_audio_buffer.stopped':
+          if (!toolRunning) status('Te escucho');
+          break;
+        case 'response.done':
+          lastActivity = Date.now();
+          runTools(event.response?.output || []);
+          break;
+        case 'error':
+          // La transcripción de lo que dice el vendedor es solo un subtítulo: si falla, la llamada sigue.
+          if (event.error?.event_id === TRANSCRIPTION_EVENT) break;
+          console.warn('Voz directa', event.error?.code || event.error?.type || 'error');
+          break;
+      }
+    }
+
+    function keepAwake(mine) {
+      navigator.wakeLock?.request?.('screen').then(lock => { if (mine === token && phase !== 'idle') wakeLock = lock; else lock.release().catch(() => {}); }, () => {});
+    }
+
+    async function call() {
+      if (phase !== 'idle' || demoRecording) return;
+      const mine = ++token;
+      notice = ''; phase = 'connecting'; handledCalls.clear(); caption = '';
+      status('Llamando a Jorge…');
+      onCallChange(true);
+      // El reproductor se crea dentro del toque para que el navegador deje sonar la voz.
+      player = document.createElement('audio');
+      player.autoplay = true; player.setAttribute('playsinline', ''); player.hidden = true;
+      document.body.append(player);
+      player.play().catch(() => {});
+      try {
+        audioSession('play-and-record');
+        const captured = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
+        if (mine !== token) { captured.getTracks().forEach(track => track.stop()); return; }
+        stream = captured;
+        pc = new RTCPeerConnection();
+        pc.ontrack = event => { if (player && mine === token) { player.srcObject = event.streams[0]; player.play().catch(() => {}); } };
+        stream.getTracks().forEach(track => pc.addTrack(track, stream));
+        channel = pc.createDataChannel('oai-events');
+        channel.addEventListener('message', message => { if (mine !== token) return; try { onEvent(JSON.parse(message.data)); } catch {} });
+        channel.addEventListener('open', () => {
+          if (mine !== token) return;
+          phase = 'live'; startedAt = lastActivity = Date.now();
+          send({ type: 'session.update', event_id: TRANSCRIPTION_EVENT, session: { type: 'realtime', audio: { input: { transcription: { model: 'gpt-realtime-whisper', language: 'es' } } } } });
+          send({ type: 'response.create', response: { instructions: 'Saluda al vendedor por su nombre en una sola frase corta y pregúntale en qué le ayudas.' } });
+          status('Jorge está hablando');
+          keepAwake(mine);
+          timer = window.setInterval(tick, 1000);
+        });
+        pc.addEventListener('connectionstatechange', () => {
+          if (mine === token && ['failed', 'closed'].includes(pc?.connectionState)) hangup('Se cortó la llamada. Toca el teléfono para volver a llamar.');
+        });
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        const response = await fetch(PATH, {
+          method: 'POST', credentials: 'same-origin',
+          headers: {
+            'Content-Type': 'application/sdp', 'X-TEC-Account-ID': String(accountId), 'X-TEC-Voice': voice,
+            'X-TEC-Time-Zone': Intl.DateTimeFormat().resolvedOptions().timeZone || ''
+          },
+          body: offer.sdp
+        });
+        if (!response.ok) {
+          const data = await response.json().catch(() => ({}));
+          throw new Error(data.error || 'No pude conectar la llamada. Vuelve a intentarlo.');
+        }
+        const answer = await response.text();
+        if (mine !== token) return;
+        await pc.setRemoteDescription({ type: 'answer', sdp: answer });
+      } catch (error) {
+        if (mine !== token) return;
+        const message = error?.name === 'NotAllowedError'
+          ? 'El micrófono está bloqueado. ' + (window.TecCoachVoice?.microphoneSettings?.() || 'Activa el micrófono para TEC.')
+          : error?.message || 'No pude conectar la llamada.';
+        hangup(message);
+      }
+    }
+
+    function tick() {
+      const now = Date.now();
+      if (phase !== 'live') return;
+      if (now - startedAt >= MAX_CALL_MS) return hangup('La llamada llegó a 15 minutos y colgué. Toca el teléfono para seguir.');
+      if (!toolRunning && now - lastActivity >= IDLE_MS) return hangup('Colgué porque no escuché nada en 2 minutos.');
+      render();
+    }
+
+    for (const form of forms) {
+      const tools = form.querySelector('.coach-voice-tools') || form;
+      const button = document.createElement('button');
+      button.type = 'button'; button.className = 'coach-live-call'; button.innerHTML = PHONE_ICON;
+      button.addEventListener('click', event => { event.preventDefault(); if (phase === 'idle') call(); else hangup('Llamada terminada.'); });
+      tools.prepend(button);
+      const panel = document.createElement('div');
+      panel.className = 'coach-live-panel'; panel.hidden = true;
+      const head = document.createElement('div'); head.className = 'coach-live-head';
+      const dot = document.createElement('span'); dot.className = 'coach-live-dot'; dot.setAttribute('aria-hidden', 'true');
+      const state = document.createElement('span'); state.className = 'coach-live-state'; state.setAttribute('role', 'status'); state.setAttribute('aria-live', 'polite');
+      const time = document.createElement('span'); time.className = 'coach-live-time'; time.setAttribute('aria-hidden', 'true');
+      const hangupButton = document.createElement('button'); hangupButton.type = 'button'; hangupButton.className = 'coach-live-hangup'; hangupButton.textContent = 'Colgar';
+      hangupButton.addEventListener('click', () => hangup('Llamada terminada.'));
+      head.append(dot, state, time, hangupButton);
+      const captionNode = document.createElement('p'); captionNode.className = 'coach-live-caption'; captionNode.hidden = true;
+      const voiceRow = document.createElement('label'); voiceRow.className = 'coach-live-voice';
+      const voiceLabel = document.createElement('span'); voiceLabel.textContent = 'Voz de prueba';
+      const select = document.createElement('select');
+      VOICES.forEach(([id, label]) => { const option = document.createElement('option'); option.value = id; option.textContent = label; select.append(option); });
+      // La voz no cambia a media llamada: se cuelga y se vuelve a llamar con la nueva para compararlas de oído.
+      select.addEventListener('change', () => {
+        voice = VOICES.some(([id]) => id === select.value) ? select.value : 'cedar';
+        try { window.localStorage.setItem(VOICE_KEY, voice); } catch {}
+        if (phase !== 'idle') { hangup(''); call(); }
+      });
+      voiceRow.append(voiceLabel, select);
+      panel.append(head, captionNode, voiceRow);
+      form.append(panel);
+      controls.push({ form, button, panel, state, caption: captionNode, time, voice: select, voiceRow, hangup: hangupButton });
+      form.closest('dialog')?.addEventListener('close', () => { if (phase !== 'idle') hangup('Colgué al cerrar el Coach.'); });
+      new MutationObserver(render).observe(form, { attributes: true, attributeFilter: ['class'] });
+    }
+
+    window.addEventListener('tec:demo-recording', event => {
+      demoRecording = event.detail?.recording === true;
+      if (demoRecording && phase !== 'idle') hangup('Estás grabando la demo: colgué la llamada. Escríbele a Jorge mientras tanto.');
+      else render();
+    });
+    window.addEventListener('tec:coach-session-change', () => { if (phase !== 'idle') hangup('Cambiaste de conversación y colgué la llamada.'); });
+    // Con la pantalla bloqueada el teléfono puede congelar la página; si estuvo fuera mucho rato, se cuelga al volver.
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) { hiddenAt = Date.now(); return; }
+      if (phase !== 'idle' && hiddenAt && Date.now() - hiddenAt > AWAY_MS) hangup('Colgué porque la pantalla estuvo apagada un rato.');
+      hiddenAt = 0;
+    });
+    window.addEventListener('pagehide', () => { if (phase !== 'idle') hangup(''); });
+    render();
+    return { hangup: () => hangup(''), get active() { return phase !== 'idle'; } };
+  }
+
+  window.TecCoachDirectVoice = Object.freeze({ init });
+})();

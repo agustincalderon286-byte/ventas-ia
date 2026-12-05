@@ -18861,7 +18861,7 @@ async function loadCoachAppPage() {
   const sendCoachMessage = async (rawText, options = {}) => {
     const text = String(rawText || "").trim();
 
-    if (!text || coachChatBusy) return { ok: false };
+    if (!text || coachChatBusy) return { ok: false, reply: coachChatBusy ? "El Coach todavía está contestando otra pregunta." : "" };
     coachVoice?.pausePlayback(null, options.replyMode === "audio");
     const userHandles = addCoachMessage(chatMessages, "user", options.displayText || text);
     if (options.audioUrl) coachVoice?.attachInput(userHandles, options.audioUrl, options.audioDuration);
@@ -18879,7 +18879,7 @@ async function loadCoachAppPage() {
         if (answeringSession !== getCoachChatSessionId()) return {ok:false};
         assistantMessageHandles=addCoachMessage(chatMessages,"assistant",visitReply);
         if (options.replyMode==="audio") await coachVoice?.speak(visitReply,assistantMessageHandles,undefined,{verbatim:true,isCurrent:()=>answeringSession === getCoachChatSessionId()});
-        return {ok:true};
+        return {ok:true, reply:visitReply};
       }
       const answer = window.tecVisitClose?.hasPending() ? await window.tecVisitClose.answer(text) : null;
       if (answer) {
@@ -18887,7 +18887,7 @@ async function loadCoachAppPage() {
         assistantMessageHandles=addCoachMessage(chatMessages,"assistant",answer.text);
         window.tecVisitClose.controls(assistantMessageHandles,answer.id,false);
         if (options.replyMode==="audio") await coachVoice?.speak(answer.text,assistantMessageHandles,undefined,{verbatim:true,isCurrent:()=>answeringSession === getCoachChatSessionId()});
-        return {ok:true};
+        return {ok:true, reply:answer.text, hasActions:true};
       }
       const activeDemoStageMeta = getCoachDemoStageMeta(getCoachDemoStageId());
       const requestBody = {
@@ -18943,7 +18943,7 @@ async function loadCoachAppPage() {
       });
       if (!stillMyChat()) {
         updateCoachMessage(assistantMessageHandles, "Cambiaste de cuenta o conversación.");
-        return { ok: false };
+        return { ok: false, reply: "Cambiaste de cuenta o conversación." };
       }
       const finalReply = data.respuesta || streamedReply || "No pude responder en este momento.";
 
@@ -18969,7 +18969,7 @@ async function loadCoachAppPage() {
           setCoachChatStatusText("Listo");
           await coachVoice?.speak(narration, assistantMessageHandles, undefined, { verbatim: true, isCurrent: stillMyChat });
         }
-        return { ok: true };
+        return { ok: true, reply: finalReply, hasActions: actions.length > 0 };
       }
 
       if (data.profile) {
@@ -19001,18 +19001,19 @@ async function loadCoachAppPage() {
         setCoachChatStatusText("Listo");
         await coachVoice?.speak(finalReply, assistantMessageHandles, undefined, { isCurrent: stillMyChat });
       }
-      return { ok: true };
+      return { ok: true, reply: finalReply, hasActions: actions.some(action => action?.type === "workspace") };
     } catch (error) {
       if (assistantMessageHandles.length) {
         updateCoachMessage(assistantMessageHandles, error.message || "No pude responder en este momento.");
       } else {
         addCoachMessage(chatMessages, "assistant", error.message || "No pude responder en este momento.");
       }
-      return { ok: false };
+      return { ok: false, reply: error.message || "No pude responder en este momento." };
     } finally {
       toggleCoachChatBusy(false);
 
-      if (options.replyMode !== "audio") {
+      // En una llamada en vivo no se enfoca el campo de texto: abriría el teclado encima de la conversación.
+      if (options.replyMode !== "audio" && options.replyMode !== "live") {
         if (floatingCoachMode === "open" && floatingChatInput) floatingChatInput.focus();
         else if (chatInput) chatInput.focus();
       }
@@ -19043,6 +19044,13 @@ async function loadCoachAppPage() {
     userId: me.user.id, forms: [chatForm, floatingChatForm].filter(Boolean),
     sendMessage: (text, audio) => sendCoachMessage(text, { ...audio, replyMode: "audio" })
   }) || null;
+  // Llamada en vivo con la voz directa de OpenAI (piloto): la voz contesta sola y pregunta al chat del Coach
+  // cuando necesita datos o una acción.
+  me.directVoicePilot && window.TecCoachDirectVoice?.init({
+    accountId: String(me.user.id), forms: [chatForm, floatingChatForm].filter(Boolean),
+    ask: question => sendCoachMessage(question, { replyMode: "live" }),
+    onCallChange: active => { if (active) coachVoice?.pausePlayback(); }
+  });
 
   chatForm?.addEventListener("submit", event => {
     event.preventDefault();

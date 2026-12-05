@@ -1,5 +1,5 @@
 {
-  "cache": "tec-coach-shell-20261130-visitachat1",
+  "cache": "tec-coach-shell-20261204-vozdirecta1",
   "files": {
     "/audiolibros/audio-delivery.js": {
       "versions": [
@@ -34,9 +34,9 @@
     "/coach/app.js": {
       "versions": [
         "v=20261117-audit1",
-        "v=20261126-dosbotones1"
+        "v=20261204-vozdirecta1"
       ],
-      "sha": "4596d8c755eacaf9"
+      "sha": "be3dd29564760fcc"
     },
     "/coach/audiobook-reader.js": {
       "versions": [
@@ -73,6 +73,18 @@
         "v=20261118-cierre1"
       ],
       "sha": "5962fc8e5375a2c2"
+    },
+    "/coach/coach-direct-voice.css": {
+      "versions": [
+        "v=20261204-vozdirecta1"
+      ],
+      "sha": "b27da4c552e59f94"
+    },
+    "/coach/coach-direct-voice.js": {
+      "versions": [
+        "v=20261204-vozdirecta1"
+      ],
+      "sha": "65032022b87ebcba"
     },
     "/coach/coach-install.css": {
       "versions": [

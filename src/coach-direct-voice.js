@@ -1,0 +1,134 @@
+import express from 'express';
+import crypto from 'node:crypto';
+
+// Voz directa: el teléfono habla con el modelo de voz de OpenAI en vivo (WebRTC), sin pasar por
+// transcripción → chat → Azure. La llave de OpenAI se queda en el servidor: el navegador manda su oferta
+// SDP aquí y el servidor la reenvía a /v1/realtime/calls con la configuración de Jorge.
+// Para datos o acciones, el modelo de voz llama a «consultar_coach» y el navegador pasa la pregunta al
+// chat normal del Coach (mismas herramientas, permisos y botones de confirmar).
+
+export const DIRECT_VOICE_PATH = '/api/coach/voz-directa/llamada';
+export const DIRECT_VOICES = Object.freeze(['cedar', 'ash', 'echo', 'verse', 'ballad', 'marin']);
+const DEFAULT_MODEL = 'gpt-realtime-2.1';
+const DEFAULT_VOICE = 'cedar';
+const MAX_SDP_BYTES = 64 * 1024;
+const MAX_CALLS_PER_DAY = 40;
+
+export function directVoiceAllowed(env, email) {
+  const listed = String(env.COACH_DIRECT_VOICE_EMAILS || '').toLowerCase().split(',').map(value => value.trim()).filter(Boolean);
+  return Boolean(email) && listed.includes(String(email).trim().toLowerCase());
+}
+
+export function directVoiceName(env, requested) {
+  const value = String(requested || '').trim().toLowerCase();
+  if (DIRECT_VOICES.includes(value)) return value;
+  const configured = String(env.COACH_DIRECT_VOICE_NAME || '').trim().toLowerCase();
+  return DIRECT_VOICES.includes(configured) ? configured : DEFAULT_VOICE;
+}
+
+function validTimeZone(value) {
+  const zone = String(value || '').trim();
+  if (!zone || zone.length > 64) return 'America/Chicago';
+  try { new Intl.DateTimeFormat('es-MX', { timeZone: zone }); return zone; } catch { return 'America/Chicago'; }
+}
+
+export function directVoiceInstructions({ sellerName = '', timeZone = 'America/Chicago', now = new Date() } = {}) {
+  const name = String(sellerName || '').replace(/[^\p{L}\p{M} .'-]/gu, '').trim().slice(0, 60);
+  const zone = validTimeZone(timeZone);
+  const today = new Intl.DateTimeFormat('es-MX', { timeZone: zone, dateStyle: 'full', timeStyle: 'short' }).format(now);
+  return [
+    'Eres Jorge, el Coach de TEC para vendedores de Royal Prestige. Estás en una llamada de voz en vivo con el vendedor.',
+    'Habla siempre en español de México, de tú, como un compañero con experiencia: cálido, directo y seguro. No cambies de idioma aunque escuches otro acento.',
+    'Contesta corto: de una a tres frases. Nada de listas largas ni de leer enlaces. Si te interrumpe, deja de hablar y escúchalo.',
+    name ? `El vendedor se llama ${name}.` : '',
+    `Ahora es ${today} (zona ${zone}).`,
+    'Contesta tú directo cuando sea práctica o consejo general: ánimo, cómo abrir o llevar una demo, manejar objeciones, cerrar, practicar un diálogo haciendo de cliente.',
+    'Usa la herramienta consultar_coach, con lo que pidió en sus propias palabras, cada vez que necesite un dato real o una acción: sus citas, agenda, leads, clientes, referidos, la hoja del 4 en 14, sus correos, Mi día, metas, ventas; precios, productos, garantías, planes de pago, promociones o el catálogo; o agendar, guardar, anotar, mover, borrar o preparar algo.',
+    'Antes de usar la herramienta di algo muy corto, como «Déjame revisar». Nunca inventes precios, datos de clientes ni citas.',
+    'Cuando la herramienta conteste, resume en voz lo importante en máximo tres frases. Si trae una lista larga, opciones o botones para confirmar, di que se lo dejaste en el chat.',
+    'Nunca digas que algo quedó guardado, agendado o enviado si el resultado de la herramienta no lo dice. Si el resultado pide confirmar en el chat, díselo.',
+    'Calles y ciudades de Estados Unidos dilas como se pronuncian en inglés.'
+  ].filter(Boolean).join('\n');
+}
+
+export const DIRECT_VOICE_TOOLS = Object.freeze([{
+  type: 'function',
+  name: 'consultar_coach',
+  description: 'Pregunta al Coach TEC completo, que tiene los datos y las herramientas del vendedor (citas, agenda, leads, hoja 4 en 14, correos, Mi día, CRM, catálogo, precios, garantías y acciones con confirmación). Devuelve la respuesta escrita del Coach.',
+  parameters: {
+    type: 'object',
+    properties: { pregunta: { type: 'string', description: 'Lo que pidió el vendedor, en sus palabras y con todos los detalles que dijo.' } },
+    required: ['pregunta'],
+    additionalProperties: false
+  }
+}]);
+
+export function directVoiceSession(env, { voice, sellerName, timeZone, now } = {}) {
+  return {
+    type: 'realtime',
+    model: String(env.COACH_DIRECT_VOICE_MODEL || DEFAULT_MODEL).trim(),
+    instructions: directVoiceInstructions({ sellerName, timeZone, now }),
+    output_modalities: ['audio'],
+    max_output_tokens: 1024,
+    audio: {
+      input: {
+        noise_reduction: { type: 'near_field' },
+        turn_detection: { type: 'semantic_vad', eagerness: 'high', create_response: true, interrupt_response: true }
+      },
+      output: { voice: directVoiceName(env, voice) }
+    },
+    tools: DIRECT_VOICE_TOOLS,
+    tool_choice: 'auto'
+  };
+}
+
+export function registerCoachDirectVoice(app, { requireActive, switched = () => false, env = process.env, fetcher = fetch, now = () => new Date() } = {}) {
+  const usage = new Map();
+  const sdpBody = express.text({ type: ['application/sdp', 'text/plain'], limit: MAX_SDP_BYTES });
+  app.post(DIRECT_VOICE_PATH, sdpBody, async (req, res) => {
+    const auth = await requireActive(req, res);
+    if (!auth) return;
+    res.set('Cache-Control', 'private, no-store');
+    const userId = String(auth.user._id);
+    if (req.get('X-TEC-Account-ID') !== userId) return res.status(403).json({ error: 'La cuenta cambió. Vuelve a abrir el Coach.' });
+    if (!directVoiceAllowed(env, auth.user.email) || switched(req)) return res.status(403).json({ error: 'La voz directa todavía no está activa para esta cuenta.' });
+    if (!env.OPENAI_API_KEY) return res.status(503).json({ error: 'La voz directa no está disponible en este momento.' });
+    const sdp = typeof req.body === 'string' ? req.body : '';
+    if (!sdp.startsWith('v=0') || sdp.length > MAX_SDP_BYTES) return res.status(400).json({ error: 'No pude preparar la llamada. Vuelve a intentarlo.' });
+
+    const day = now().toISOString().slice(0, 10), key = `${userId}:${day}`;
+    for (const stored of usage.keys()) if (!stored.endsWith(day)) usage.delete(stored);
+    const count = usage.get(key) || 0;
+    if (count >= MAX_CALLS_PER_DAY) return res.status(429).json({ error: 'Por hoy ya usaste todas las llamadas en vivo. Puedes escribirle o mandarle audio a Jorge.' });
+    usage.set(key, count + 1);
+
+    const session = directVoiceSession(env, {
+      voice: req.get('X-TEC-Voice'), sellerName: auth.user.name, timeZone: req.get('X-TEC-Time-Zone'), now: now()
+    });
+    const form = new FormData();
+    form.set('sdp', sdp);
+    form.set('session', JSON.stringify(session));
+    try {
+      const upstream = await fetcher('https://api.openai.com/v1/realtime/calls', {
+        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(20000),
+        headers: {
+          Authorization: `Bearer ${env.OPENAI_API_KEY}`,
+          'OpenAI-Safety-Identifier': crypto.createHash('sha256').update(userId).digest('hex')
+        },
+        body: form
+      });
+      const answer = await upstream.text();
+      if (!upstream.ok || !answer.startsWith('v=0')) {
+        console.warn('Coach direct voice refused', { status: upstream.status });
+        usage.set(key, count);
+        return res.status(502).json({ error: 'OpenAI no aceptó la llamada en este momento. Vuelve a intentarlo.' });
+      }
+      console.info('Coach direct voice call', { model: session.model, voice: session.audio.output.voice });
+      res.type('application/sdp').send(answer);
+    } catch (error) {
+      console.warn('Coach direct voice unavailable', { code: error.code || error.name });
+      usage.set(key, count);
+      res.status(503).json({ error: 'No pude conectar la llamada. Revisa tu señal e inténtalo otra vez.' });
+    }
+  });
+}

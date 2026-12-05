@@ -40,6 +40,7 @@ import { createCoachVoiceProvider } from "./src/coach-voice.js";
 import { teamChatRoomId, createCoachTeamChatModels, registerCoachTeamChat } from "./src/coach-team-chat.js";
 import { registerCoachTutorial } from "./src/coach-tutorial.js";
 import { registerCoachVoice } from "./src/coach-voice.js";
+import { directVoiceAllowed, registerCoachDirectVoice } from "./src/coach-direct-voice.js";
 import { createLiveRecordReader } from "./src/coach-live-records.js";
 import { createLiveCoach, createLiveLedger, liveTurnBody, liveTurnPath, registerLiveJorge } from "./src/coach-live-jorge.js";
 import "express-async-errors";
@@ -25778,6 +25779,8 @@ app.get("/api/coach/me", async (req, res) => {
       stripeReady: stripeListoParaCheckout(),
       user: await construirCoachUserView(userDoc),
       demoClosePilot: canUseDemoClose(auth,req),
+      directVoicePilot: Boolean(process.env.OPENAI_API_KEY) && directVoiceAllowed(process.env, auth.user.email) &&
+        !parsearCookies(req.headers.cookie || "")[COACH_RETURN_SESSION_COOKIE],
       demoAutoClosePilot: COACH_DEMO_AUTO_CLOSE && COACH_DEMO_LOCAL_EMAILS.includes(normalizarEmail(auth.user.email)) && canUseDemoClose(auth,req),
       profile: profilePayload,
       marketing,
@@ -30063,6 +30066,10 @@ registerCoachTeamChat(app, {
 });
 
 registerCoachVoice(app, { requireActive: requireCoachActivo });
+registerCoachDirectVoice(app, {
+  requireActive: requireCoachActivo,
+  switched: req => Boolean(parsearCookies(req.headers.cookie || "")[COACH_RETURN_SESSION_COOKIE])
+});
 
 const liveHistorySchema = new mongoose.Schema({
   _id: String, expiresAt: { type: Date, expires: 0 },
