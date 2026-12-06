@@ -11,7 +11,9 @@ import {createConversationPlan} from './coach-conversation-plan.js';
 import {agentConnectionReader,sellerAgentModel} from './coach-agent-pilot.js';
 import {catalogOnly,createSellerAgent,loopSellers} from './coach-agent-seller.js';
 import {chatConnectRequest,chatConnectReturn,sendChatConnectPage} from './coach-chat-connect.js';
-import {createAgentTools} from './coach-agent-tools.js';
+import {createAgentTools, agentTools} from './coach-agent-tools.js';
+import {runAgentLoop} from './coach-agent-loop.js';
+import {proactiveInstructions} from './coach-proactive.js';
 import {createAgentBudget} from './coach-agent-budget.js';
 import {createAgentConsent} from './coach-agent-consent.js';
 import {readCoachAgenda} from './coach-agenda.js';
@@ -365,9 +367,11 @@ export function registerCoachConnections(app, { requireActive, switched, config 
     readSession:readSheetsSession,switched,...planDependencies});
   // Asistente con ciclo de herramientas. Solo actúa para COACH_AGENT_LOOP_EMAILS; para los demás devuelve null.
   const mailAad=(owner,session,grant)=>'draft-question:'+owner+':'+session+':'+grant;
+  const agentBudget=createAgentBudget({limitMicros:config.loopMonthlyMicros});
+  const bindAgentTools=createAgentTools({config,calendar:calendar.service,store,gmail,syncSales,sheets:sheets.service,sheetTools,contacts:contacts.service,channels:planChannels,routes:createTrafficRoutes(config),places:createPlaceSearch(config),flyers,myDay,
+      readConnections:agentConnectionReader({config,store,sheets:sheets.service,calendar:calendar.service})});
   const runLoop=createSellerAgent({config,plans:createPlanStore({key:config.key}),memory:createPlanStore({key:config.key}),
-    bindTools:createAgentTools({config,calendar:calendar.service,store,gmail,syncSales,sheets:sheets.service,sheetTools,contacts:contacts.service,channels:planChannels,routes:createTrafficRoutes(config),places:createPlaceSearch(config),flyers,myDay,
-      readConnections:agentConnectionReader({config,store,sheets:sheets.service,calendar:calendar.service})}),
+    bindTools:bindAgentTools,
     // Mismo formato y vínculo que la ficha de bandeja del agente de Gmail, para que «Responde al primero» continúe allí.
     inboxToken:({owner,session,grant,ids})=>sealToken(JSON.stringify({kind:'inbox',ids,until:Date.now()+30*60000}),config.key,mailAad(owner,session,grant)),
     mailContext:async(owner,session,token)=>{
@@ -378,7 +382,7 @@ export function registerCoachConnections(app, { requireActive, switched, config 
         return saved.until>Date.now() ? saved.kind || 'pending' : '';
       } catch { return ''; }
     },
-    budget:createAgentBudget({limitMicros:config.loopMonthlyMicros}),consent:agentConsent,reviewLog:createAssistantLog({key:config.key}),readSession:readSheetsSession,switched,...agentDependencies});
+    budget:agentBudget,consent:agentConsent,reviewLog:createAssistantLog({key:config.key}),readSession:readSheetsSession,switched,...agentDependencies});
   async function dispatch(args) {
     const body = args.req?.body;
     const {user,session}=args.auth || {};
@@ -431,5 +435,20 @@ export function registerCoachConnections(app, { requireActive, switched, config 
   };
   // El servidor principal usa myDay para el texto de los avisos al teléfono.
   agent.myDay = myDay;
+  // «Tu Coach trabajó por ti»: la revisión de la mañana usa solo las herramientas de lectura del asistente, con el
+  // mismo permiso del vendedor y el mismo tope del mes. Sin permiso o sin presupuesto no revisa nada.
+  const readOnlyTools = new Set(['leer_mi_dia', 'leer_agenda_hoja', 'buscar_referidos', 'priorizar_llamadas', 'consultar_agenda', 'leer_resumen', 'leads_por_zona']);
+  agent.proactiveScan = async ({ owner, email, name, zone, avoid, today }) => {
+    if (!await agentConsent.accepted(owner) || !await agentBudget.allow(owner)) return { text: '{"hallazgos":[]}' };
+    const execute = bindAgentTools({ owner, session: 'coach-trabajo', email, name, zone, current: async () => true, now: () => Date.now(), here: '' }, {}, {});
+    let spent = null;
+    try {
+      return await runAgentLoop({ model: config.agentModel, instructions: proactiveInstructions({ name, today, avoid }),
+        input: [{ role: 'user', content: 'Revisa mis cuentas y dime qué me conviene hacer hoy.' }],
+        tools: agentTools.filter(tool => readOnlyTools.has(tool.name)), execute, maxSteps: 6, deadlineMs: 90000, onUsage: value => { spent = value; } });
+    } finally {
+      if (spent) await agentBudget.charge(owner, config.agentModel, spent).catch(() => {});
+    }
+  };
   return agent;
 }

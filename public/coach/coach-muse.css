@@ -149,3 +149,10 @@ html[data-tec-muse-style] .coach-app-body.tec-compact-page{padding-top:env(safe-
 .muse-plan-bar{grid-column:1/-1;height:6px;border-radius:3px;background:#e3e9f1;overflow:hidden}
 .muse-plan-bar i{display:block;height:100%;background:#1d7a4f;border-radius:3px}
 .muse-plan-row.is-low .muse-plan-bar i{background:#bf253d}
+/* «Tu Coach trabajó por ti»: arriba de «Tu día». */
+.muse-feed-card.is-coach-work{border-left-color:#1d7a4f;background:linear-gradient(180deg,#f2f9f5,#fff 60%)}
+.muse-work-eyebrow{margin:0 0 4px;font-size:.74rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#1d7a4f}
+.muse-work-list{display:grid;gap:12px;margin:10px 0 0;padding:0;list-style:none}
+.muse-work-item{display:grid;gap:4px;padding:10px 12px;border:1px solid #d5e0ed;border-radius:14px;background:#fff}
+.muse-work-item strong{color:#102b4e;line-height:1.3}
+.muse-work-item p{margin:0;color:#4a6075;font-size:.86rem;line-height:1.4}

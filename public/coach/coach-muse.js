@@ -265,7 +265,41 @@
     return cards;
   }
 
-  function renderFeed(root, { state, loading = false, error = '', retry = null, name, talk, setWorkspace, visitPending, call, connections = null }) {
+  // «Tu Coach trabajó por ti»: lo que el Coach encontró solo en la mañana. «Revisar» se lo pide al chat (él prepara
+  // el trabajo y tú confirmas con su botón); «No me sirve» le enseña qué no proponerte.
+  function workCard(work, { talk, onMark, onRunNow }) {
+    const card = el('article', 'muse-feed-card is-coach-work');
+    card.dataset.kind = 'trabajo-del-coach';
+    const items = Array.isArray(work?.items) ? work.items : [];
+    card.append(el('p', 'muse-work-eyebrow', 'Tu Coach trabajó por ti'));
+    if (!items.length) {
+      card.append(el('h3', '', work?.status === 'running' ? 'Estoy revisando tus cuentas…' : work?.status === 'empty' ? 'Revisé tus cuentas: hoy no hay pendientes importantes.'
+        : 'Cada mañana a las 7:30 reviso tus cuentas y te dejo aquí lo que te conviene hacer.'));
+      if (onRunNow && work?.status !== 'running') {
+        const now = el('button', 'muse-feed-action', 'Revisa ahora'); now.type = 'button';
+        now.addEventListener('click', () => { now.disabled = true; now.textContent = 'Revisando… (menos de 2 minutos)'; onRunNow(); });
+        const bar = el('div', 'muse-feed-actions'); bar.append(now); card.append(bar);
+      }
+      return card;
+    }
+    card.append(el('h3', '', items.length === 1 ? 'Te preparé una cosa para hoy' : 'Te preparé ' + items.length + ' cosas para hoy'));
+    const list = el('ol', 'muse-work-list');
+    for (const item of items) {
+      const row = el('li', 'muse-work-item');
+      row.append(el('strong', '', item.title));
+      if (item.why) row.append(el('p', '', item.why));
+      const bar = el('div', 'muse-feed-actions');
+      const go = el('button', 'muse-feed-action is-primary', 'Revisar'); go.type = 'button';
+      go.addEventListener('click', () => { onMark(item, 'used'); row.remove(); talk(item.ask); });
+      const no = el('button', 'muse-feed-action', 'No me sirve'); no.type = 'button';
+      no.addEventListener('click', () => { onMark(item, 'dismissed'); row.remove(); if (!list.childElementCount) card.remove(); });
+      bar.append(go, no); row.append(bar); list.append(row);
+    }
+    card.append(list);
+    return card;
+  }
+
+  function renderFeed(root, { state, loading = false, error = '', retry = null, name, talk, setWorkspace, visitPending, call, connections = null, work = null, workHandlers = null }) {
     root.replaceChildren();
     root.setAttribute('aria-busy', String(loading));
     const head = el('header', 'muse-feed-head');
@@ -279,6 +313,7 @@
     const chat = el('button', 'muse-feed-chat', 'Escribirle'); chat.type = 'button'; chat.addEventListener('click', () => talk('')); quick.append(chat);
     head.append(quick);
     root.append(head);
+    if (workHandlers) root.append(workCard(work, { talk, ...workHandlers }));
     // Mientras carga no se dice «Todo al día»: todavía no sabemos.
     if (loading && !state) {
       const wait = el('div', 'muse-feed-loading');
@@ -464,9 +499,22 @@
     if (!root) return null;
     const name = String(me?.user?.name || '').trim().split(/\s+/)[0] || '';
     const accountId = String(me?.user?.id || '');
-    let loading = false, loadedAt = 0, lastState = null, failures = 0, retryTimer = 0, retryDue = false, connections = null;
+    let loading = false, loadedAt = 0, lastState = null, failures = 0, retryTimer = 0, retryDue = false, connections = null, work = null;
+    const zoneNow = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Chicago'; } catch { return 'America/Chicago'; } };
+    const WORK_PATH = '/api/coach/trabajo-del-coach';
+    const workHeaders = { 'X-TEC-Account-ID': accountId };
+    const readWork = () => me?.proactivePilot ? request(WORK_PATH + '?zone=' + encodeURIComponent(zoneNow()), { headers: workHeaders, timeoutMs: 12000 })
+      .then(data => { work = data; }, () => {}) : Promise.resolve();
+    const workHandlers = me?.proactivePilot ? {
+      onMark: (item, action) => { request(WORK_PATH + '/marcar', { method: 'POST', headers: workHeaders, body: { day: work?.day || '', id: item.id, action } }).catch(() => {}); },
+      onRunNow: () => {
+        work = { ...(work || {}), status: 'running', items: [] }; draw();
+        request(WORK_PATH + '/ahora', { method: 'POST', headers: workHeaders, body: {}, timeoutMs: 150000 })
+          .then(data => { work = data; }, () => { work = { ...(work || {}), status: 'pending' }; }).finally(() => draw());
+      }
+    } : null;
     const visible = () => !document.hidden && !root.hidden;
-    const draw = extra => renderFeed(root, { state: lastState, name, talk, setWorkspace, visitPending: hasVisitPending(), call, connections, ...extra });
+    const draw = extra => renderFeed(root, { state: lastState, name, talk, setWorkspace, visitPending: hasVisitPending(), call, connections, work, workHandlers, ...extra });
     // Si no se pudo leer, se vuelve a intentar solo: a los 30 s y luego cada 2 min mientras «Tu día» esté a la vista.
     function scheduleRetry() {
       window.clearTimeout(retryTimer);
@@ -478,7 +526,7 @@
       window.clearTimeout(retryTimer);
       if (!lastState) draw({ loading: true });
       // Las conexiones se leen junto con el día; si fallan, «Tu día» sale igual, sin esa tarjeta.
-      const linked = readSummary().then(items => { connections = items; }, () => {});
+      const linked = Promise.all([readSummary().then(items => { connections = items; }, () => {}), readWork()]);
       let error = '', retry = true;
       try {
         const zone = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Chicago'; } catch { return 'America/Chicago'; } })();

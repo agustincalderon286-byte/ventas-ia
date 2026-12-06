@@ -1,5 +1,5 @@
 {
-  "cache": "tec-coach-shell-20261206-planes2",
+  "cache": "tec-coach-shell-20261206-trabajo1",
   "files": {
     "/audiolibros/audio-delivery.js": {
       "versions": [
@@ -117,15 +117,15 @@
     },
     "/coach/coach-muse.css": {
       "versions": [
-        "v=20261206-planes1"
+        "v=20261206-trabajo1"
       ],
-      "sha": "722fa67293320f01"
+      "sha": "c12c6011315dfebb"
     },
     "/coach/coach-muse.js": {
       "versions": [
-        "v=20261206-planes1"
+        "v=20261206-trabajo1"
       ],
-      "sha": "67a675a867334a7d"
+      "sha": "faba73f551912cfe"
     },
     "/coach/coach-onboarding.css": {
       "versions": [

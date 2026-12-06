@@ -47,6 +47,7 @@ import { museStyleAllowed } from "./src/coach-chat-connect.js";
 import { marketingPilot } from "./src/coach-flyers.js";
 import { registerConnectHandoff, HANDOFF_SESSION_MS } from "./src/coach-connect-handoff.js";
 import { PLANS, createPlanMeter, planForPrice, planSummary, voiceLimitMessage, demoLimitMessage, seatLimitMessage } from "./src/coach-plans.js";
+import { createProactive, registerProactive } from "./src/coach-proactive.js";
 import { createLiveRecordReader } from "./src/coach-live-records.js";
 import { createLiveCoach, createLiveLedger, liveTurnBody, liveTurnPath, registerLiveJorge } from "./src/coach-live-jorge.js";
 import "express-async-errors";
@@ -2511,15 +2512,22 @@ const coachDayPush = createCoachDayPush({
     return direct && Boolean(personalConnectionsConfig.planPilot?.some(value => value === "*" || value === String(auth.user.email || "").toLowerCase()));
   },
   message: args => args.slot === 'demo' ? demoReadyPushMessage(args)
-    : args.slot === 'espera' ? { title:'Coach Jorge', body:'Tu demo está en espera: la computadora que la transcribe no responde. No se pierde nada; la reviso en cuanto vuelva.' }
+    : args.slot === 'coach' ? coachWorkPushMessage(args)
+    : args.slot === 'espera' ? { title:'Tu Coach de TEC', body:'Tu demo está en espera: la computadora que la transcribe no responde. No se pierde nada; la reviso en cuanto vuelva.' }
       : runCoachConnectedAgent.myDay.pushMessage(args)
 });
+// «Tu Coach trabajó por ti»: sin nombres ni cifras, porque se ve con la pantalla bloqueada.
+async function coachWorkPushMessage({ owner, zone }) {
+  const work = await coachProactive.today(owner, zone || "");
+  const count = work.items.length;
+  return { title:'Tu Coach de TEC', body: count ? 'Te preparé ' + (count === 1 ? 'una cosa' : count + ' cosas') + ' para hoy. Ábrelas en «Tu día».' : 'Revisé tus cuentas: hoy no hay pendientes importantes.' };
+}
 // The notice a seller gets when a recorded demo is ready. No names or figures: it shows on a locked screen.
 async function demoReadyPushMessage({ owner }) {
   const doc = await CoachDemoAnalysis.findOne({ ownerUserId:owner, status:'completed', visitNews:{ $ne:null } })
     .sort({ startedAt:-1 }).select('visitQuestions').lean();
   const missing = Number(doc?.visitQuestions) || 0;
-  return { title:'Coach Jorge', body:'Tu demo está lista. ' + (missing ? 'Necesito ' + missing + (missing === 1 ? ' dato' : ' datos') + ' para terminar de guardarla.'
+  return { title:'Tu Coach de TEC', body:'Tu demo está lista. ' + (missing ? 'Necesito ' + missing + (missing === 1 ? ' dato' : ' datos') + ' para terminar de guardarla.'
     : 'Ya guardé lo que quedó claro.') };
 }
 const teamChatWorker = createTeamChatWorker({ ...coachTeamChatModels, outcomes: CoachDemoOutcome, transcribe: (buffer,mime) => createCoachVoiceProvider().transcribe(buffer,mime,{ prompt: "Transcribe fielmente este mensaje de voz del equipo TEC en español. Royal Prestige, ventas, productos, horarios y acuerdos. No inventes palabras cuando no haya voz." }) });
@@ -25880,6 +25888,8 @@ app.get("/api/coach/me", async (req, res) => {
       directVoicePilot: Boolean(process.env.OPENAI_API_KEY) && directVoiceAllowed(process.env, auth.user.email) &&
         !parsearCookies(req.headers.cookie || "")[COACH_RETURN_SESSION_COOKIE],
       museStylePilot: museStyleAllowed(process.env, auth.user.email) && !parsearCookies(req.headers.cookie || "")[COACH_RETURN_SESSION_COOKIE],
+      // «Tu Coach trabajó por ti»: la tarjeta de la mañana en «Tu día».
+      proactivePilot: coachProactiveAllowed(auth.user) && !parsearCookies(req.headers.cookie || "")[COACH_RETURN_SESSION_COOKIE],
       // Piloto de marketing: el chat manda la ubicación del teléfono solo en los mensajes de trayectos y lugares cercanos.
       locationPilot: [ "*", normalizarEmail(auth.user.email) ].some(item => marketingPilot(process.env).includes(item)) && !parsearCookies(req.headers.cookie || "")[COACH_RETURN_SESSION_COOKIE],
       demoAutoClosePilot: COACH_DEMO_AUTO_CLOSE && COACH_DEMO_LOCAL_EMAILS.includes(normalizarEmail(auth.user.email)) && canUseDemoClose(auth,req),
@@ -25935,6 +25945,29 @@ const runCoachConnectedAgent = registerCoachConnections(app, {
   waWindowOpen: coachMetaWebhook.isWindowOpen
 });
 registerCoachClosingSupervisor(app, { requireActive: requireCoachActivo, users: CoachUser });
+
+// «Tu Coach trabajó por ti» (piloto COACH_PROACTIVE_EMAILS): a las 7:30 de cada vendedor el Coach revisa solo sus
+// cuentas y le deja hasta 3 hallazgos en «Tu día», con aviso al teléfono. Solo lee; el vendedor decide qué hacer.
+const coachProactiveEmails = () => String(process.env.COACH_PROACTIVE_EMAILS || "").toLowerCase().split(",").map(value => value.trim()).filter(Boolean);
+const coachProactiveAllowed = user => { const list = coachProactiveEmails(); return list.includes("*") || list.includes(normalizarEmail(user?.email || "")); };
+const coachProactive = createProactive({
+  scan: args => runCoachConnectedAgent.proactiveScan(args),
+  notify: owner => coachDayPush.notifyNow(String(owner), "coach")
+});
+registerProactive(app, {
+  proactive: coachProactive, requireActive: requireCoachActivo, allowed: coachProactiveAllowed,
+  switched: req => Boolean(parsearCookies(req.headers.cookie || "")[COACH_RETURN_SESSION_COOKIE])
+});
+async function revisarTrabajoDelCoach() {
+  const emails = coachProactiveEmails();
+  if (!emails.length || !process.env.OPENAI_API_KEY || mongoose.connection.readyState !== 1) return;
+  const query = emails.includes("*") ? { accountType: { $nin: ["seat", "leader"] } } : { email: { $in: emails } };
+  const users = (await CoachUser.find(query).select("email name accountType seatStatus teamOwnerUserId subscriptionActive subscriptionStatus").limit(500))
+    .filter(Boolean);
+  const active = [];
+  for (const user of users) if (await coachTieneAccesoOperativo(user)) active.push(user);
+  await coachProactive.tick(active);
+}
 
 app.get("/api/coach/integrations/highlevel", async (req, res) => {
   const auth = await requireCoachActivo(req, res);
@@ -35575,6 +35608,9 @@ async function iniciarServidor() {
     coachTeamPush.start();
     coachDayPush.start();
     coachWaInbox.start();
+    // Cada 10 minutos revisa a quién ya le tocan las 7:30 (una revisión por vendedor al día).
+    const coachWorkTimer = setInterval(() => { revisarTrabajoDelCoach().catch(() => console.warn("[coach-trabajo] Vuelta pendiente")); }, 10 * 60 * 1000);
+    coachWorkTimer.unref();
 
     const server = app.listen(PORT, () => {
       console.log(`Servidor corriendo en puerto ${PORT}`);
