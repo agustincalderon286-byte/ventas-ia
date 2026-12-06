@@ -188,7 +188,8 @@ export function catalogOnly(text) {
   return isProductQuestion(cleaned) && !actionWords.test(folded) && !personalWords.test(folded);
 }
 
-export function createSellerAgent({config,bindTools,memory,plans,mailContext,inboxToken,budget,consent,reviewLog,readSession,switched,run=runAgentLoop,now=Date.now,log=console.warn}) {
+// memoryFor(owner): «Lo que tu Coach sabe de ti» (src/coach-memory.js), como nota para el modelo.
+export function createSellerAgent({config,bindTools,memory,plans,mailContext,inboxToken,budget,consent,reviewLog,readSession,switched,run=runAgentLoop,now=Date.now,log=console.warn,memoryFor=async()=>''}) {
   // Con un borrador, una pregunta o una propuesta abierta del flujo existente, el mensaje pertenece a ese flujo.
   // Una propuesta que preparó este asistente la sigue atendiendo él, salvo mientras se confirma o si una
   // confirmación quedó sin resultado claro: ahí manda el plan de conversación.
@@ -249,6 +250,7 @@ export function createSellerAgent({config,bindTools,memory,plans,mailContext,inb
       const refs={...state.refs};
       // La ubicación del teléfono solo para el piloto de marketing y solo en el mensaje que la trae.
       const here=marketing ? coachLocation(body) : '';
+      const sellerNotes=await Promise.resolve().then(()=>memoryFor(owner)).catch(()=>'');
       const actor={owner,session,email:auth.user.email,name:String(auth.user.name || '').trim(),zone,current,now,here};
       // Propuesta propia que el vendedor tiene a la vista y aún no confirma: se puede corregir o ampliar.
       const shownPlan=planRecord?.data?.agentLoop && body.coachPlanPending===planRecord.revision ? planRecord.data : null;
@@ -262,6 +264,7 @@ export function createSellerAgent({config,bindTools,memory,plans,mailContext,inb
       const input=[...state.turns.flatMap(turn=>[{role:'user',content:turn.user},{role:'assistant',content:turn.assistant}]),...openNote,
         ...(screen ? [{role:'developer',content:screen}] : []),...(zapierAllowed(config.zapier,email) ? [{role:'developer',content:zapierNote}] : []),
         ...(here ? [{role:'developer',content:locationNote}] : []),
+        ...(sellerNotes ? [{role:'developer',content:sellerNotes}] : []),
         {role:'user',content:text.trim()}];
       const enabled=tool=>tool===true || (Array.isArray(tool) && tool.includes(email));
       const calculator=enabled(config.codeTool), web=enabled(config.webTool), zapier=zapierAllowed(config.zapier,email);

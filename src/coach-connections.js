@@ -443,7 +443,8 @@ export function registerCoachConnections(app, { requireActive, switched, config 
     const execute = bindAgentTools({ owner, session: 'coach-trabajo', email, name, zone, current: async () => true, now: () => Date.now(), here: '' }, {}, {});
     let spent = null;
     try {
-      return await runAgentLoop({ model: config.agentModel, instructions: proactiveInstructions({ name, today, avoid }),
+      const notes = await Promise.resolve().then(() => agentDependencies.memoryFor?.(owner) || '').catch(() => '');
+      return await runAgentLoop({ model: config.agentModel, instructions: [proactiveInstructions({ name, today, avoid }), notes].filter(Boolean).join('\n'),
         input: [{ role: 'user', content: 'Revisa mis cuentas y dime qué me conviene hacer hoy.' }],
         tools: agentTools.filter(tool => readOnlyTools.has(tool.name)), execute, maxSteps: 6, deadlineMs: 90000, onUsage: value => { spent = value; } });
     } finally {

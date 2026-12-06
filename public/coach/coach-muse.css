@@ -160,3 +160,10 @@ html[data-tec-muse-style] .coach-app-body.tec-compact-page{padding-top:env(safe-
 .muse-new-client{min-height:44px;padding:8px 16px;border:0;border-radius:12px;background:#18374f;color:#fff;font:inherit;font-weight:700;cursor:pointer;touch-action:manipulation}
 .muse-toast{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:2147483000;display:grid;gap:4px;width:min(92vw,420px);padding:14px 16px;border-radius:16px;background:#102b4e;color:#fff;box-shadow:0 10px 30px #0004;font-size:.88rem;line-height:1.4}
 .muse-toast strong{font-size:.95rem}
+/* «Lo que tu Coach sabe de ti», dentro de «Más». */
+.muse-memory{display:grid;gap:8px;margin:0 0 10px;padding:12px 14px;border:1px solid #d5e0ed;border-radius:16px;background:#fff}
+.muse-memory h3{margin:0;font-size:.95rem;color:#102b4e}
+.muse-memory-note,.muse-memory-empty{margin:0;font-size:.8rem;color:#5d7287;line-height:1.4}
+.muse-memory-list{display:grid;gap:6px;margin:0;padding:0;list-style:none}
+.muse-memory-item{display:grid;grid-template-columns:1fr auto;align-items:center;gap:8px;padding:8px 10px;border-radius:12px;background:#f6f9fc;font-size:.88rem;color:#1d3349}
+.muse-memory-delete{min-height:36px;padding:4px 10px;border:1px solid #d5e0ed;border-radius:10px;background:#fff;color:#bf253d;font:inherit;font-size:.8rem;font-weight:700;cursor:pointer}

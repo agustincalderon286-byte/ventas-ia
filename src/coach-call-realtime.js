@@ -51,10 +51,10 @@ export function chooseCallSession(socket, { pick, sessions }) {
   socket.on('close', (...args) => { clearTimeout(waiting); for (const fn of listeners.close) fn(...args); });
 }
 
-export function callSessionConfig(env, { name = '', zone = 'America/Chicago', now = new Date() } = {}) {
+export function callSessionConfig(env, { name = '', zone = 'America/Chicago', now = new Date(), memory = '' } = {}) {
   return {
     type: 'realtime',
-    instructions: [directVoiceInstructions({ sellerName: name, timeZone: zone, now, channel: 'phone' }), ...PHONE_RULES].join('\n'),
+    instructions: [directVoiceInstructions({ sellerName: name, timeZone: zone, now, channel: 'phone' }), ...PHONE_RULES, memory].filter(Boolean).join('\n'),
     output_modalities: ['audio'],
     max_output_tokens: 1024,
     audio: {
@@ -75,7 +75,7 @@ export function callSessionConfig(env, { name = '', zone = 'America/Chicago', no
 // spoken(answer) → el texto para decir en voz. Open(url, options) abre el WebSocket hacia OpenAI.
 // meter (opcional): la bolsa de minutos del plan. start(call) → { ok, callId }; finish(callId, segundos) al colgar.
 // Sin minutos en la bolsa, la llamada sigue con el Coach clásico (más barato), no con la voz directa.
-export function createRealtimeCallSession(socket, { claim, talk, spoken, env = process.env, Open, now = Date.now, limit = 30 * MINUTE, startWithin = 10_000, idleLimit = IDLE_LIMIT, meter = null }) {
+export function createRealtimeCallSession(socket, { claim, talk, spoken, env = process.env, Open, now = Date.now, limit = 30 * MINUTE, startWithin = 10_000, idleLimit = IDLE_LIMIT, meter = null, memoryFor = null }) {
   let meterCall = '', meterStart = 0;
   let call = null, streamSid = '', ai = null, closing = false, timer = null, opened = false, greeted = false;
   let lastItem = '', responseStart = null, latest = 0, marks = [], responding = false, waiting = null, lastRequested = null;
@@ -202,7 +202,7 @@ export function createRealtimeCallSession(socket, { claim, talk, spoken, env = p
     ai.on('open', () => {
       opened = true;
       clearTimeout(ready);
-      toAi({ type: 'session.update', session: callSessionConfig(env, { name: call.name, zone: call.zone, now: new Date(now()) }) });
+      toAi({ type: 'session.update', session: callSessionConfig(env, { name: call.name, zone: call.zone, now: new Date(now()), memory: call.memory || '' }) });
       // Si llegó algo antes de conectar, se pide ahora; si no, el saludo.
       if (waiting) { const next = waiting; waiting = null; respond(Object.keys(next).length ? next : null); }
       else respond({ instructions: 'Eres tu Coach de TEC y hablas en español de México. Saluda en una sola frase: «Hola' + (call.name ? ' ' + call.name : '') + ', soy tu Coach de TEC. ¿En qué te ayudo?»' });
@@ -248,9 +248,13 @@ export function createRealtimeCallSession(socket, { claim, talk, spoken, env = p
       const count = (dailyCalls.get(key) || 0) + 1;
       dailyCalls.set(key, count);
       if (count > CALLS_PER_DAY) { call.ending = 'fallback'; log('Direct voice daily cap reached'); socket.close(); return; }
-      if (!meter) { begin(); return; }
       const started = call;
-      Promise.resolve().then(() => meter.start(started)).then(taken => {
+      if (!meter && !memoryFor) { begin(); return; }
+      // Lo que el Coach sabe del vendedor, antes de conectar la voz (si falla, la llamada sigue sin memoria).
+      const memory = memoryFor ? Promise.resolve().then(() => memoryFor(started)).catch(() => '') : Promise.resolve('');
+      if (!meter) { memory.then(text => { started.memory = text; if (!closing) begin(); }); return; }
+      Promise.all([Promise.resolve().then(() => meter.start(started)), memory]).then(([taken, text]) => {
+        started.memory = text;
         if (closing) { if (taken?.ok) meter.finish(taken.callId, 0); return; }
         if (!taken?.ok) { started.ending = 'fallback'; log('Plan voice minutes used up'); socket.close(); return; }
         meterCall = taken.callId; meterStart = now();

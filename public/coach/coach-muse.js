@@ -404,8 +404,48 @@
       }, () => { box.hidden = true; });
       return box;
     }
+    // «Lo que tu Coach sabe de ti»: lo que aprendió de tus conversaciones. Borras lo que quieras o lo apagas.
+    const MEMORY_PATH = '/api/coach/memoria';
+    function memoryView() {
+      const view = el('section', 'muse-memory');
+      const headers = { 'X-TEC-Account-ID': ownerId };
+      const draw = state => {
+        view.replaceChildren(el('h3', '', 'Lo que tu Coach sabe de ti'));
+        view.append(el('p', 'muse-memory-note', 'Lo aprende de tus conversaciones para que no tengas que repetírselo. Solo tú lo ves. Nunca guarda datos de tus clientes.'));
+        const facts = Array.isArray(state?.facts) ? state.facts : [];
+        if (!facts.length) view.append(el('p', 'muse-memory-empty', state?.paused ? 'Está apagado: tu Coach no está aprendiendo de tus conversaciones.' : 'Todavía no sabe nada de ti. Platícale de tus metas, tu equipo y cómo trabajas.'));
+        const ul = el('ul', 'muse-memory-list');
+        for (const fact of facts) {
+          const li = el('li', 'muse-memory-item');
+          li.append(el('span', '', fact.text));
+          const del = el('button', 'muse-memory-delete', 'Borrar'); del.type = 'button'; del.setAttribute('aria-label', 'Borrar: ' + fact.text);
+          del.addEventListener('click', () => { del.disabled = true; summaryRequest(MEMORY_PATH + '/borrar', { method: 'POST', headers, body: { id: fact.id } }).then(() => li.remove(), () => { del.disabled = false; }); });
+          li.append(del); ul.append(li);
+        }
+        if (facts.length) view.append(ul);
+        const bar = el('div', 'muse-feed-actions');
+        const toggle = el('button', 'muse-feed-action', state?.paused ? 'Volver a aprender' : 'Dejar de aprender'); toggle.type = 'button';
+        toggle.addEventListener('click', () => summaryRequest(MEMORY_PATH + '/pausa', { method: 'POST', headers, body: { paused: !state?.paused } }).then(load, () => {}));
+        bar.append(toggle);
+        if (facts.length) {
+          const all = el('button', 'muse-feed-action', 'Borrar todo'); all.type = 'button';
+          all.addEventListener('click', () => { if (window.confirm('¿Borrar todo lo que tu Coach sabe de ti?')) summaryRequest(MEMORY_PATH + '/borrar', { method: 'POST', headers, body: { id: 'todo' } }).then(load, () => {}); });
+          bar.append(all);
+        }
+        view.append(bar);
+      };
+      const load = () => summaryRequest(MEMORY_PATH, { headers, timeoutMs: 10000 }).then(draw, () => { view.replaceChildren(el('p', 'muse-memory-empty', 'No pude leer lo que tu Coach sabe de ti. Intenta en un momento.')); });
+      view.append(el('p', 'muse-memory-empty', 'Revisando…'));
+      if (summaryRequest) load();
+      return view;
+    }
     function fillMore() {
       list.replaceChildren(planBox());
+      if (summaryRequest && ownerId) {
+        const memoryItem = el('button', 'muse-more-item', 'Lo que tu Coach sabe de ti'); memoryItem.type = 'button';
+        memoryItem.addEventListener('click', () => { memoryItem.replaceWith(memoryView()); });
+        list.append(memoryItem);
+      }
       const newClient = document.querySelector('[data-coach-new-client]');
       if (newClient && !newClient.hidden) {
         const item = el('button', 'muse-more-item is-main', '↻ Nuevo cliente (empezar de cero)'); item.type = 'button';

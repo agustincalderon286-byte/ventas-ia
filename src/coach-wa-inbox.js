@@ -116,7 +116,8 @@ export function createWaInboxAudio({ model, key, now = Date.now }) {
   };
 }
 
-export function createCoachWaInbox({ config, bindings, jobs, transport, voice, validate, getUser, eligible, myDay, latestDemo, agent = null, coach = null, now = Date.now }) {
+// learn({ owner, message }): «Lo que tu Coach sabe de ti» también aprende de WhatsApp y del teléfono (src/coach-memory.js).
+export function createCoachWaInbox({ config, bindings, jobs, transport, voice, validate, getUser, eligible, myDay, latestDemo, agent = null, coach = null, now = Date.now, learn = null }) {
   const available = config.ready && Boolean(bindings && jobs && transport);
   const contactOf = phone => createHmac('sha256', config.key).update('coach-wa-inbox:' + config.phone + ':' + phone).digest('hex');
   const waLink = 'https://wa.me/' + config.phone;
@@ -258,6 +259,7 @@ export function createCoachWaInbox({ config, bindings, jobs, transport, voice, v
   // Lo mismo para WhatsApp y para la llamada: el agente del Coach (lenguaje natural y propuestas con confirmación)
   // con el contexto guardado en la vinculación; si no contesta, quedan las frases fijas.
   async function respond(binding, user, contact, text, { fixedFirst = false, channel = 'whatsapp', history = [] } = {}) {
+    if (learn) Promise.resolve().then(() => learn({ owner: String(binding._id), message: text })).catch(() => {});
     // Precios, garantías y productos van directo a lo que sabe el Coach: el agente de conexiones no los conoce.
     if (coach && isProductQuestion(text)) {
       try {

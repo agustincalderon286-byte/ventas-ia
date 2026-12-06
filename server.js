@@ -48,6 +48,7 @@ import { marketingPilot } from "./src/coach-flyers.js";
 import { registerConnectHandoff, HANDOFF_SESSION_MS } from "./src/coach-connect-handoff.js";
 import { PLANS, createPlanMeter, planForPrice, planSummary, voiceLimitMessage, demoLimitMessage, seatLimitMessage } from "./src/coach-plans.js";
 import { createProactive, registerProactive } from "./src/coach-proactive.js";
+import { createSellerMemory, registerSellerMemory } from "./src/coach-memory.js";
 import { createLiveRecordReader } from "./src/coach-live-records.js";
 import { createLiveCoach, createLiveLedger, liveTurnBody, liveTurnPath, registerLiveJorge } from "./src/coach-live-jorge.js";
 import "express-async-errors";
@@ -2578,6 +2579,8 @@ const coachWaInbox = createCoachWaInbox({
   voice: createCoachVoiceProvider({ timeoutMs: 30000 }),
   getUser: id => CoachUser.findById(id).lean(),
   eligible: coachTieneAccesoOperativo,
+  // Lo que el vendedor dice por WhatsApp o por teléfono también le enseña al Coach (solo su mensaje, no la respuesta).
+  learn: ({ owner, message }) => coachMemory.learn({ owner, message, reply: "" }),
   myDay: () => runCoachConnectedAgent.myDay,
   // Same Coach agent as the web chat; proposals are confirmed by the seller with «1» or «sí».
   agent: waInboxConfigValues.ready ? createWaAgent({ runAgent: () => runCoachConnectedAgent, key: waInboxConfigValues.key }) : null,
@@ -2624,6 +2627,7 @@ const coachCallSession = socket => chooseCallSession(socket, {
       claim: coachCall.claim, spoken: spokenAnswer,
       talk: (from, text, history) => coachWaInbox.talk(from, text, { fixedFirst: true, history }),
       Open: (url, options) => new CoachCallSocket(url, options),
+      memoryFor: call => call?.userId ? coachMemory.promptFor(call.userId) : "",
       // La llamada por teléfono gasta de la misma bolsa de minutos del plan que la de la app.
       meter: {
         async start(call) {
@@ -25941,7 +25945,12 @@ function canUseDemoClose(auth, req) {
 }
 registerDemoClose(app, { active: requireCoachActivo, allowed: canUseDemoClose, service: demoCloseService, extract: extractSellerCloseReply });
 const personalFollowups = createFollowupStore({ key: personalConnectionsConfig.key });
+// «Lo que tu Coach sabe de ti»: memoria cifrada por vendedor que se arma sola con las conversaciones.
+const coachMemory = createSellerMemory({ key: personalConnectionsConfig.key });
+registerSellerMemory(app, { memory: coachMemory, requireActive: requireCoachActivo,
+  switched: req => Boolean(parsearCookies(req.headers.cookie || "")[COACH_RETURN_SESSION_COOKIE]) });
 const runCoachConnectedAgent = registerCoachConnections(app, {
+  agentDependencies: { memoryFor: owner => coachMemory.promptFor(owner) },
   // A WhatsApp request carries its own seller session (src/coach-wa-agent.js); web requests use the cookie.
   readSheetsSession: waAwareSession(req => obtenerCoachAuth(req)),
   config: personalConnectionsConfig, followups: personalFollowups, waInbox: coachWaInbox,
@@ -30246,7 +30255,8 @@ registerCoachVoice(app, { requireActive: requireCoachActivo });
 registerCoachDirectVoice(app, {
   requireActive: requireCoachActivo,
   switched: req => Boolean(parsearCookies(req.headers.cookie || "")[COACH_RETURN_SESSION_COOKIE]),
-  meter: coachVoiceMeter
+  meter: coachVoiceMeter,
+  memoryFor: owner => coachMemory.promptFor(owner)
 });
 // Tu plan y lo que queda de la bolsa del mes (minutos de voz, demos en la nube y subcuentas), para «Más».
 app.get("/api/coach/plan", async (req, res) => {
@@ -34784,7 +34794,21 @@ app.post("/chat", async (req, res) => {
     escribirEventoStreamingChat(res, { type, ...payload });
   };
 
+  // Memoria del vendedor: solo en el chat del Coach, en su propia sesión (no en visitas de administrador).
+  // Si la memoria no está disponible (por ejemplo, al probar la ruta por separado), el chat sigue igual, sin ella.
+  const coachMemoriaPropia = () => {
+    try {
+      return modoChat === "coach" && Boolean(coachAuth?.user?._id) && typeof coachMemory === "object" &&
+        coachAuth.session?.accessMode !== "team_visit" && !parsearCookies(req.headers.cookie || "")[COACH_RETURN_SESSION_COOKIE];
+    } catch { return false; }
+  };
   const finishChatResponse = (payload = {}, options = {}) => {
+    // Después de contestar, el Coach anota lo que valga la pena recordar del vendedor (sin hacerlo esperar).
+    if (coachMemoriaPropia() && typeof payload?.respuesta === "string") {
+      // Las respuestas con datos de sus cuentas (citas, hoja, correo, clientes) no se leen: basta con lo que dijo el vendedor.
+      void coachMemory.learn({ owner: String(coachAuth.user._id), message: preguntaLimpia,
+        reply: payload.coachMailAgent || payload.coachAgentLoop ? "" : payload.respuesta }).catch(() => {});
+    }
     if (!shouldStreamResponse) {
       return res.json(payload);
     }
@@ -35050,6 +35074,11 @@ CONTEXTO INTERNO DEL COACH:
 - responde solo la pregunta actual; usa datos de demo o ventas solo si son pertinentes a lo que pide el usuario
 ${construirContextoPerfilCoachPrompt(coachProfileDoc, coachAnalyticsDoc)}
 `;
+      // Lo que el Coach ya sabe de este vendedor (solo en su propia sesión, nunca en una visita de administrador).
+      if (coachMemoriaPropia()) {
+        const notasVendedor = await coachMemory.promptFor(String(coachAuth.user._id)).catch(() => "");
+        if (notasVendedor) perfilPrompt += "\n" + notasVendedor + "\n";
+      }
       perfilPrompt += construirPromptCoachDemoActivo({
         workspace: activeWorkspace,
         stageId: activeDemoStage,

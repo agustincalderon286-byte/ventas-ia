@@ -82,11 +82,12 @@ export const DIRECT_VOICE_TOOLS = Object.freeze([{
   }
 }]);
 
-export function directVoiceSession(env, { voice, sellerName, timeZone, now, native = false } = {}) {
+// memory: «Lo que tu Coach sabe de ti» (src/coach-memory.js), para que la voz también se acuerde del vendedor.
+export function directVoiceSession(env, { voice, sellerName, timeZone, now, native = false, memory = '' } = {}) {
   return {
     type: 'realtime',
     model: String(env.COACH_DIRECT_VOICE_MODEL || DEFAULT_MODEL).trim(),
-    instructions: directVoiceInstructions({ sellerName, timeZone, now, native }),
+    instructions: [directVoiceInstructions({ sellerName, timeZone, now, native }), memory].filter(Boolean).join('\n'),
     output_modalities: ['audio'],
     max_output_tokens: 1024,
     audio: {
@@ -102,7 +103,7 @@ export function directVoiceSession(env, { voice, sellerName, timeZone, now, nati
 }
 
 // meter (opcional): la bolsa de minutos del plan. start(auth) aparta minutos y da callId; finish(callId, segundos, auth) cobra lo usado.
-export function registerCoachDirectVoice(app, { requireActive, switched = () => false, env = process.env, fetcher = fetch, now = () => new Date(), meter = null } = {}) {
+export function registerCoachDirectVoice(app, { requireActive, switched = () => false, env = process.env, fetcher = fetch, now = () => new Date(), meter = null, memoryFor = async () => '' } = {}) {
   const usage = new Map();
   const sdpBody = express.text({ type: ['application/sdp', 'text/plain'], limit: MAX_SDP_BYTES });
   // Mismas reglas para la llamada de la página y la de la app: cuenta, piloto, llave del servidor y tope diario.
@@ -151,7 +152,8 @@ export function registerCoachDirectVoice(app, { requireActive, switched = () => 
     const { auth, userId } = admitted;
 
     const session = directVoiceSession(env, {
-      voice: req.get('X-TEC-Voice'), sellerName: auth.user.name, timeZone: req.get('X-TEC-Time-Zone'), now: now()
+      voice: req.get('X-TEC-Voice'), sellerName: auth.user.name, timeZone: req.get('X-TEC-Time-Zone'), now: now(),
+      memory: await Promise.resolve().then(() => memoryFor(userId)).catch(() => '')
     });
     const form = new FormData();
     form.set('sdp', sdp);
@@ -213,7 +215,8 @@ export function registerCoachDirectVoice(app, { requireActive, switched = () => 
     const admitted = await admit(req, res);
     if (!admitted) return;
     const { auth, userId } = admitted;
-    const session = directVoiceSession(env, { voice: req.body?.voice, sellerName: auth.user.name, timeZone: req.body?.timeZone, now: now(), native: true });
+    const session = directVoiceSession(env, { voice: req.body?.voice, sellerName: auth.user.name, timeZone: req.body?.timeZone, now: now(), native: true,
+      memory: await Promise.resolve().then(() => memoryFor(String(auth.user._id))).catch(() => '') });
     session.audio.input.format = { type: 'audio/pcm', rate: 24000 };
     session.audio.output.format = { type: 'audio/pcm', rate: 24000 };
     try {
