@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createHmac } from 'node:crypto';
 import { chosenOption, createWaAgent, linkOf, optionOf, recordContexts, splitMessage, waAwareSession, WA_AGENT_SESSION } from '../src/coach-wa-agent.js';
 import { createCoachWaInbox, dueReminder, waInboxConfig } from '../src/coach-wa-inbox.js';
 import { coachWaInboxTransport } from '../src/coach-wa-inbox-transport.js';
@@ -161,4 +162,16 @@ test('«Tu Coach trabajó por ti» también llega por WhatsApp, pero solo con la
   await new Promise(resolve => setTimeout(resolve, 20));
   assert.equal(await closed.inbox.notifyIfOpen('owner1', 'Tu Coach de TEC: te preparé algo.'), false);
   assert.equal(closed.sent.length, 0, 'fuera de la ventana no se manda nada, ni con plantilla');
+});
+
+test('con «*» la línea del Coach atiende a cualquier vendedor con cuenta activa y número vinculado', async () => {
+  const config = waInboxConfig({ ...env, COACH_WA_INBOX_SELLERS: '*' }, key);
+  assert.equal(config.ready, true);
+  const contact = createHmac('sha256', key).update('coach-wa-inbox:' + config.phone + ':' + '13125550199').digest('hex');
+  const make = eligible => createCoachWaInbox({ config, jobs: {}, validate: () => true, transport: {},
+    bindings: { findOne: query => ({ lean: async () => query.contact === contact ? { _id: 'owner1', contact } : null }) },
+    getUser: async () => ({ ...user, email: 'otra.vendedora@example.com' }), eligible: async () => eligible });
+  assert.equal((await make(true).caller('13125550199'))?.user.email, 'otra.vendedora@example.com');
+  assert.equal(await make(false).caller('13125550199'), null, 'sin cuenta activa no contesta');
+  assert.equal(await make(true).caller('13125550100'), null, 'un número sin vincular no entra');
 });

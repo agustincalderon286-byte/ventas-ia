@@ -28,10 +28,11 @@ function msg(values = {}) {
     AccountSid: config.accountSid, Body: '¿Qué sigue?', NumMedia: '0', ...values };
 }
 
-test('exige activación explícita, correos concretos y credenciales de Twilio', () => {
+test('exige activación explícita, vendedores (correos o «*» para todos, decisión del 6-dic-2026) y credenciales de Twilio', () => {
   assert.equal(config.ready, true);
   assert.equal(waInboxConfig({ ...env, COACH_WA_INBOX_ENABLED: '0' }, key).ready, false);
-  assert.equal(waInboxConfig({ ...env, COACH_WA_INBOX_SELLERS: '*' }, key).ready, false);
+  assert.equal(waInboxConfig({ ...env, COACH_WA_INBOX_SELLERS: '*' }, key).ready, true);
+  assert.equal(waInboxConfig({ ...env, COACH_WA_INBOX_SELLERS: 'no-es-correo' }, key).ready, false);
   assert.equal(waInboxConfig({ ...env, TWILIO_AUTH_TOKEN: '' }, key).ready, false);
   assert.equal(waInboxConfig(env, Buffer.alloc(0)).ready, false);
 });

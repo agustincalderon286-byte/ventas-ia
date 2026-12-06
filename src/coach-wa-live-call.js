@@ -168,7 +168,7 @@ export function createLiveSession(socket, { claim, talk, transcribe, speak, spok
       started = now();
       timer = setTimeout(() => finish('Ya llevamos un buen rato. Te dejo para que sigas; llámame cuando quieras.'), limit);
       timer.unref?.();
-      try { await say('Hola' + (call.name ? ' ' + call.name : '') + ', soy Jorge. ¿En qué te ayudo?'); }
+      try { await say('Hola' + (call.name ? ' ' + call.name : '') + ', soy tu Coach de TEC. ¿En qué te ayudo?'); }
       catch { fallback('greeting voice failed'); }
       return;
     }

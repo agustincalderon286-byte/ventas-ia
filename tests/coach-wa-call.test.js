@@ -42,11 +42,12 @@ test('una llamada sin verificar o de un número no vinculado se cuelga sin leer 
   const inbox = { async caller(from) { looked.push(from); return null; }, async talk() { throw new Error('no debe hablar'); } };
   const { post, unsign } = await server(t, inbox);
   const spoofed = await post('/webhooks/twilio/voice', { ...base, StirVerstat: 'TN-Validation-Passed-C' });
-  assert.match(spoofed.text, /No pude confirmar que llamas desde un número vinculado/);
+  assert.match(spoofed.text, /Esta línea es para vendedores de TEC con su número vinculado/);
+  assert.doesNotMatch(spoofed.text, /Jorge/);
   assert.match(spoofed.text, /<Hangup\/>/);
   assert.equal(looked.length, 0, 'sin nivel A ni siquiera se busca la vinculación');
   const unlinked = await post('/webhooks/twilio/voice', { ...base, StirVerstat: 'TN-Validation-Passed-A' });
-  assert.match(unlinked.text, /No pude confirmar/);
+  assert.match(unlinked.text, /Si eres vendedor, vincúlalo en Mis conexiones/);
   assert.deepEqual(looked, ['13125550199']);
   const turn = await post('/webhooks/twilio/voice/turn', { ...base, SpeechResult: 'Qué sigue' });
   assert.match(turn.text, /Se cortó la sesión/, 'un turno sin llamada verificada no llega al agente');

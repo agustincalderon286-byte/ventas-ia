@@ -19,7 +19,7 @@ const callSid = /^CA[a-f0-9]{32}$/i;
 const goodbye = /^(?:adios|bye|eso es todo|es todo|nada mas|ya es todo|ya esta|gracias(?: jorge)?(?: adios)?|muchas gracias|hasta luego|cuelga|colgar)$/;
 const fold = value => String(value || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[¿?¡!.,]/g, ' ').replace(/\s+/g, ' ').trim();
 const escape = value => String(value).replace(/[<>&'"]/g, char => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' })[char]);
-const hints = 'Jorge, Mi día, qué sigue, a quién le marco, siguiente llamada, no contestó, volver a llamar, no le interesa, sacó cita, mi agenda, mi última demo, 4 en 14, confirmar, opción uno, opción dos';
+const hints = 'Coach, Mi día, qué sigue, a quién le marco, siguiente llamada, no contestó, volver a llamar, no le interesa, sacó cita, mi agenda, mi última demo, 4 en 14, confirmar, opción uno, opción dos';
 
 export function attested(value) {
   return /^TN-Validation-Passed-A(?:-[A-Za-z]+)?$/.test(String(value || ''));
@@ -107,7 +107,7 @@ export function createCoachCall({ config, inbox, validate, voice, live = () => f
         const who = attested(req.body.StirVerstat) ? await inbox.caller(event.from) : null;
         console.info('[mi-coach-llamada] Call', who ? 'answered' : attested(req.body.StirVerstat) ? 'declined: not linked' : 'declined: caller not verified');
         if (!who) {
-          return xml(res, await end('Hola, soy Jorge, de TEC Coach. No pude confirmar que llamas desde un número vinculado a Mi Coach. Escríbeme por WhatsApp a este mismo número.'));
+          return xml(res, await end('Hola, soy tu Coach de TEC. Esta línea es para vendedores de TEC con su número vinculado. Si eres vendedor, vincúlalo en Mis conexiones, dentro de TEC. Gracias por llamar.'));
         }
         const name = String(who.user.name || '').trim().split(/\s+/)[0];
         const call = { sid: event.sid, from: event.from, name, started: now(), turns: 0, waits: 0, pending: null,
@@ -120,7 +120,7 @@ export function createCoachCall({ config, inbox, validate, voice, live = () => f
           return xml(res, '<Connect action="' + afterPath + '" method="POST"><Stream url="wss://totalelitecoaching.com' + COACH_CALL_STREAM + '">' +
             '<Parameter name="token" value="' + call.token + '"/></Stream></Connect>');
         }
-        return xml(res, await listen('Hola' + (name ? ' ' + name : '') + ', soy Jorge. ¿En qué te ayudo?'));
+        return xml(res, await listen('Hola' + (name ? ' ' + name : '') + ', soy tu Coach de TEC. ¿En qué te ayudo?'));
       } catch (error) {
         console.warn('[mi-coach-llamada] Call setup failed:', error?.name || 'error');
         return xml(res, await end('Ahorita no puedo atenderte. Escríbeme por WhatsApp o inténtalo en unos minutos.'));

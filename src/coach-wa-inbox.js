@@ -63,7 +63,7 @@ export function waInboxConfig(env, key) {
   const accountSid = separate ? read('TWILIO_ACCOUNT_SID') : String(env.TWILIO_ACCOUNT_SID || '').trim();
   const authToken = separate ? read('TWILIO_AUTH_TOKEN') : String(env.TWILIO_AUTH_TOKEN || '').trim();
   const sellers = new Set(read('SELLERS').toLowerCase().split(',').map(email => email.trim())
-    .filter(email => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)));
+    .filter(email => email === '*' || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)));
   const ready = read('ENABLED') === '1' && phonePattern.test(phone)
     && /^AC[a-f0-9]{32}$/i.test(accountSid) && authToken.length >= 16 && key?.length === 32 && sellers.size > 0;
   // server.js also requires ?token= on this webhook when this variable is set; the sender check verifies it.
@@ -120,7 +120,8 @@ export function createCoachWaInbox({ config, bindings, jobs, transport, voice, v
   const available = config.ready && Boolean(bindings && jobs && transport);
   const contactOf = phone => createHmac('sha256', config.key).update('coach-wa-inbox:' + config.phone + ':' + phone).digest('hex');
   const waLink = 'https://wa.me/' + config.phone;
-  const seller = email => available && config.sellers.has(String(email || '').toLowerCase());
+  // «*» = todos los vendedores con cuenta activa (6-dic-2026); cada uno solo tiene que vincular su número.
+  const seller = email => available && Boolean(email) && (config.sellers.has('*') || config.sellers.has(String(email).toLowerCase()));
   const parser = express.urlencoded({ extended: false, limit: '128kb' });
   let worker, monitor, reminderTimer, checking, lastOnline = null, status = 'checking', running = false, reminding = false;
   const phoneAad = owner => 'coach-wa-inbox-phone:' + owner;
@@ -209,7 +210,7 @@ export function createCoachWaInbox({ config, bindings, jobs, transport, voice, v
   }
 
   async function reply(event) {
-    if (event.welcome) return { text: 'Soy Jorge, de TEC Coach. Si eres vendedor, vincula tu WhatsApp en Mis conexiones: ' + connectPage };
+    if (event.welcome) return { text: 'Hola, soy tu Coach de TEC. Si eres vendedor de TEC, vincula tu WhatsApp en Mis conexiones: ' + connectPage };
     const contact = contactOf(event.from);
     const code = /^VINCULAR ([a-f0-9]{32})$/i.exec(event.text);
     if (code) {
@@ -238,7 +239,7 @@ export function createCoachWaInbox({ config, bindings, jobs, transport, voice, v
       if (event.audio) {
         const audio = await transport.audio(event.audio);
         text = await voice.transcribe(audio.buffer, audio.mime, {
-          prompt: 'Transcribe el mensaje para Jorge de TEC Coach. Agenda, citas, telemarketing, resultados de llamadas y 4 en 14. No inventes palabras.'
+          prompt: 'Transcribe el mensaje para el Coach de TEC. Agenda, citas, telemarketing, resultados de llamadas y 4 en 14. No inventes palabras.'
         });
       } else text = event.text;
     } catch { return { text: 'No pude transcribir ese audio. Prueba una nota más corta o envíame tu pregunta por escrito.' }; }

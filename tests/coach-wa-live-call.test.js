@@ -89,7 +89,7 @@ test('Jorge saluda, escucha la frase, contesta frase por frase y se calla si lo 
   const s = session();
   s.start();
   await tick();
-  assert.deepEqual(s.said, ['Hola Ana, soy Jorge.', '¿En qué te ayudo?']);
+  assert.deepEqual(s.said, ['Hola Ana, soy tu Coach de TEC.', '¿En qué te ayudo?']);
   assert.ok(s.socket.sent.some(m => m.event === 'media' && m.streamSid === 'MZ1'));
   s.socket.audio(Buffer.concat([tone(600), quiet(700)]));
   await tick(); await tick();
