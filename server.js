@@ -2629,7 +2629,8 @@ const coachCallSession = socket => chooseCallSession(socket, {
         async start(call) {
           const userDoc = call?.userId ? await CoachUser.findById(call.userId).select("accountType teamOwnerUserId stripePriceId") : null;
           if (!userDoc) return { ok: false };
-          const { ownerId, plan } = await planDeCuenta(userDoc);
+          const { ownerId, plan, unlimited } = await planDeCuenta(userDoc);
+          if (unlimited) return { ok: true, callId: "" };
           const taken = await coachPlanMeter.startCall(ownerId, plan, String(userDoc._id));
           if (taken.ok) coachPhoneCalls.set(taken.callId, seconds => coachPlanMeter.finishCall(taken.callId, seconds, ownerId, String(userDoc._id)));
           return taken;
@@ -5668,19 +5669,26 @@ async function coachTieneAccesoOperativo(userDoc = null) {
 
 // Planes Básico / Equipo / Distribuidor: la bolsa del mes es de la cuenta que paga y la comparten sus subcuentas.
 const coachPlanMeter = createPlanMeter();
+// paid: la cuenta que paga tiene una membresía de TEC en Stripe (solo a ellas se les muestra el plan en «Más»).
+// unlimited: administradores de la Torre, sin tope para poder probar. Las cuentas gratis o de prueba no ven plan,
+// pero por dentro conservan el tope del plan más amplio para que el gasto no se dispare.
 async function planDeCuenta(userDoc = null) {
   const ownerId = resolverCoachOwnerUserId(userDoc);
   const ownerDoc = ownerId && String(ownerId) !== String(userDoc?._id)
-    ? await CoachUser.findById(ownerId).select("stripePriceId").lean()
+    ? await CoachUser.findById(ownerId).select("stripePriceId email").lean()
     : userDoc;
-  return { ownerId: String(ownerId || ""), plan: planForPrice(ownerDoc?.stripePriceId, process.env) };
+  const priceId = String(ownerDoc?.stripePriceId || "");
+  const paid = Boolean(priceId) && [STRIPE_PRICE_ID_MONTHLY, STRIPE_PRICE_ID_ANNUAL, STRIPE_PRICE_ID_BASIC, STRIPE_PRICE_ID_DISTRIBUTOR].filter(Boolean).includes(priceId);
+  const unlimited = usuarioPuedeVerTorreControl(ownerDoc) || usuarioPuedeVerTorreControl(userDoc);
+  return { ownerId: String(ownerId || ""), plan: planForPrice(priceId, process.env), paid, unlimited };
 }
 async function contarSubcuentasActivas(ownerId) {
   return CoachUser.countDocuments({ teamOwnerUserId: ownerId, accountType: { $in: ["seat", "leader"] }, seatStatus: "active" });
 }
 const coachVoiceMeter = {
   async start(auth) {
-    const { ownerId, plan } = await planDeCuenta(auth.user);
+    const { ownerId, plan, unlimited } = await planDeCuenta(auth.user);
+    if (unlimited) return { ok: true, callId: "" };
     const taken = await coachPlanMeter.startCall(ownerId, plan, String(auth.user._id));
     return taken.ok ? taken : { ok: false, message: voiceLimitMessage(plan) };
   },
@@ -30246,7 +30254,9 @@ app.get("/api/coach/plan", async (req, res) => {
   if (!auth) return;
   res.set("Cache-Control", "private, no-store");
   try {
-    const { ownerId, plan } = await planDeCuenta(auth.user);
+    const { ownerId, plan, paid } = await planDeCuenta(auth.user);
+    // Solo quien entró con membresía ve su plan y su bolsa; las cuentas gratis, de prueba o de la Torre no.
+    if (!paid) return res.json({ plan: null });
     const [used, seats] = await Promise.all([coachPlanMeter.read(ownerId), contarSubcuentasActivas(ownerId)]);
     res.json(planSummary(plan, used, seats));
   } catch (error) {
@@ -32678,9 +32688,11 @@ app.post("/api/coach/demo-analyses", async (req, res) => {
     }
     // Una demo transcrita en la nube gasta de la bolsa del plan; la de la Mac no.
     if (!useLocal) {
-      const { ownerId: demoOwnerId, plan: demoPlan } = await planDeCuenta(auth.user);
-      if (!await coachPlanMeter.takeCloudDemo(demoOwnerId, demoPlan)) return responderCoachError(res, 429, demoLimitMessage(demoPlan));
-      cloudDemoOwner = demoOwnerId;
+      const { ownerId: demoOwnerId, plan: demoPlan, unlimited: demoUnlimited } = await planDeCuenta(auth.user);
+      if (!demoUnlimited) {
+        if (!await coachPlanMeter.takeCloudDemo(demoOwnerId, demoPlan)) return responderCoachError(res, 429, demoLimitMessage(demoPlan));
+        cloudDemoOwner = demoOwnerId;
+      }
     }
     const doc = await CoachDemoAnalysis.create({
       ...(closeVisitId ? {closeVisitId,closeCrmId,closeVersion:0} : {}),

@@ -113,3 +113,13 @@ test('el servidor usa la bolsa en la llamada, el teléfono, las demos en la nube
   assert.match(voice, /callId = response\.headers\.get\('X-TEC-Call-ID'\) \|\| '';/);
   assert.match(voice, /if \(phase !== 'idle' \|\| callId\) reportEnd\(\);/);
 });
+
+test('el plan solo se muestra a quien paga membresía; la Torre no tiene tope y las cuentas de prueba conservan el de seguridad', () => {
+  const server = fs.readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  assert.match(server, /if \(!paid\) return res\.json\(\{ plan: null \}\);/);
+  assert.match(server, /const unlimited = usuarioPuedeVerTorreControl\(ownerDoc\) \|\| usuarioPuedeVerTorreControl\(userDoc\);/);
+  assert.equal((server.match(/if \(unlimited\) return \{ ok: true, callId: "" \};/g) || []).length, 2, 'llamada en la app/web y por teléfono');
+  assert.match(server, /if \(!demoUnlimited\) \{/);
+  const muse = fs.readFileSync(new URL('../public/coach/coach-muse.js', import.meta.url), 'utf8');
+  assert.match(muse, /box\.hidden = true;\n\s+if \(!summaryRequest\) return box;/);
+});

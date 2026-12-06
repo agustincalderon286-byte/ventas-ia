@@ -383,10 +383,12 @@
     // Tu plan y cuánto queda de la bolsa del mes (compartida con tus subcuentas).
     function planBox() {
       const box = el('section', 'muse-plan'); box.setAttribute('aria-live', 'polite');
-      box.append(el('p', 'muse-plan-wait', 'Revisando tu plan…'));
-      if (!summaryRequest) { box.hidden = true; return box; }
+      // Escondida hasta saber el plan: las cuentas gratis, de prueba o de la Torre no tienen plan que mostrar.
+      box.hidden = true;
+      if (!summaryRequest) return box;
       summaryRequest('/api/coach/plan', { timeoutMs: 10000 }).then(plan => {
-        if (!plan?.name) { box.hidden = true; return; }
+        if (!plan?.name) return;
+        box.hidden = false;
         const row = (label, used, limit, unit) => {
           const line = el('div', 'muse-plan-row' + (limit && used / limit >= 0.8 ? ' is-low' : ''));
           line.append(el('span', '', label), el('strong', '', used + ' de ' + limit + (unit ? ' ' + unit : '')));
