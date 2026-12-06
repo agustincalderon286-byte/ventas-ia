@@ -45,6 +45,7 @@ test('cookware lines remain separate and ambiguous repeated price-sheet codes fa
   assert.deepEqual(tutorialIds('CO9630', 'SARTEN DE 8 INNOVE'), ['5G86YsDe6-4']);
   assert.deepEqual(tutorialIds('CO9630', 'SARTEN GOURMET 8'), ['vwvQFg9pKyo']);
   assert.deepEqual(tutorialIds('CO9630', 'SARTEN 8'), []);
+  assert.deepEqual(tutorialIds('CO9230', 'SARTEN DE 8" INNOVE'), ['5G86YsDe6-4'], 'el Innove 8" tiene su propio código desde la auditoría');
 });
 
 test('parts, older bowls and unrelated knives cannot inherit whole-product or newer-model videos', () => {

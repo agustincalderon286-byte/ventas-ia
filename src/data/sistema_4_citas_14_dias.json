@@ -21,7 +21,7 @@
       "como_hacerlo": "Desde el primer momento dejar claro que están participando en un programa de regalos gratis — no en una visita de ventas",
       "frases_modelo": [
         "Lo que vamos a hacer es invitarlos a participar en un programa de regalos — completamente gratis",
-        "No les estoy vendiendo nada — la idea es que esto sea totalmente gratis si nos ayudan"
+        "Ser honesto: es una demostración de productos Royal Prestige con regalo por su tiempo, sin obligación de comprar"
       ],
       "error_comun": "Empezar la demo sin el puente — el cliente se pone a la defensiva inmediatamente"
     },
@@ -204,7 +204,7 @@
   "frases_modelo_para_gpt": [
     {
       "situacion": "Abrir el sistema al inicio de la visita",
-      "frase": "Lo que vamos a hacer es invitarlos a participar en un programa de regalos — completamente gratis. No les estoy vendiendo nada."
+      "frase": "Lo que vamos a hacer es invitarlos a una demostración de productos Royal Prestige; por su tiempo les damos un regalo, sin ninguna obligación de comprar."
     },
     {
       "situacion": "Pedir referidos de calidad",

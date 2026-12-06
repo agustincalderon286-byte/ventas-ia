@@ -172,7 +172,7 @@
     "regla_de_las_9_presentaciones": {
       "descripcion": "La ley de promedios de ventas según Adrián Olmedo",
       "formula": "9 presentaciones por semana → mínimo 3 ventas (1 de cada 3)",
-      "calculo": "$1,500 promedio por venta × 3 ventas = $4,500/semana → $18,000/mes en ventas → $8,000+/mes en ingresos",
+      "calculo": "Ejemplo de actividad (no es promesa de ingresos): 9 demos por semana te dan más oportunidades de venta. Tus resultados dependen de tu trabajo, tu zona y tu equipo; no le prometas cifras de ingresos a nadie.",
       "minimo_diario": "Poco más de 1 presentación diaria",
       "frase_literal": "\"El poder de la venta está en ti — tienes que vender porque vendes.\""
     },

@@ -49,6 +49,7 @@ import { registerConnectHandoff, HANDOFF_SESSION_MS } from "./src/coach-connect-
 import { PLANS, createPlanMeter, planForPrice, planSummary, voiceLimitMessage, demoLimitMessage, seatLimitMessage } from "./src/coach-plans.js";
 import { createProactive, registerProactive } from "./src/coach-proactive.js";
 import { createSellerMemory, registerSellerMemory } from "./src/coach-memory.js";
+import { createSalesGuide } from "./src/coach-sales-guide.js";
 import { createLiveRecordReader } from "./src/coach-live-records.js";
 import { createLiveCoach, createLiveLedger, liveTurnBody, liveTurnPath, registerLiveJorge } from "./src/coach-live-jorge.js";
 import "express-async-errors";
@@ -23347,11 +23348,12 @@ const encuestaVentas = cargarJSON("./src/data/Encuesta_intelijente");
 // =============================
 // BASES PESADAS (SOLO REFERENCIA)
 // =============================
-const inteligenciaVentas = cargarJSON("./src/data/Eric_Material_viejo");
+// Auditoría 6-dic-2026: se quitaron la bitácora de clientes reales de 2020–21, la demo de Ecuador y los datos de Redfin.
+// Ningún prompt debe llevar datos de clientes ni de otros negocios.
+const guiaVentasCoach = createSalesGuide();
 const recetasRoyalPrestige = cargarJSON("./src/data/recetas_royal_prestige");
 const especificacionesRoyalPrestige = cargarJSON("./src/data/especificasiones_royal_prestige");
 const opcionesPagoRoyalPrestige = cargarJSON("./src/data/royalprestige_pagos_site.json");
-const demoVenta = cargarJSON("./src/data/Demo_venta_1");
 const chefCocinaMexicanaSaludable = cargarJSON("./src/data/chef_cocina_mexicana_saludable_publico.json");
 const chefFiltracionAguaEwg = cargarJSON("./src/data/chef_filtracion_agua_ewg_publico.json");
 
@@ -23362,20 +23364,6 @@ const sistema4Citas = cargarJSON("./src/data/sistema_4_citas_14_dias.json");
 const manualNovatoCoach = cargarJSON("./src/data/manual_novato_2016_coach.json");
 const planNegocio2026Coach = cargarJSON("./src/data/plan_negocio_2026_us_coach.json");
 const docuciteOrdenesCoach = cargarJSON("./src/data/docucite_ordenes_publico_coach.json");
-
-// =============================
-// REDFIN
-// =============================
-const redfinPath = path.join(process.cwd(), "src/data/redfin_23");
-let redfinProperties = [];
-
-try {
-  const raw = fs.readFileSync(redfinPath, "utf8");
-  redfinProperties = JSON.parse(raw);
-  console.log(`Loaded ${redfinProperties.length} properties`);
-} catch (e) {
-  console.log("Error redfin:", e.message);
-}
 
 // =============================
 // PROMPT OPTIMIZADO
@@ -23447,14 +23435,6 @@ COCINA:
 - Puedes hablar de porciones, menos sodio, menos grasa saturada, menos azucar y comida casera mas balanceada
 - Si hace falta, di algo corto como: "Si ya lleva plan de su doctor o nutriologa, siga ese plan"
 - Nunca digas que un producto, jugo o receta cura enfermedades o reemplaza medicinas
-
-REAL ESTATE:
-rent_ratio = renta / precio
-cashflow = (renta * 12) - (precio * 0.1)
-
->1% excelente
-0.8-1% bueno
-<0.8% debil
 
 IMPORTANTE:
 Tienes acceso a multiples bases de conocimiento.
@@ -24441,53 +24421,15 @@ GUIA DE PRECIOS PARA CHEF:
     });
   }
 
-  if (
-    preguntaNormalizada.includes("venta") ||
-    preguntaNormalizada.includes("cerrar") ||
-    detectarInteresComercial(pregunta)
-  ) {
-    contexto += construirBloquePrompt("VENTAS", inteligenciaVentas, {
-      maxArrayItems: 3,
-      maxObjectKeys: 8,
-      maxDepth: 2,
-      maxStringLength: 160
-    });
-    contexto += construirBloquePrompt("DEMO", demoVenta, {
-      maxArrayItems: 6,
-      maxObjectKeys: 8,
-      maxDepth: 2,
-      maxStringLength: 160
-    });
-    contexto += construirBloquePrompt("CIERRES", cierresAlexDey, {
-      maxArrayItems: 6,
-      maxObjectKeys: 8,
-      maxDepth: 2,
-      maxStringLength: 150
-    });
-  }
-
-  if (preguntaNormalizada.includes("equipo") || preguntaNormalizada.includes("reclutar")) {
-    contexto += construirBloquePrompt("RECLUTAMIENTO", reclutamientoCiprian, {
-      maxArrayItems: 6,
-      maxObjectKeys: 8,
-      maxDepth: 2,
-      maxStringLength: 150
-    });
-  }
-
-  if (
-    /inversion|propiedad|propiedades|redfin|roi|renta|cashflow|cash flow|house hack|flip|flipping|cap rate|caprate|hipoteca|mortgage|rental/i.test(
-      preguntaNormalizada
-    )
-  ) {
-    contexto += `\nPROPIEDADES:\n${JSON.stringify(redfinProperties)}`;
-  }
-
+  // El chef es público: no lleva guiones de venta, cierres, reclutamiento ni datos de clientes o de otros negocios.
   return contexto;
 }
 
 function construirContextoEstaticoCoach(pregunta, history = []) {
-  const context = buildCoachKnowledgeContext(pregunta, { history });
+  let context = buildCoachKnowledgeContext(pregunta, { history });
+  // Cierres, objeciones, plan de negocio, reclutamiento y citas: la guía del equipo (nunca va al chef público).
+  const guia = guiaVentasCoach(pregunta);
+  if (guia) context = (context.includes("No se encontró evidencia suficiente") ? "" : context) + guia;
   // Product codes, sizes and model numbers are not monetary amounts.
   if (!classifyCoachQuestion(pregunta).price || !/^\s*\d+(?:\.\d+)?\s*$|\$\s*\d+|\bbase\s+(?:de\s+)?\d+/i.test(pregunta)) return context;
   return context + "\nCALCULOS ESTIMADOS (no aprobación ni cotización final):\n" +
@@ -24731,7 +24673,7 @@ const COACH_CATALOG_IMAGE_RULES = [
   {
     pagina: 10,
     titulo: "Sartenes Gourmet",
-    codigos: ["CO9655", "CO9630", "CO9640", "CO9650", "CO9265", "CO9232", "CO9234"],
+    codigos: ["CO9655", "CO9630", "CO9640", "CO9650", "CO9265", "CO9230", "CO9232", "CO9234"],
     patron: /sarten(?:es)? gourmet/
   },
   {
@@ -24845,7 +24787,7 @@ const COACH_CATALOG_IMAGE_RULES = [
   {
     pagina: 31,
     titulo: "Cuchillos Individuales Royal Prestige",
-    codigos: ["CU0810", "CU0825", "SP0297", "SP0296", "CU814", "CU0148"],
+    codigos: ["CU0810", "CU0825", "SP0297", "SP0296", "CU0814", "CU814", "CU0148"],
     patron: /(?:cuchillo|santoku|hacha de cosina)/
   },
   {
@@ -24899,7 +24841,7 @@ const COACH_CATALOG_IMAGE_RULES = [
   {
     pagina: 43,
     titulo: "Accesorios de Cocina Precision Series 3",
-    codigos: ["SP1860", "SP1854", "SP1850", "SP1852", "SP1856", "SP1867", "SP1851", "SP1859", "SP1861", "SP1853"],
+    codigos: ["SP1860", "SP1854", "SP1850", "SP1852", "SP1856", "SP1857", "SP1867", "SP1851", "SP1859", "SP1861", "SP1853"],
     patron: /(?:pelador|destapador|espatula|corta pizzas|cortapizza|machacador|rallador|batidor de globo|accesorios de cosina precision)/
   },
   {
@@ -24923,7 +24865,7 @@ const COACH_CATALOG_IMAGE_RULES = [
   {
     pagina: 48,
     titulo: "FrescaPure 3500 y 5500",
-    codigos: ["WF0419", "WF0482", "WF0485", "WF0451", "WF0500", "WF0530", "WF0654", "RP6161", "RP6196", "RP1686", "RP0140"],
+    codigos: ["WF0419", "WF0482", "WF0485", "WF0451", "WF0500", "WF0530", "WF0653", "WF0654", "RP6161", "RP6196", "RP1686", "RP0140"],
     patron: /(?:frescapure|fp3500|fp4500|fp5500|cartuchos? para el filtro|valvula de desvio|kit debajo)/
   },
   {
@@ -25056,64 +24998,6 @@ function construirCalculosPreciosCoach(pregunta = "") {
   }
 
   return lineas.join("\n");
-}
-
-function construirExperienciaRealCoach(pregunta = "") {
-  if (!Array.isArray(inteligenciaVentas) || !inteligenciaVentas.length) {
-    return "";
-  }
-
-  const palabrasClave = extraerPalabrasClaveCoach(pregunta);
-
-  if (!palabrasClave.length) {
-    return "";
-  }
-
-  const coincidencias = inteligenciaVentas
-    .map(registro => {
-      const corpus = normalizarTextoBusquedaCoach(
-        [
-          registro?.nombre,
-          registro?.observaciones_vendedor,
-          registro?.comentario_telemarketing,
-          registro?.resultado_cita
-        ]
-          .filter(Boolean)
-          .join(" ")
-      );
-
-      let score = 0;
-      for (const palabra of palabrasClave) {
-        if (corpus.includes(palabra)) {
-          score += palabra.includes(" ") ? 3 : 1;
-        }
-      }
-
-      return {
-        registro,
-        score
-      };
-    })
-    .filter(item => item.score > 0)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 5)
-    .map(item => ({
-      nombre: item.registro?.nombre || "Cliente",
-      ciudad_zip: item.registro?.ciudad_zip || "",
-      observaciones_vendedor: item.registro?.observaciones_vendedor || "",
-      comentario_telemarketing: item.registro?.comentario_telemarketing || "",
-      resultado_cita: item.registro?.resultado_cita || ""
-    }));
-
-  if (!coincidencias.length) {
-    return "";
-  }
-
-  return `
-EXPERIENCIA REAL DE CLIENTES Y TELEMARKETING:
-Usa estas notas reales solo como referencia practica para detectar patrones de objecion, seguimiento y reaccion del cliente.
-${JSON.stringify(coincidencias)}
-`;
 }
 
 function inferirTiposFuentePorModo(pregunta, modo = "chef") {

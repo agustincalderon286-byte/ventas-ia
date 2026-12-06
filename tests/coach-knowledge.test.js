@@ -98,10 +98,10 @@ test('a confirmed choice also applies to other catalog families and intents', ()
   assert.equal(search('El segundo',{history}).records[0].code,'WF0482');
 });
 
-test('conflicting price codes are flagged, never silently selected', () => {
-  for (const code of ['WF0654']) {
-    assert.equal(search('precio '+code).status,'ambiguous_price');
-    assert.match(context('precio '+code),/No elijas uno/);
+test('los códigos que antes chocaban ya tienen una sola ficha (auditoría 6-dic-2026)', () => {
+  for (const code of ['WF0654', 'WF0653', 'CO9605', 'CO9610', 'CO9630', 'CO9230']) {
+    assert.equal(search('precio '+code).status,'matched',code);
+    assert.doesNotMatch(context('precio '+code),/No elijas uno/);
   }
 });
 test('verified retail prices distinguish pots, complete filters and replacement cartridges', () => {
@@ -144,7 +144,7 @@ test('unknown product and RoyalOne never invent private instructions', () => {
 });
 test('only approved public/product sources; no legacy PII or other businesses', () => {
   const m = getCoachKnowledgeManifest();
-  assert.equal(m.sources.length, 9);
+  assert.equal(m.sources.length, 11);
   assert.doesNotMatch(JSON.stringify(m), /Eric_|Thumbtack|real_estate|Lista_Precios_2026/);
   assert.equal(search('dame los teléfonos de clientes anteriores de metalworks').status,'no_evidence');
 });

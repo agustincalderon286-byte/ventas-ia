@@ -36,7 +36,8 @@ test('every retail identity has aliases and is reachable by its exact name/code'
   assert.equal(productSearch.search(retailIndex,'sarten antiadherente 99 pulgadas').length,0);
   assert.equal(productSearch.search(retailIndex,'olla express 8 litros').length,0);
   assert.ok(!productSearch.search(retailIndex,'juego de sartenes de 5 piezas').some(r=>r.code==='CU0800'));
-  assert.equal(productSearch.search(retailIndex,'WF0654').length,2,'Keep conflicting identities visible');
+  assert.equal(productSearch.search(retailIndex,'WF0654').length,1,'Cartuchos FP Ultra; la luz ultravioleta es WF0653');
+  assert.equal(productSearch.search(retailIndex,'WF0653').length,1);
 });
 
 test('browser and Node use identical results without network calls',()=>{

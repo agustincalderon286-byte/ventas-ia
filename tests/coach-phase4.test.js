@@ -37,11 +37,11 @@ test("distingue el juego de cuchillos de 5 piezas del sistema de cocina", () => 
   const cuchillos = construirImagenProductoCatalogoCoach("CU0800", "JUEGO DE CUCHILLOS DE 5 PIEZAS");
   const sistemaCinco = construirImagenProductoCatalogoCoach(
     "CO9893",
-    "5 PIEZAS SISTEMA DE COSINA COMPLEMENTARIO"
+    "5 PIEZAS SISTEMA DE COCINA COMPLEMENTARIO"
   );
   const sistemaQuince = construirImagenProductoCatalogoCoach(
     "CO9554",
-    "15 PIEZAS SISTEMA DE COSINA VERSATIL"
+    "15 PIEZAS SISTEMA DE COCINA VERSATIL"
   );
 
   assert.equal(cuchillos.catalogo_pagina, 30);
@@ -78,7 +78,7 @@ test("separa las imagenes del filtro completo, el 5500 y el cartucho de repuesto
 test("mantiene distintas las espatulas y no inventa una foto para la luz ultravioleta", () => {
   const espatula = construirImagenProductoCatalogoCoach("SP1852", "ESPATULA");
   const espatulaHelados = construirImagenProductoCatalogoCoach("SP1859", "ESPATULA PARA HELADOS");
-  const luzUltravioleta = construirImagenProductoCatalogoCoach("WF0654", "LUZ ULTRA VIOLETA");
+  const luzUltravioleta = construirImagenProductoCatalogoCoach("WF0653", "LUZ ULTRA VIOLETA");
 
   assert.notEqual(espatula.imagen_producto, espatulaHelados.imagen_producto);
   assert.match(luzUltravioleta.imagen_producto, /pagina-48\.webp$/);

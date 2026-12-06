@@ -427,6 +427,8 @@ function intentarParsear(rawContent) {
   }
 }
 
+const ARCHIVOS_PRIVADOS = new Set(["Lista_Precios_2026"]);
+
 async function listarArchivos(dir) {
   const entries = await fs.readdir(dir, { withFileTypes: true });
   const files = await Promise.all(
@@ -437,6 +439,8 @@ async function listarArchivos(dir) {
         return listarArchivos(fullPath);
       }
 
+      // Nunca se indexan costos de distribuidor (auditoría 6-dic-2026).
+      if (ARCHIVOS_PRIVADOS.has(entry.name)) return [];
       return [fullPath];
     })
   );

@@ -6,7 +6,7 @@
     "experiencia": "12+ años en Royal Prestige — equipo de casi 200 distribuidores",
     "tipo_contenido": "Masterclass de reclutamiento y liderazgo organizacional",
     "formato": "Entrevista/conferencia virtual con David Peñaherrera",
-    "nota_para_gpt": "Este archivo cubre reclutamiento y conservación de distribuidores. Para precios usar precios_chicago.json. Para técnicas de demo usar demo_tecnicas_ventas.json.",
+    "nota_para_gpt": "Este archivo cubre reclutamiento y conservación de distribuidores. No prometas ingresos ni cifras de ganancias a los reclutas (regla de la FTC).",
     "por_que_es_diferente_a_olmedo": "Olmedo enseña a vender el producto. Ciprián enseña a construir y conservar el equipo. Son complementarios — no se repiten."
   },
   "filosofia_central": {
@@ -32,7 +32,7 @@
     },
     "verdad_6": {
       "frase": "No vendas 'cuando seas director ya no vas a trabajar' — eso es una mentira que atrae al tipo de gente equivocado",
-      "lo_que_si_vender": "Que van a ganar mucho dinero, que se van a divertir, pero que aquí se trabaja hasta el día que uno muere — porque es tan divertido que no querrás parar"
+      "lo_que_si_vender": "Que es una oportunidad real de negocio donde lo que ganen depende de su trabajo (sin prometer cifras), que se van a divertir, pero que aquí se trabaja hasta el día que uno muere — porque es tan divertido que no querrás parar"
     }
   },
   "sistema_de_reclutamiento": {
@@ -139,7 +139,7 @@
     },
     {
       "error": "Vender 'cuando llegues a director ya no trabajas'",
-      "solucion": "Vender la verdad: se gana mucho dinero, es divertido, pero se trabaja siempre — y uno lo quiere así"
+      "solucion": "Vender la verdad: el ingreso depende del trabajo de cada quien (no prometer cifras), es divertido, pero se trabaja siempre — y uno lo quiere así"
     },
     {
       "error": "Traer a cualquier persona sin evaluar el perfil",
@@ -173,7 +173,7 @@
     },
     {
       "situacion": "Cómo presentar la oportunidad sin mentir",
-      "frase": "Vende la verdad: van a ganar mucho dinero, se van a divertir, y van a trabajar siempre — porque es tan divertido que no van a querer parar. No vendas 'cuando seas director ya no trabajas' — eso atrae al tipo de persona equivocado."
+      "frase": "Vende la verdad: lo que ganen depende de su trabajo y no se promete ninguna cifra, se van a divertir, y van a trabajar siempre — porque es tan divertido que no van a querer parar. No vendas 'cuando seas director ya no trabajas' — eso atrae al tipo de persona equivocado."
     },
     {
       "situacion": "Cómo evaluar a un candidato rápidamente",

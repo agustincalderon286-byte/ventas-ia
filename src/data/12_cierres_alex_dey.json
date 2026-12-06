@@ -205,15 +205,15 @@
       "como_rebatir_las_3_objeciones_mas_comunes": {
         "el_dinero": {
           "objecion": "No tengo el dinero / está muy caro",
-          "respuesta": "¿Si yo pudiera hacerlo adquirible sin que tenga que dar la inversión inicial completa ahorita mismo, lo desearía? [Si dice sí] Muy bien, ¿cómo le queda mejor — un cheque posfechado, o le proceso la papelería con fecha para cuando usted lo pueda hacer?"
+          "respuesta": "¿Si yo pudiera hacerlo adquirible sin que tenga que dar la inversión inicial completa ahorita mismo, lo desearía? [Si dice sí] Muy bien, veamos juntos el plan de pagos que le queda mejor. [Usar solo los planes vigentes en Royal One; no aceptar cheques posfechados.]"
         },
         "quiero_comparar": {
           "objecion": "Quiero compararlo con otros en el mercado",
-          "respuesta": "¿Cuánto tiempo necesita para compararlo? [Cliente: unos 7 días] ¿Le parece bien si le doy 30 días? Si en 30 días encuentra un mejor producto a menor precio y de mayor calidad, le devuelvo el 100% de su dinero. [Escribir garantía en papelería y pedir firma]"
+          "respuesta": "¿Qué es exactamente lo que quiere comparar? [Escuchar y responder esa duda con la demo]. Recuerde que por ley usted tiene 3 días hábiles para cancelar esta compra hecha en su casa, y la política de Royal Prestige permite devolver el producto sin abrir dentro de 10 días de la entrega (20 en Nueva York). [No prometer devoluciones ni plazos distintos ni escribirlos en la papelería.]"
         },
         "consultar_esposo": {
           "objecion": "Tengo que consultarlo con mi esposo/esposa",
-          "respuesta": "¿Cuánto tiempo necesita para platicar con él/ella? [Cliente: un día] ¿Le parece bien si le doy 15 días? Si por alguna razón su esposo/esposa no lo aprueba, le devuelvo el 100% de su dinero. [Escribir en papelería]"
+          "respuesta": "¿Qué cree que le preguntaría su esposo/esposa? [Resolver esas dudas ahora o agendar una visita con los dos.] Si deciden hacer la orden, tienen 3 días hábiles por ley para cancelarla. [No prometer devoluciones ni plazos distintos ni escribirlos en la papelería.]"
         }
       },
       "conexion_con_royal_prestige": "Alejandro Jaramillo usa este cierre en su demo cuando dice 'dígame si me equivoco' y hace el cálculo de $120 mal gastados vs $79 de cuota. Es el Benjamin Franklin adaptado a Royal Prestige."
