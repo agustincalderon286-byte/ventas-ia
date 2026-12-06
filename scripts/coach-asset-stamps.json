@@ -1,5 +1,5 @@
 {
-  "cache": "tec-coach-shell-20261206-chat1",
+  "cache": "tec-coach-shell-20261206-audit1",
   "files": {
     "/audiolibros/audio-delivery.js": {
       "versions": [
@@ -291,9 +291,9 @@
     },
     "/coach/product-videos-catalog.js": {
       "versions": [
-        "v=20261028-recipes1"
+        "v=20261206-audit1"
       ],
-      "sha": "147f2df151598550"
+      "sha": "fa7b54e973e54f4b"
     },
     "/coach/product-videos.css": {
       "versions": [
