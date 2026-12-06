@@ -2844,7 +2844,10 @@ async function obtenerRedisClient() {
   if (!redisClient) {
     redisClient = createClient({
       url: REDIS_URL,
+      // Si la memoria rápida (Key Value de Render) no responde, TEC no la espera: sigue como si no existiera.
+      disableOfflineQueue: true,
       socket: {
+        connectTimeout: 3000,
         reconnectStrategy(retries) {
           return Math.min(retries * 250, 3000);
         }
@@ -2864,11 +2867,14 @@ async function obtenerRedisClient() {
   }
 
   if (!redisClient.isOpen) {
-    await redisClient.connect();
+    // La primera conexión espera como máximo 1.5 s; si no llega, esta petición sigue sin la memoria rápida.
+    if (!redisConnecting) redisConnecting = redisClient.connect().catch(() => {}).finally(() => { redisConnecting = null; });
+    await Promise.race([redisConnecting, new Promise(resolve => setTimeout(resolve, 1500).unref?.())]);
   }
 
-  return redisClient;
+  return redisClient.isReady ? redisClient : null;
 }
+let redisConnecting = null;
 
 async function iniciarRedis() {
   if (!REDIS_URL) {
