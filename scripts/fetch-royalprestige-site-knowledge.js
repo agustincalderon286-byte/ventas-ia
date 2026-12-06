@@ -769,7 +769,7 @@ async function main() {
   );
 }
 
-export { buildProductsDocument, buildWarrantyDocument, buildHelpfulHintsDocument, fetchText, stripHtml, extractSupportHeader };
+export { buildProductsDocument, buildWarrantyDocument, buildPaymentsDocument, buildHelpfulHintsDocument, fetchText, stripHtml, extractSupportHeader };
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) main().catch(error => {
   console.error("Error descargando conocimiento general de Royal Prestige:", error.message);

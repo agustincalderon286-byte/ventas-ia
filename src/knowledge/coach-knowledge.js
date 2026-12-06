@@ -101,9 +101,10 @@ const stop = new Set('el la los las de del un una unos unas en que es se su sus 
 const stem = t => /^limpi/.test(t) ? 'limpiar' : /^lava/.test(t) && t !== 'lavavajillas' ? 'lavar' : t;
 const tokens = text => [...new Set(normalizeKnowledge(text).split(' ').filter(t => t && !stop.has(t)).map(stem))];
 function data(file) { return JSON.parse(fs.readFileSync(new URL('../data/'+file, import.meta.url), 'utf8')); }
-function createRecords() {
+// live: versiones nuevas de la página oficial que la revisión semanal ya validó (por archivo).
+function createRecords(live = {}) {
   return sources.flatMap(([file, field, kind]) => {
-    const doc = data(file);
+    const doc = live[file] || data(file);
     const rawEntries = kind === 'part' ? internalCodeProducts.map(r=>({titulo:r.name,codigo_producto:r.code})) : field ? doc[field] : Array.isArray(doc) ? doc : [doc];
     const entries = Array.isArray(rawEntries) ? [...new Map(rawEntries.map(r=>[JSON.stringify(r),r])).values()] : rawEntries;
     if (!Array.isArray(entries) || !entries.length) throw new Error('Empty TEC source: '+file);
@@ -121,7 +122,9 @@ function createRecords() {
 }
 const bundledRecords = createRecords();
 const digest = records => crypto.createHash('sha256').update(JSON.stringify(records)).digest('hex');
-export const COACH_KNOWLEDGE_VERSION = digest(bundledRecords);
+// Cambia cuando la revisión semanal aplica una versión nueva de la página oficial (las claves de caché la usan).
+export let COACH_KNOWLEDGE_VERSION = digest(bundledRecords);
+let liveApplied = false;
 const familyAliases = [
   ['easyrelease', /easyrelease/], ['innove', /innove|acero inoxidable/],
   ['novel', /novel|acero inoxidable/], ['5 ply', /5 ply|acero inoxidable/],
@@ -139,7 +142,25 @@ function buildIndex(records) {
 }
 let index = buildIndex(bundledRecords);
 const df = new Map();
-for (const r of index) for (const t of r.terms) df.set(t, (df.get(t)||0)+1);
+function rebuildDocumentFrequency() {
+  df.clear();
+  for (const r of index) for (const t of r.terms) df.set(t, (df.get(t)||0)+1);
+}
+rebuildDocumentFrequency();
+
+// Revisión semanal (src/coach-knowledge-refresh.js): usa la versión nueva de la página oficial sin reiniciar.
+// Solo los archivos que se pasan cambian; los demás siguen como vienen en el proyecto.
+export function applyLiveCoachSources(live = {}) {
+  const files = Object.keys(live).filter(file => sources.some(([name]) => name === file));
+  if (!files.length) return { applied: [], version: COACH_KNOWLEDGE_VERSION };
+  const records = createRecords(Object.fromEntries(files.map(file => [file, live[file]])));
+  index = buildIndex(records);
+  rebuildDocumentFrequency();
+  COACH_KNOWLEDGE_VERSION = digest(records);
+  liveApplied = true;
+  return { applied: files, version: COACH_KNOWLEDGE_VERSION };
+}
+export function currentCoachSourceDocument(file) { return data(file); }
 
 export function classifyCoachQuestion(question) {
   const q = normalizeKnowledge(question);
@@ -378,13 +399,14 @@ export function getCoachKnowledgeManifest() {
 // Immutable release in a dedicated TEC collection. Never delete or rebuild shared knowledge.
 export async function publishCoachKnowledge(db) {
   const collection = db.collection('tec_knowledge_releases');
-  const version = COACH_KNOWLEDGE_VERSION;
+  const version = digest(bundledRecords);
   await collection.updateOne({ _id: version }, { $setOnInsert: { records: bundledRecords, manifest: getCoachKnowledgeManifest(), createdAt: new Date() } }, { upsert: true });
   const saved = await collection.findOne({ _id: version });
   if (!saved || digest(saved.records) !== version) throw new Error('TEC knowledge release verification failed');
   return saved.manifest;
 }
 export async function warmCoachKnowledge(db) {
+  if (liveApplied) return 'live';
   const saved = await db.collection('tec_knowledge_releases').findOne({ _id: COACH_KNOWLEDGE_VERSION }, { maxTimeMS: 3000 });
   if (!saved) return 'bundled';
   if (digest(saved.records) !== COACH_KNOWLEDGE_VERSION) throw new Error('Untrusted TEC knowledge snapshot');

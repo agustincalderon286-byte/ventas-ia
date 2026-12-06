@@ -50,6 +50,8 @@ import { PLANS, createPlanMeter, planForPrice, planSummary, voiceLimitMessage, d
 import { createProactive, registerProactive } from "./src/coach-proactive.js";
 import { createSellerMemory, registerSellerMemory } from "./src/coach-memory.js";
 import { createSalesGuide } from "./src/coach-sales-guide.js";
+import { createKnowledgeRefresh } from "./src/coach-knowledge-refresh.js";
+import * as sitioRoyalPrestige from "./scripts/fetch-royalprestige-site-knowledge.js";
 import { createLiveRecordReader } from "./src/coach-live-records.js";
 import { createLiveCoach, createLiveLedger, liveTurnBody, liveTurnPath, registerLiveJorge } from "./src/coach-live-jorge.js";
 import "express-async-errors";
@@ -88,7 +90,7 @@ import { createPublicChefModels, registerPublicChef } from "./src/tec-chef-publi
 import { CHEF_PRIVATE_PILOT, createChefModels, registerTecChef } from "./src/tec-chef.js";
 import { TEC_CHAT_MODEL } from "./src/tec-chat-model.js";
 import { productSearch, retailProducts, retailIndex } from "./src/knowledge/product-catalog.js";
-import { COACH_CONSULTATION_PROMPT, applyCoachResponseStyle, buildCoachKnowledgeContext, classifyCoachQuestion, isCoachKnowledgeQuestion, coachKnowledgeCacheKey, warmCoachKnowledge, getCoachKnowledgeDirectReply } from "./src/knowledge/coach-knowledge.js";
+import { COACH_CONSULTATION_PROMPT, applyCoachResponseStyle, buildCoachKnowledgeContext, classifyCoachQuestion, isCoachKnowledgeQuestion, coachKnowledgeCacheKey, warmCoachKnowledge, getCoachKnowledgeDirectReply, applyLiveCoachSources, currentCoachSourceDocument } from "./src/knowledge/coach-knowledge.js";
 import {
   buscarKnowledgeVectorial,
   construirContextoVectorial,
@@ -2515,6 +2517,7 @@ const coachDayPush = createCoachDayPush({
   },
   message: args => args.slot === 'demo' ? demoReadyPushMessage(args)
     : args.slot === 'coach' ? coachWorkPushMessage(args)
+    : args.slot === 'saber' ? coachKnowledgeRefresh.pushMessage()
     : args.slot === 'espera' ? { title:'Tu Coach de TEC', body:'Tu demo está en espera: la computadora que la transcribe no responde. No se pierde nada; la reviso en cuanto vuelva.' }
       : runCoachConnectedAgent.myDay.pushMessage(args)
 });
@@ -25877,6 +25880,40 @@ registerProactive(app, {
   proactive: coachProactive, requireActive: requireCoachActivo, allowed: coachProactiveAllowed,
   switched: req => Boolean(parsearCookies(req.headers.cookie || "")[COACH_RETURN_SESSION_COOKIE])
 });
+// Revisión semanal de la página oficial (6-dic-2026): si cambió algo y se leyó bien, el Coach usa lo nuevo y se le
+// avisa a Agustín (teléfono y, si la ventana de 24 h está abierta, WhatsApp). COACH_KNOWLEDGE_ALERT_EMAILS elige a quién.
+const RETURNS_URL_OFICIAL = "https://www.royalprestige.com/apoyo/politca-de-devolucion";
+const coachKnowledgeRefresh = createKnowledgeRefresh({
+  fetchers: {
+    "royalprestige_garantia_site.json": () => sitioRoyalPrestige.buildWarrantyDocument(),
+    "royalprestige_pagos_site.json": () => sitioRoyalPrestige.buildPaymentsDocument(),
+    "royalprestige_consejos_site.json": () => sitioRoyalPrestige.buildHelpfulHintsDocument(),
+    // La página oficial trae a veces un producto de prueba («Test site sync»): nunca se carga.
+    "royalprestige_productos_site.json": async () => {
+      const doc = await sitioRoyalPrestige.buildProductsDocument();
+      return { ...doc, productos: (doc.productos || []).filter(item => !/test site sync/i.test(String(item?.titulo || ""))) };
+    },
+    "tec_returns_us.json": async () => {
+      const html = await sitioRoyalPrestige.fetchText(RETURNS_URL_OFICIAL);
+      return { metadata: { source: RETURNS_URL_OFICIAL, fetched_at: new Date().toISOString(), country: "US" },
+        titulo: "Devolución, reembolso e intercambio en Estados Unidos",
+        contenido: sitioRoyalPrestige.stripHtml(sitioRoyalPrestige.extractSupportHeader(html, "<h2>Política de Devolución</h2>")) };
+    }
+  },
+  apply: docs => applyLiveCoachSources(docs),
+  current: file => currentCoachSourceDocument(file),
+  priceInfo: () => { try { return JSON.parse(fs.readFileSync("./src/data/lista_de_precios_info.json", "utf8")); } catch { return null; } },
+  notify: async ({ text }) => {
+    const emails = parseCoachEmailList(process.env.COACH_KNOWLEDGE_ALERT_EMAILS || CONTROL_TOWER_ACCESS_EMAILS[0] || "");
+    if (!emails.length) return;
+    const owners = await CoachUser.find({ email: { $in: emails } }).select("_id").limit(5).lean();
+    for (const owner of owners) {
+      await coachDayPush.notifyNow(String(owner._id), "saber").catch(() => 0);
+      await coachWaInbox.notifyIfOpen(String(owner._id), text).catch(() => false);
+    }
+  }
+});
+
 async function revisarTrabajoDelCoach() {
   const emails = coachProactiveEmails();
   if (!emails.length || !process.env.OPENAI_API_KEY || mongoose.connection.readyState !== 1) return;
@@ -35547,7 +35584,16 @@ async function iniciarServidor() {
     void iniciarRedis().then(client => { if (REDIS_URL && !client?.isReady) console.warn("Memoria rápida (Key Value de Render) todavía sin conexión; TEC sigue sin ella."); });
     void warmCoachKnowledge(mongoose.connection.db)
       .then(source => console.log("TEC knowledge ready:", source))
-      .catch(() => console.warn("TEC knowledge: using validated bundled snapshot"));
+      .catch(() => console.warn("TEC knowledge: using validated bundled snapshot"))
+      // Lo último que aprobó la revisión semanal de la página oficial, encima de lo que viene en el proyecto.
+      .then(() => coachKnowledgeRefresh.load())
+      .then(result => { if (result?.applied?.length) console.log("[saber] Página oficial al día:", result.applied.join(", ")); })
+      .catch(() => console.warn("[saber] Sin versión nueva de la página oficial; sigue la del proyecto"));
+    // Una vez por semana (revisa cada hora si ya toca). La primera, unos minutos después de arrancar.
+    if (process.env.NODE_ENV !== "test") {
+      setTimeout(() => void coachKnowledgeRefresh.tick(), 5 * 60 * 1000).unref();
+      setInterval(() => void coachKnowledgeRefresh.tick(), 60 * 60 * 1000).unref();
+    }
     iniciarCoachAsyncJobWorker();
     teamChatWorker.start();
     coachTeamPush.start();

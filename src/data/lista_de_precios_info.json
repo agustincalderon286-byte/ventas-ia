@@ -1,0 +1,4 @@
+{
+  "vigente_desde": null,
+  "nota": "Fecha desde la que rige lista_de_precios.json (AAAA-MM-DD). Se pone cuando Agustín manda la lista al público. Mientras sea null, la revisión semanal se lo recuerda una vez al mes."
+}
