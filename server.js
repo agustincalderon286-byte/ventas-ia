@@ -2862,7 +2862,7 @@ async function obtenerRedisClient() {
     });
     redisClient.on("error", error => {
       redisReady = false;
-      console.error("Redis error:", error.message);
+      console.error("Memoria rápida (Key Value de Render) con error:", error.message);
     });
   }
 
@@ -2878,7 +2878,7 @@ let redisConnecting = null;
 
 async function iniciarRedis() {
   if (!REDIS_URL) {
-    console.log("Redis no configurado");
+    console.log("Memoria rápida (Key Value de Render) no configurada");
     return null;
   }
 
@@ -2886,13 +2886,13 @@ async function iniciarRedis() {
     const client = await obtenerRedisClient();
 
     if (client?.isReady || redisReady) {
-      console.log("Redis conectado");
+      console.log("Memoria rápida conectada (Key Value de Render)");
     }
 
     return client;
   } catch (error) {
     redisReady = false;
-    console.error("Error conectando Redis:", error.message);
+    console.error("No se pudo conectar la memoria rápida (Key Value de Render):", error.message);
     return null;
   }
 }
@@ -35660,7 +35660,7 @@ async function iniciarServidor() {
     await Promise.all(Object.values(waInboxModels).map(model => model.init()));
     console.log("MongoDB Atlas conectado");
     // La memoria rápida se conecta al arrancar (y lo anota en el registro); si no responde, TEC sigue sin ella.
-    void iniciarRedis().then(client => { if (REDIS_URL && !client?.isReady) console.warn("Redis: todavía sin conexión; TEC sigue sin la memoria rápida."); });
+    void iniciarRedis().then(client => { if (REDIS_URL && !client?.isReady) console.warn("Memoria rápida (Key Value de Render) todavía sin conexión; TEC sigue sin ella."); });
     void warmCoachKnowledge(mongoose.connection.db)
       .then(source => console.log("TEC knowledge ready:", source))
       .catch(() => console.warn("TEC knowledge: using validated bundled snapshot"));
