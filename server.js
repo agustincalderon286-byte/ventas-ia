@@ -35659,6 +35659,8 @@ async function iniciarServidor() {
     await coachDayPush.initialize();
     await Promise.all(Object.values(waInboxModels).map(model => model.init()));
     console.log("MongoDB Atlas conectado");
+    // La memoria rápida se conecta al arrancar (y lo anota en el registro); si no responde, TEC sigue sin ella.
+    void iniciarRedis().then(client => { if (REDIS_URL && !client?.isReady) console.warn("Redis: todavía sin conexión; TEC sigue sin la memoria rápida."); });
     void warmCoachKnowledge(mongoose.connection.db)
       .then(source => console.log("TEC knowledge ready:", source))
       .catch(() => console.warn("TEC knowledge: using validated bundled snapshot"));
