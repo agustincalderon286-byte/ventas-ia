@@ -538,9 +538,19 @@
     });
   }
 
+  // Al escribir en el chat del Coach se esconde lo que no se usa (aviso del micrófono, «Listo», llamar).
+  function typingMode() {
+    const panel = document.querySelector('[data-coach-float-panel]');
+    const input = panel?.querySelector('[data-coach-chat-input-floating]');
+    if (!panel || !input) return;
+    input.addEventListener('focus', () => panel.classList.add('is-typing'));
+    input.addEventListener('blur', () => window.setTimeout(() => { if (document.activeElement !== input) panel.classList.remove('is-typing'); }, 150));
+  }
+
   function prepare() {
     enabled = true;
     newClientShortcut();
+    typingMode();
     document.documentElement.dataset.tecMuseStyle = 'true';
     for (const key of OLD_KEYS) { try { window.localStorage.removeItem(key); } catch {} }
     document.querySelectorAll('[data-muse-only]').forEach(node => { node.hidden = false; });

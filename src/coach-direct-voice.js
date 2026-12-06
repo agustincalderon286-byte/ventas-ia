@@ -41,7 +41,8 @@ function validTimeZone(value) {
 // channel: 'web' (página), 'app' (app de iPhone) o 'phone' (línea telefónica: no hay pantalla ni chat).
 export function directVoiceInstructions({ sellerName = '', timeZone = 'America/Chicago', now = new Date(), native = false, channel = native ? 'app' : 'web' } = {}) {
   const phone = channel === 'phone';
-  const name = String(sellerName || '').replace(/[^\p{L}\p{M} .'-]/gu, '').trim().slice(0, 60);
+  // Solo el primer nombre: «Hola Agustín», no «Hola Agustin Calderon».
+  const name = String(sellerName || '').replace(/[^\p{L}\p{M} .'-]/gu, '').trim().split(/\s+/)[0].slice(0, 40);
   const zone = validTimeZone(timeZone);
   const today = new Intl.DateTimeFormat('es-MX', { timeZone: zone, dateStyle: 'full', timeStyle: 'short' }).format(now);
   return [

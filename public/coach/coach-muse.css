@@ -167,3 +167,24 @@ html[data-tec-muse-style] .coach-app-body.tec-compact-page{padding-top:env(safe-
 .muse-memory-list{display:grid;gap:6px;margin:0;padding:0;list-style:none}
 .muse-memory-item{display:grid;grid-template-columns:1fr auto;align-items:center;gap:8px;padding:8px 10px;border-radius:12px;background:#f6f9fc;font-size:.88rem;color:#1d3349}
 .muse-memory-delete{min-height:36px;padding:4px 10px;border:1px solid #d5e0ed;border-radius:10px;background:#fff;color:#bf253d;font:inherit;font-size:.8rem;font-weight:700;cursor:pointer}
+/* Chat del Coach en el teléfono, como Muse o Claude: ocupa toda la pantalla, encabezado compacto y los mensajes
+   a lo largo. Al escribir (teclado abierto) se esconden el aviso del micrófono, «Listo» y el botón de llamar, para que
+   se vea la conversación arriba del teclado. */
+@media (max-width:640px){
+  html[data-tec-muse-style="true"] .coach-app-body.tec-compact-page .coach-float-panel{
+    top:var(--tec-chat-viewport-top,0px);left:0;right:0;width:100%;height:var(--tec-chat-viewport-height,100dvh);
+    padding:max(8px,env(safe-area-inset-top,0px)) 12px max(10px,env(safe-area-inset-bottom,0px));gap:8px;border:0;border-radius:0;box-shadow:none}
+  html[data-tec-muse-style="true"] .coach-app-body.tec-compact-page .coach-float-header{display:flex;align-items:center;gap:10px;min-height:44px}
+  html[data-tec-muse-style="true"] .coach-app-body.tec-compact-page .coach-float-header h3{margin:0;font-size:1rem}
+  html[data-tec-muse-style="true"] .coach-app-body.tec-compact-page .coach-float-header .tec-avatar{width:36px!important;height:36px!important;flex:none}
+  html[data-tec-muse-style="true"] .coach-app-body.tec-compact-page .coach-float-close{min-width:44px;min-height:44px;padding:6px 10px;border-radius:50%;margin-left:auto}
+  html[data-tec-muse-style="true"] .coach-app-body.tec-compact-page .coach-float-close span:not([aria-hidden]){position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+  html[data-tec-muse-style="true"] .coach-app-body.tec-compact-page .coach-float-status{margin-top:-4px}
+  html[data-tec-muse-style="true"] .coach-app-body.tec-compact-page .coach-float-messages{padding:8px 2px;border-radius:0;background:transparent}
+  html[data-tec-muse-style="true"] .coach-app-body.tec-compact-page .coach-float-messages .coach-message{max-width:88%}
+  html[data-tec-muse-style="true"] .coach-app-body.tec-compact-page .coach-float-panel.is-typing{padding-bottom:6px;grid-template-rows:auto minmax(0,1fr) auto}
+  html[data-tec-muse-style="true"] .coach-app-body.tec-compact-page .coach-float-messages{border:0}
+  html[data-tec-muse-style="true"] .coach-app-body.tec-compact-page .coach-float-panel.is-typing .coach-float-status,
+  html[data-tec-muse-style="true"] .coach-app-body.tec-compact-page .coach-float-panel.is-typing .coach-voice-hint,
+  html[data-tec-muse-style="true"] .coach-app-body.tec-compact-page .coach-float-panel.is-typing .coach-live-call:not(.is-live){display:none!important}
+}

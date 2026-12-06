@@ -1,5 +1,5 @@
 {
-  "cache": "tec-coach-shell-20261206-memoria1",
+  "cache": "tec-coach-shell-20261206-chat1",
   "files": {
     "/audiolibros/audio-delivery.js": {
       "versions": [
@@ -117,15 +117,15 @@
     },
     "/coach/coach-muse.css": {
       "versions": [
-        "v=20261206-memoria1"
+        "v=20261206-chat1"
       ],
-      "sha": "119668674892e082"
+      "sha": "405489e288d6d9cc"
     },
     "/coach/coach-muse.js": {
       "versions": [
-        "v=20261206-memoria1"
+        "v=20261206-chat1"
       ],
-      "sha": "54b7184157110037"
+      "sha": "6774ebe06c48c79f"
     },
     "/coach/coach-onboarding.css": {
       "versions": [

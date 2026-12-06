@@ -58,7 +58,8 @@ test('las instrucciones fijan español, respuestas cortas, la hora del vendedor 
   assert.doesNotMatch(text, /Eres Jorge/);
   assert.match(text, /consultar_coach/);
   assert.match(text, /Nunca inventes precios/);
-  assert.match(text, /Ana bLópezb/);
+  assert.match(text, /El vendedor se llama Ana\./, "solo el primer nombre y sin etiquetas");
+  assert.doesNotMatch(text, /López|<b>/);
   assert.doesNotMatch(text, /</);
   assert.match(text, /12:00/);
   assert.match(directVoiceInstructions({ timeZone: 'Mars/Base' }), /America\/Chicago/);
@@ -92,7 +93,7 @@ test('la llamada se reenvía a OpenAI con la llave del servidor y devuelve la re
     assert.equal(init.body.get('sdp'), OFFER);
     const session = JSON.parse(init.body.get('session'));
     assert.equal(session.audio.output.voice, 'ash');
-    assert.match(session.instructions, /Vendedor Prueba/);
+    assert.match(session.instructions, /El vendedor se llama Vendedor\./);
     assert.match(session.instructions, /America\/Los_Angeles/);
   } finally { await app.close(); }
 });
@@ -174,7 +175,7 @@ test('la app de iPhone recibe una llave de 2 minutos con la sesión que fija el 
     assert.equal(reply.session.type, 'realtime');
     assert.equal(reply.session.model, undefined);
     assert.equal(reply.session.audio.output.voice, 'marin');
-    assert.match(reply.session.instructions, /Vendedor Prueba/);
+    assert.match(reply.session.instructions, /El vendedor se llama Vendedor\./);
     assert.equal(calls[0].url, 'https://api.openai.com/v1/realtime/client_secrets');
     assert.equal(calls[0].init.headers.Authorization, 'Bearer sk-test');
     const body = JSON.parse(calls[0].init.body);
@@ -182,7 +183,7 @@ test('la app de iPhone recibe una llave de 2 minutos con la sesión que fija el 
     assert.equal(body.session.audio.output.voice, 'marin');
     assert.deepEqual(body.session.audio.input.format, { type: 'audio/pcm', rate: 24000 });
     assert.match(body.session.instructions, /la llamada sigue mientras conecta/);
-    assert.match(body.session.instructions, /Vendedor Prueba/);
+    assert.match(body.session.instructions, /El vendedor se llama Vendedor\./);
     assert.equal((await post({ 'X-TEC-Account-ID': 'otra' })).status, 403);
   } finally { server.close(); }
 });

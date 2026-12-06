@@ -153,3 +153,12 @@ test('«Nuevo cliente» está a la mano en Cierre, su aviso se ve y en «Más» 
   const html = read('private/coach-app.html');
   assert.match(html, /data-coach-order-toolbar data-coach-workspace-section="cierre"/);
 });
+
+test('en el teléfono el chat ocupa la pantalla y al escribir se esconde lo que no se usa', () => {
+  const css = read('public/coach/coach-muse.css');
+  assert.match(css, /@media \(max-width:640px\)\{\n\s+html\[data-tec-muse-style="true"\] \.coach-app-body\.tec-compact-page \.coach-float-panel\{\n\s+top:var\(--tec-chat-viewport-top,0px\);left:0;right:0;width:100%;height:var\(--tec-chat-viewport-height,100dvh\);/);
+  assert.match(css, /\.coach-float-panel\.is-typing\{padding-bottom:6px;grid-template-rows:auto minmax\(0,1fr\) auto\}/);
+  assert.match(css, /\.is-typing \.coach-voice-hint/);
+  const muse = read('public/coach/coach-muse.js');
+  assert.match(muse, /input\.addEventListener\('focus', \(\) => panel\.classList\.add\('is-typing'\)\);/);
+});
