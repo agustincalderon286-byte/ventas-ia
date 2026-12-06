@@ -90,6 +90,7 @@ function reminderFixture({ lastInbound, template = '' }) {
   const sent = [];
   const bindings = {
     find: () => ({ limit: () => ({ lean: async () => [row] }) }),
+    findOne: query => ({ lean: async () => query._id === row._id ? row : null }),
     async updateOne(query, update) {
       if (query.reminders?.$ne && row.reminders.includes(query.reminders.$ne)) return { modifiedCount: 0 };
       row.reminders.push(...update.$push.reminders.$each);
@@ -146,4 +147,18 @@ test('«confírmala», «sí, agéndala por favor» o «está bien» aceptan la 
     assert.equal(chosenOption(yes, options)?.text, 'A', yes);
   for (const no of ['No la confirmes', 'Cámbiala a las 4', 'Confirmó el sábado', 'Todavía no', 'Espera'])
     assert.equal(chosenOption(no, options), null, no);
+});
+
+test('«Tu Coach trabajó por ti» también llega por WhatsApp, pero solo con la ventana de 24 h abierta', async t => {
+  const f = reminderFixture({ lastInbound: new Date(Date.parse('2026-11-28T14:05:00Z') - 3600000) });
+  f.inbox.start(); t.after(f.inbox.stop);
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(await f.inbox.notifyIfOpen('owner1', 'Tu Coach de TEC: te preparé 2 cosas para hoy.'), true);
+  assert.deepEqual(f.sent, [{ to: '13125550199', text: 'Tu Coach de TEC: te preparé 2 cosas para hoy.' }]);
+  assert.equal(await f.inbox.notifyIfOpen('otra', 'hola'), false);
+  const closed = reminderFixture({ lastInbound: new Date(Date.parse('2026-11-26T10:00:00Z')), template: 'HX' + 'c'.repeat(32) });
+  closed.inbox.start(); t.after(closed.inbox.stop);
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(await closed.inbox.notifyIfOpen('owner1', 'Tu Coach de TEC: te preparé algo.'), false);
+  assert.equal(closed.sent.length, 0, 'fuera de la ventana no se manda nada, ni con plantilla');
 });

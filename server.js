@@ -25952,8 +25952,20 @@ const coachProactiveEmails = () => String(process.env.COACH_PROACTIVE_EMAILS || 
 const coachProactiveAllowed = user => { const list = coachProactiveEmails(); return list.includes("*") || list.includes(normalizarEmail(user?.email || "")); };
 const coachProactive = createProactive({
   scan: args => runCoachConnectedAgent.proactiveScan(args),
-  notify: owner => coachDayPush.notifyNow(String(owner), "coach")
+  // Notificación de TEC siempre; y por WhatsApp solo si la ventana de 24 h está abierta (si no, no pasa nada).
+  notify: async owner => {
+    const sent = await coachDayPush.notifyNow(String(owner), "coach").catch(() => 0);
+    const work = await coachProactive.today(owner, "").catch(() => null);
+    if (work?.items?.length) await coachWaInbox.notifyIfOpen(String(owner), coachWorkWhatsAppText(work)).catch(() => false);
+    return sent;
+  }
 });
+// El aviso de WhatsApp lleva los títulos para que se entienda sin abrir TEC; nunca teléfonos ni direcciones.
+function coachWorkWhatsAppText(work) {
+  const lines = work.items.map((item, index) => (index + 1) + ". " + item.title);
+  return "Tu Coach de TEC: revisé tus cuentas y te preparé " + (lines.length === 1 ? "una cosa" : lines.length + " cosas") + " para hoy:\n" +
+    lines.join("\n") + "\n\nÁbrelas en «Tu día» para que te las prepare: " + (process.env.APP_BASE_URL || "https://totalelitecoaching.com") + "/coach/app/";
+}
 registerProactive(app, {
   proactive: coachProactive, requireActive: requireCoachActivo, allowed: coachProactiveAllowed,
   switched: req => Boolean(parsearCookies(req.headers.cookie || "")[COACH_RETURN_SESSION_COOKIE])

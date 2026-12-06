@@ -354,6 +354,26 @@ export function createCoachWaInbox({ config, bindings, jobs, transport, voice, v
     return true;
   }
 
+  // Un aviso de TEC por WhatsApp solo si la ventana de 24 h está abierta (texto libre, sin plantilla ni costo de Meta).
+  // Si está cerrada no se manda nada: el aviso ya llegó al teléfono por la notificación de TEC.
+  async function notifyIfOpen(owner, text) {
+    if (!available || !lineOnline() || typeof text !== 'string' || !text.trim()) return false;
+    const binding = await bindings.findOne({ _id: owner, contact: { $exists: true }, phone: { $exists: true } }).lean();
+    const open = binding?.lastInbound && now() - new Date(binding.lastInbound).getTime() < SERVICE_WINDOW;
+    if (!open) return false;
+    const user = await getUser(binding._id);
+    if (!seller(user?.email) || !await eligible(user)) return false;
+    try {
+      const to = openToken(binding.phone, config.key, phoneAad(binding._id));
+      for (const part of splitMessage(text.slice(0, 1500))) await transport.send(to, part);
+      console.info('[mi-coach-whatsapp] Coach work notice sent.');
+      return true;
+    } catch (error) {
+      console.warn('[mi-coach-whatsapp] Coach work notice not sent:', Number.isInteger(error?.status) ? error.status : 'connection');
+      return false;
+    }
+  }
+
   async function remind() {
     if (reminding || !lineOnline()) return;
     reminding = true;
@@ -424,6 +444,6 @@ export function createCoachWaInbox({ config, bindings, jobs, transport, voice, v
     reminderTimer = setInterval(() => void remind(), MINUTE);
     reminderTimer.unref();
   }
-  return { registerWebhook, registerConnections, state, start, remind, caller, talk,
+  return { registerWebhook, registerConnections, state, start, remind, caller, talk, notifyIfOpen,
     stop: () => { clearInterval(worker); clearInterval(monitor); clearInterval(reminderTimer); worker = undefined; }, busy: () => running || reminding };
 }

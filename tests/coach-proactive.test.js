@@ -126,6 +126,7 @@ test('la revisión usa solo herramientas de lectura, con el permiso y el tope de
   assert.match(muse, /if \(workHandlers\) root\.append\(workCard\(work, \{ talk, \.\.\.workHandlers \}\)\);/);
   assert.match(muse, /go\.addEventListener\('click', \(\) => \{ onMark\(item, 'used'\); row\.remove\(\); talk\(item\.ask\); \}\);/);
   const server = fs.readFileSync(new URL('../server.js', import.meta.url), 'utf8');
-  assert.match(server, /notify: owner => coachDayPush\.notifyNow\(String\(owner\), "coach"\)/);
+  assert.match(server, /const sent = await coachDayPush\.notifyNow\(String\(owner\), "coach"\)/);
+  assert.match(server, /if \(work\?\.items\?\.length\) await coachWaInbox\.notifyIfOpen\(String\(owner\), coachWorkWhatsAppText\(work\)\)/);
   assert.match(server, /setInterval\(\(\) => \{ revisarTrabajoDelCoach\(\)/);
 });
