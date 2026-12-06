@@ -408,10 +408,14 @@
       list.replaceChildren(planBox());
       const newClient = document.querySelector('[data-coach-new-client]');
       if (newClient && !newClient.hidden) {
-        const item = el('button', 'muse-more-item is-main', 'Nuevo cliente'); item.type = 'button';
+        const item = el('button', 'muse-more-item is-main', '↻ Nuevo cliente (empezar de cero)'); item.type = 'button';
         item.addEventListener('click', () => { sheet.close(); newClient.click(); });
         list.append(item);
       }
+      // En la app instalada desde la página (PWA) no hay botón de recargar del navegador: aquí está.
+      const reload = el('button', 'muse-more-item', 'Recargar TEC'); reload.type = 'button';
+      reload.addEventListener('click', () => { sheet.close(); window.location.reload(); });
+      list.append(reload);
       const messages = document.querySelector('[data-coach-open-messages]');
       if (messages && !messages.hidden) {
         const item = el('button', 'muse-more-item', 'Mensajes'); item.type = 'button';
@@ -476,8 +480,27 @@
   }
 
   // Antes de preparar las pestañas: aparece «Tu día» como primera pantalla.
+  // «Nuevo cliente» a la mano en Cierre (la barra de arriba ya no existe) y su aviso donde se ve, no en la barra escondida.
+  function newClientShortcut() {
+    const real = document.querySelector('[data-coach-new-client]');
+    const toolbar = document.querySelector('[data-coach-order-toolbar]');
+    if (real && toolbar && !toolbar.querySelector('.muse-new-client')) {
+      const button = el('button', 'muse-new-client', '↻ Nuevo cliente'); button.type = 'button';
+      button.addEventListener('click', () => real.click());
+      toolbar.prepend(button);
+    }
+    window.addEventListener('coach:new-client', () => {
+      document.querySelector('.muse-toast')?.remove();
+      const toast = el('div', 'muse-toast'); toast.setAttribute('role', 'status');
+      toast.append(el('strong', '', 'Listo para un nuevo cliente.'), el('span', '', 'Se limpiaron la encuesta, la calculadora, las notas y el chat. Lo guardado, los envíos pendientes y las grabaciones se conservan.'));
+      document.body.append(toast);
+      window.setTimeout(() => toast.remove(), 7000);
+    });
+  }
+
   function prepare() {
     enabled = true;
+    newClientShortcut();
     document.documentElement.dataset.tecMuseStyle = 'true';
     for (const key of OLD_KEYS) { try { window.localStorage.removeItem(key); } catch {} }
     document.querySelectorAll('[data-muse-only]').forEach(node => { node.hidden = false; });

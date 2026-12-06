@@ -142,3 +142,14 @@ test('la app carga Tu día, las tarjetas en el chat y la barra solo para el pilo
   for (const logo of ['gmail', 'calendar', 'sheets', 'contacts', 'whatsapp'])
     assert.ok(fs.statSync(new URL('../public/coach/assets/conexiones/' + logo + '.png', import.meta.url)).size < 10_000, logo);
 });
+
+test('«Nuevo cliente» está a la mano en Cierre, su aviso se ve y en «Más» se puede recargar TEC', () => {
+  const muse = read('public/coach/coach-muse.js');
+  assert.match(muse, /const toolbar = document\.querySelector\('\[data-coach-order-toolbar\]'\);/);
+  assert.match(muse, /button\.addEventListener\('click', \(\) => real\.click\(\)\);/);
+  assert.match(muse, /window\.addEventListener\('coach:new-client', \(\) => \{/);
+  assert.match(muse, /'Recargar TEC'/);
+  assert.match(muse, /reload\.addEventListener\('click', \(\) => \{ sheet\.close\(\); window\.location\.reload\(\); \}\);/);
+  const html = read('private/coach-app.html');
+  assert.match(html, /data-coach-order-toolbar data-coach-workspace-section="cierre"/);
+});

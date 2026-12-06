@@ -156,3 +156,7 @@ html[data-tec-muse-style] .coach-app-body.tec-compact-page{padding-top:env(safe-
 .muse-work-item{display:grid;gap:4px;padding:10px 12px;border:1px solid #d5e0ed;border-radius:14px;background:#fff}
 .muse-work-item strong{color:#102b4e;line-height:1.3}
 .muse-work-item p{margin:0;color:#4a6075;font-size:.86rem;line-height:1.4}
+/* «Nuevo cliente» en Cierre y su aviso flotante. */
+.muse-new-client{min-height:44px;padding:8px 16px;border:0;border-radius:12px;background:#18374f;color:#fff;font:inherit;font-weight:700;cursor:pointer;touch-action:manipulation}
+.muse-toast{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:2147483000;display:grid;gap:4px;width:min(92vw,420px);padding:14px 16px;border-radius:16px;background:#102b4e;color:#fff;box-shadow:0 10px 30px #0004;font-size:.88rem;line-height:1.4}
+.muse-toast strong{font-size:.95rem}
