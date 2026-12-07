@@ -8,6 +8,10 @@ import { followUpQuestion } from './coach-demo-auto-close.js';
 // for exactly what is missing, and the seller's spoken answer is saved where it belongs, with no forms.
 export const VISIT_TTL_MS = 14 * 86400_000;
 const fold = text => String(text || '').normalize('NFD').replace(/\p{M}/gu, '').replace(/\s+/g, ' ').trim().toLowerCase();
+// «¿Quién es Adrián Olmedo?» o «¿qué es Master Legacy?» le pregunta algo al Coach: no es una respuesta sobre la visita
+// (no se guarda como anfitrión ni como referido) y la contesta el chat normal (7-dic-2026).
+export const asksTheCoach = text => { const raw = String(text || '').trim(), folded = fold(raw).replace(/[^a-z0-9ñ ]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return /\?/.test(raw) && /^(?:y |oye |coach |jorge )?(?:quien|quienes|que|como|cuando|donde|por que|porque|cual|cuales|cuanto|cuantos|cuantas|sabes|conoces|puedes|podrias|me (?:dices|explicas|ayudas|recomiendas))\b/.test(folded); };
 const clip = (text, max) => String(text || '').replace(/[\p{Cc}<>]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 const personName = /^[\p{L}][\p{L}\p{M} .’'\-]{1,110}$/u;
 const words = name => fold(name).replace(/[^\p{L} ]/gu, ' ').split(' ').filter(word => word.length >= 2);
@@ -277,7 +281,7 @@ export function createVisit({ analyses, key, save, saveOutcome, saveSurvey, find
       if (!state || typeof text !== 'string' || !text.trim() || text.length > 6000) return null;
       if (!await active(doc)) return null;
       const questions = visitQuestions(state);
-      if (!questions.length) return { understood: false, saved: [], ...view(doc, state) };
+      if (!questions.length || asksTheCoach(text)) return { understood: false, saved: [], ...view(doc, state) };
       const reply = text.trim(), folded = fold(reply), spoken = digits(reply), amounts = amountsIn(reply);
       const proposed = await extract({ name: 'tec_respuesta_visita', timeout: 20000, properties: answerSchema, system: answerSystem,
         instruction: JSON.stringify({ preguntas: questions.map(({ id, ask }) => ({ id, pregunta: ask })), respuesta: reply }) }).catch(() => null);

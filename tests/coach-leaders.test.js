@@ -147,3 +147,16 @@ test('una pregunta general por Master Legacy o por los líderes trae el resumen 
   assert.equal(guide('Dame una receta de pollo'), '');
   assert.equal(guide.asks('¿Qué tengo mañana en mi agenda?'), false);
 });
+
+// «¿Quién es Adrián Olmedo?» con preguntas pendientes de una visita: no se toma como el anfitrión (7-dic-2026).
+test('una pregunta al Coach no se toma como respuesta de la visita ni la contesta el asistente de contactos', async () => {
+  const { asksTheCoach } = await import('../src/coach-visit.js');
+  for (const q of ['¿Quién es Adrián Olmedo?', 'quien es adrian olmedo?', '¿Sabes quién es Laura Olmedo?', '¿Qué es Master Legacy?', 'Oye, ¿conoces a Freddy Reynoso?'])
+    assert.equal(asksTheCoach(q), true, q);
+  for (const a of ['Adrián Olmedo', 'En casa de María López, 773 555 0101', 'Sí hubo venta, $1,899', 'mañana a las 6', 'Quedamos el jueves'])
+    assert.equal(asksTheCoach(a), false, a);
+  const visit = fs.readFileSync(new URL('../src/coach-visit.js', import.meta.url), 'utf8');
+  assert.match(visit, /if \(!questions\.length \|\| asksTheCoach\(text\)\) return \{ understood: false/);
+  const connections = fs.readFileSync(new URL('../src/coach-connections.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(connections, /!body\?\.coachQuestionFocus && leaderOnly/);
+});

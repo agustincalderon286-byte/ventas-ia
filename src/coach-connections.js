@@ -399,7 +399,8 @@ export function registerCoachConnections(app, { requireActive, switched, config 
     const preview=inPreview(config,args.auth?.user?.email);
     if (!/^TEC(?:PLAN|PERSON|ROUTE) /.test(args.text || '') && catalogOnly(args.text,{desk:preview})) return null;
     // «¿Sabes quién es Adrián Olmedo?»: los líderes de Master Legacy Talk los conoce el Coach, no este asistente (vista previa).
-    if (preview && !/^TEC[A-Z]+ /.test(args.text || '') && !body?.coachDraftFocus && !body?.coachQuestionFocus && leaderOnly(args.text,deskDependencies.leaders?.asks)) return null;
+    // Aunque haya una pregunta pendiente (contactos, plan…), «¿quién es…?» de un líder no es la respuesta: lo contesta el Coach.
+    if (preview && !/^TEC[A-Z]+ /.test(args.text || '') && !body?.coachDraftFocus && leaderOnly(args.text,deskDependencies.leaders?.asks)) return null;
     const planFocused = body?.coachPlanVersion === 1 && body.coachPlanPending && body.coachQuestionFocus === 'plan';
     const direct = directDraftInput(body,args.text);
     if (direct && !(direct.literal && planFocused)) {

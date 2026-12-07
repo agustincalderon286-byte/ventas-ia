@@ -163,7 +163,7 @@ test('la ficha del líder llega con la orden de presentarlo, y solo en la vista 
 
 test('el desvío de los líderes y el de «está caro» están puestos solo para la vista previa', () => {
   const connections = fs.readFileSync(new URL('../src/coach-connections.js', import.meta.url), 'utf8');
-  assert.match(connections, /if \(preview && !\/\^TEC\[A-Z\]\+ \/\.test\(args\.text \|\| ''\) && !body\?\.coachDraftFocus && !body\?\.coachQuestionFocus && leaderOnly\(args\.text,deskDependencies\.leaders\?\.asks\)\) return null;/);
+  assert.match(connections, /if \(preview && !\/\^TEC\[A-Z\]\+ \/\.test\(args\.text \|\| ''\) && !body\?\.coachDraftFocus && leaderOnly\(args\.text,deskDependencies\.leaders\?\.asks\)\) return null;/);
   const server = fs.readFileSync(new URL('../server.js', import.meta.url), 'utf8');
   assert.match(server, /asks: texto => guiaLideresCoach\.asks\(texto\)/);
   // Con una venta abierta, «¿qué le digo?» ya no cae en la respuesta fija cuando un líder enseña cómo contestarlo.
