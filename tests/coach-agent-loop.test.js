@@ -514,12 +514,24 @@ test('un «ya lo anoté» falso se corrige aunque el asistente solo haya leído 
     ['anota que Ana no contestó','Hecho, la nota está guardada en su ficha.'],
     ['agenda la demo de Ana','Cita creada para el jueves.']
   ]) {
+    // En el segundo intento el asistente sí deja algo listo de verdad (aquí, un mensaje con su botón).
     const attempts=[];
-    const reply=await seller({run:async options=>{attempts.push(options.input);
-      return attempts.length===1 ? done(claim,[{name:'buscar_referidos',estado:'ok'}])
-        : done('Te dejé lista la nota para que la confirmes con el botón.',[{name:'buscar_referidos',estado:'ok'},{name:'preparar_nota',estado:'ok'}]);}}).ask(asked);
+    const effect=(name,turn)=>{ if (name==='preparar_mensaje') turn.messages=[{to:'+13125550101',name:'Ana',text:'Hola Ana'}]; return {estado:name==='preparar_mensaje' ? 'preparado' : 'ok'}; };
+    const reply=await seller({effect,run:async options=>{attempts.push(options.input);
+      if (attempts.length===1) return done(claim,[{name:'buscar_referidos',estado:'ok'}]);
+      await options.execute('preparar_mensaje',{});
+      return done('Te dejé listo el mensaje para que lo envíes con el botón.',[{name:'buscar_referidos',estado:'ok'},{name:'preparar_mensaje',estado:'preparado'}]);}}).ask(asked);
     assert.equal(attempts.length,2,'se pidió corregir: '+claim);
-    assert.match(reply.respuesta,/^Te dejé lista la nota/);
+    assert.match(reply.respuesta,/^Te dejé listo el mensaje/);
+    assert.equal(reply.coachHelpActions.some(action=>action.type==='smsOpen'),true,'el botón existe');
+
+    // Si en el segundo intento dice «te lo dejé listo» y no preparó nada, el vendedor recibe la verdad, no la frase.
+    const empty=[];
+    const honest=await seller({run:async options=>{empty.push(1);
+      return empty.length===1 ? done(claim,[{name:'buscar_referidos',estado:'ok'}])
+        : done('Te dejé lista la nota para que la confirmes con el botón.',[{name:'buscar_referidos',estado:'ok'}]);}}).ask(asked);
+    assert.match(honest.respuesta,/^No quedó lista ninguna propuesta: .+\. No se guardó ni se envió nada\./);
+    assert.doesNotMatch(honest.respuesta,/Te dejé lista/);
   }
   // Preguntar o describir lo que ya existe no es un reclamo falso.
   for (const [asked,text] of [['qué tengo mañana','Mañana tu cita con Ana quedó agendada a las 5.'],['busca a Ana','¿Quieres que lo anote en su ficha?']]) {
@@ -597,4 +609,42 @@ test('la ubicación del teléfono llega al asistente solo con el piloto de marke
   seen.length=0;
   await seller({config:{marketingPilot:['otra@example.invalid']},run}).ask('dame los dos clientes más cercanos a mí',location);
   assert.ok(!seen[0].input.some(item=>item.role==='developer' && /ubicación actual/.test(item.content)));
+});
+
+// Bloque 1 (Muse/TEC): que el Coach nunca diga algo falso.
+test('si una preparación no quedó y la respuesta no lo dice, el vendedor ve el aviso con el motivo',async()=>{
+  const effect=(name,turn)=>{
+    if (name!=='preparar_mensaje') return {estado:'ok'};
+    (turn.failures ||= []).push({source:'sms',estado:'falta_dato',nota:'',falta:['hora: 5:00','dia: 2026-11-26']});
+    return {estado:'falta_dato'};
+  };
+  const quiet=await seller({effect,run:async options=>{await options.execute('preparar_mensaje',{});
+    return done('Aquí tienes lo de Ana.',[{name:'preparar_mensaje',estado:'falta_dato'}]);}}).ask('mándale un mensaje de seguimiento a Ana');
+  assert.match(quiet.respuesta,/^Aquí tienes lo de Ana\.\n\nOjo: no quedó lista ninguna propuesta en este mensaje \(el mensaje llevaba una hora y un día que tú no me dijiste; dime ese dato o pídeme el mensaje sin él\)\. No se guardó ni se envió nada\./);
+  assert.equal(quiet.coachHelpActions.some(action=>action.type==='smsOpen'),false);
+  // Si la respuesta ya lo reconoce o pregunta el dato, no se repite el aviso.
+  const asking=await seller({effect,run:async options=>{await options.execute('preparar_mensaje',{});
+    return done('Para el mensaje me falta la hora. ¿A qué hora le llamas?',[{name:'preparar_mensaje',estado:'falta_dato'}]);}}).ask('mándale un mensaje de seguimiento a Ana');
+  assert.doesNotMatch(asking.respuesta,/Ojo:/);
+  // Si insiste en «te lo dejé listo», recibe la verdad con el motivo de la herramienta.
+  const stubborn=await seller({effect,run:async options=>{await options.execute('preparar_mensaje',{});
+    return done('Te dejé listo el mensaje para Ana, confírmalo con el botón.',[{name:'preparar_mensaje',estado:'falta_dato'}]);}}).ask('mándale un mensaje de seguimiento a Ana');
+  assert.match(stubborn.respuesta,/^No quedó lista ninguna propuesta: el mensaje llevaba una hora y un día que tú no me dijiste; dime ese dato o pídeme el mensaje sin él\. No se guardó ni se envió nada\. Dime si lo intento otra vez\./);
+  assert.doesNotMatch(stubborn.respuesta,/Te dejé listo/);
+});
+
+test('el Coach de consejos (sin herramientas) no puede dar por guardado lo que no guardó',async()=>{
+  const {classicFalseDone}=await import('../src/coach-agent-seller.js');
+  for (const [asked,reply] of [
+    ['anota que Luz quiere la sartén','Listo, ya lo anoté en la ficha de Luz.'],
+    ['agéndale a Luz el jueves a las 5','Hecho, la cita quedó agendada para el jueves.'],
+    ['mándale el mensaje a Luz','Le envié el mensaje a Luz.']
+  ]) assert.match(classicFalseDone(asked,reply),/^Aclaración de tu Coach: en esta respuesta no guardé, agendé ni envié nada\./,reply);
+  // Un consejo, una pregunta o una frase entre comillas para que él la diga no son un reclamo.
+  for (const [asked,reply] of [
+    ['¿cómo manejo «está caro»?','Dile: «entiendo, ¿comparado con qué?» y espera su respuesta.'],
+    ['anota que Luz quiere la sartén','Para anotarlo necesito que me digas en la ficha de quién. ¿Es Luz Pérez?'],
+    ['¿qué le digo al cliente?','Puedes decirle: «ya lo anoté y te llamo el jueves».'],
+    ['anota que Luz quiere la sartén','Te lo dejo listo para que lo confirmes con el botón.']
+  ]) assert.equal(classicFalseDone(asked,reply),'',reply);
 });

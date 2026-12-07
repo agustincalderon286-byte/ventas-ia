@@ -105,7 +105,7 @@ function fixture(pilot=false) {
    async replaceFollowupCell(token,book,{row:n,before,after}){const sheet=rows.find(r=>r.row===n);assert.equal(sheet.history,before);
      sheet.history=sheet.editable.history.displayed=after;updates.push(['note',n]);return true;}};
  const channels={appointment:async actor=>({state:{},proposal:{owner:actor.owner},preview:'Llamada del jueves a las 18:30'}),
-   confirmAppointment:async(actor,p)=>{assert.equal(p.owner,actor.owner);updates.push(['calendar',actor.owner]);return {status:'saved',message:'Cita confirmada'};}};
+   confirmAppointment:async(actor,p)=>{assert.equal(p.owner,actor.owner);updates.push(['calendar',actor.owner]);return {status:'saved',message:'Cita confirmada',contact:'Ana',where:'Seguimientos TEC',proof:'cita:'+p.id};}};
  const snapshots=new Map([['Agustin',{grant:'ga',confirmed:[sale('A-100',{phone:rows[0].phone})]}],['Rigoberto',{grant:'gr',confirmed:[sale('R-100',{phone:rows[3].phone})]}]]);
  const readSales=async(actor,{verifyOnly,knownGrant})=>{const snap=snapshots.get(actor.owner);if (knownGrant)assert.equal(knownGrant,snap.grant);return verifyOnly?undefined:snap;};
  const answers=new Map([

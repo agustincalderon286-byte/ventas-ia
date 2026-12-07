@@ -58,6 +58,9 @@ test('las instrucciones fijan español, respuestas cortas, la hora del vendedor 
   assert.doesNotMatch(text, /Eres Jorge/);
   assert.match(text, /consultar_coach/);
   assert.match(text, /Nunca inventes precios/);
+  // Bloque 1: en voz, «quedó guardado» solo si la respuesta del Coach trae un comprobante.
+  assert.match(text, /Solo puedes decir que algo quedó guardado, agendado, movido, borrado o enviado cuando el resultado de la herramienta trae la palabra «Comprobante»/);
+  assert.match(text, /Si no la trae, no quedó hecho/);
   assert.match(text, /El vendedor se llama Ana\./, "solo el primer nombre y sin etiquetas");
   assert.doesNotMatch(text, /López|<b>/);
   assert.doesNotMatch(text, /</);

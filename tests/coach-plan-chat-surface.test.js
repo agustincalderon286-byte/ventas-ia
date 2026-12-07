@@ -47,11 +47,11 @@ function chat() {
     },
     prepareNote:async(ctx,{note,key})=>{assert.equal(key,ctx.owner+'-row');return {preview:note,proposal:{note}};},
     revalidate:async(ctx,key)=>assert.equal(key,ctx.owner+'-id'),
-    confirmNote:async(ctx,{note})=>{calls.writes.push(['note',ctx.owner,note]);return {status:'saved',message:'Nota guardada'};}
+    confirmNote:async(ctx,{note})=>{calls.writes.push(['note',ctx.owner,note]);return {status:'saved',message:'Nota guardada',contact:'Julia',where:'BOLETAS NUEVAS, fila 2',proof:'sheet:2:'+note};}
   };
   const channels={
     email:async(actor,{instruction})=>({preview:instruction,proposal:{instruction,owner:actor.owner}}),
-    confirmEmail:async(actor,proposal)=>{calls.writes.push(['email',actor.owner,proposal]);return {status:'saved',message:'Correo enviado'};}
+    confirmEmail:async(actor,proposal)=>{calls.writes.push(['email',actor.owner,proposal]);return {status:'saved',message:'Correo enviado',contact:'el destinatario del borrador',where:'Gmail · Enviados',proof:'correo:a1b2c3'};}
   };
   const emails=participants.map(n=>n+'@example.invalid').join(',');
   const config={...connectionConfig({COACH_CONNECTIONS_PILOT_EMAILS:emails,COACH_PLAN_PILOT_EMAILS:emails}),ready:true,key:randomBytes(32)};

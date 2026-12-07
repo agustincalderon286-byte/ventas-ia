@@ -15,6 +15,7 @@ import {openToken} from './coach-hycite-gmail.js';
 import {isGmailAddress} from './coach-mail-address.js';
 import {initialPlan} from './coach-conversation-plan.js';
 import {meansHere} from './coach-location.js';
+import {draftProblems,draftProblemNote} from './coach-draft-facts.js';
 
 const day = {type:'string',maxLength:10,description:'Fecha AAAA-MM-DD en la zona del vendedor.'};
 const fichaRef = {type:'string',maxLength:8,description:'Referencia «ref» de la ficha, tal como llegó en una búsqueda de la hoja.'};
@@ -135,6 +136,8 @@ function failure(error, conexion) {
   return {estado:'fallo',nota:'La consulta no se completó. No se leyó nada.'};
 }
 
+// Herramientas que dejan algo listo para el vendedor (propuesta con botón, mensaje o flyer).
+const preparing = ['note','appointment','move','cancel','result','add','sms','flyer'];
 const pendingNote = 'Quedó como propuesta: no se ha guardado, reservado ni enviado nada. El vendedor verá la vista previa con su botón de confirmar; no repitas la vista previa ni digas que ya quedó hecho.';
 
 // channels: el mismo preparador de citas que usa el plan de conversación. Los correos siguen en el flujo existente:
@@ -624,6 +627,9 @@ export function createAgentTools({config,calendar,store,gmail,syncSales,sheets,s
         const person=await sheetTools.card(ctx,id);
         if (person.noCalls) return {estado:'no_permitido',nota:'La ficha pide no ser contactada. No se preparó el mensaje.'};
         if (!person.phone) return {estado:'no_disponible',nota:'La ficha no tiene un teléfono completo para enviarle un mensaje.'};
+        // El mensaje solo puede llevar lo que el vendedor dijo o lo que se leyó de sus cuentas en esta conversación.
+        const invented=draftProblems(text,{said:turn.said || '',seen:[turn.heard,turn.seen].filter(Boolean).join('\n'),channel:turn.heard || '',now:now(),zone:actor.zone});
+        if (invented.length) return {estado:'falta_dato',falta:invented.slice(0,6).map(item=>item.dato+': '+item.texto),nota:draftProblemNote(invented)};
         (turn.messages ||= []).push({to:person.phone,name:clean(person.fullName,80),text});
         return {estado:'preparado',persona:clean(person.fullName,130),
           nota:'El vendedor verá el texto y un botón que abre Mensajes en su teléfono con el número y el texto puestos. No se ha enviado nada: lo envía él. No repitas el texto del mensaje en tu respuesta.'};
@@ -653,14 +659,24 @@ export function createAgentTools({config,calendar,store,gmail,syncSales,sheets,s
       const source=agentTools.find(t=>t.name===name).source;
       const connection=({agenda:'calendar',slots:'calendar',appointment:'calendar',move:'calendar',cancel:'calendar',inbox:'gmail',thread:'gmail',sales:'gmail',
         referrals:'sheets',distance:'sheets',calls:'sheets',note:'sheets',add:'sheets',sms:'sheets',tecagenda:'sheets',result:'sheets',summary:'sheets',contacts:'contacts'})[source];
+      // Una preparación que no terminó en «preparado» queda anotada con su motivo: sin propuesta no hay «te lo dejé listo».
+      const track=result=>{
+        if (preparing.includes(source) && result?.estado!=='preparado') (turn.failures ||= []).push({source,estado:String(result?.estado || 'fallo'),nota:clean(result?.motivo || result?.nota,240),
+          ...(Array.isArray(result?.falta) && {falta:result.falta.slice(0,6).map(item=>clean(item,80))})});
+        // Lo leído de sus cuentas en este mensaje es la evidencia con la que se revisan los borradores.
+        if (!preparing.includes(source) && result?.estado==='ok') {
+          try { turn.seen=((turn.seen || '')+'\n'+JSON.stringify(result)).slice(-24000); } catch {}
+        }
+        return result;
+      };
       try {
         await guard();
         const result=await handlers[name](args);
         await guard();
-        return result;
+        return track(result);
       } catch (error) {
         if (error.sessionChanged) throw error;
-        return failure(error,connection);
+        return track(failure(error,connection));
       }
     };
   };

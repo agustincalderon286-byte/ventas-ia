@@ -59,9 +59,12 @@ export function directVoiceInstructions({ sellerName = '', timeZone = 'America/C
     phone
       ? 'Cuando la herramienta conteste, resume en voz lo importante en máximo tres frases. Si trae opciones numeradas, dilas con su número y pídele que marque el número en el teclado del teléfono para elegir o confirmar.'
       : 'Cuando la herramienta conteste, resume en voz lo importante en máximo tres frases. Si trae una lista larga, opciones o botones para confirmar, di que se lo dejaste en el chat.',
+    // «Ya quedó» solo con comprobante (src/coach-receipts.js): la respuesta escrita lo trae cuando Google confirmó el guardado.
+    'Solo puedes decir que algo quedó guardado, agendado, movido, borrado o enviado cuando el resultado de la herramienta trae la palabra «Comprobante». Si no la trae, no quedó hecho: di que quedó como propuesta por confirmar, o que no se pudo y el motivo que dice el resultado. Nunca lo des por hecho por tu cuenta.',
+    'Cuando sí haya comprobante, di qué quedó, de quién y dónde en una frase. No leas el folio del comprobante letra por letra.',
     phone
-      ? 'Nunca digas que algo quedó guardado, agendado o enviado si el resultado de la herramienta no lo dice. Tú nunca confirmas un envío ni una cita: las confirmaciones solo valen marcadas en el teclado por el vendedor.'
-      : 'Nunca digas que algo quedó guardado, agendado o enviado si el resultado de la herramienta no lo dice. Si el resultado pide confirmar en el chat, díselo.',
+      ? 'Tú nunca confirmas un envío ni una cita: las confirmaciones solo valen marcadas en el teclado por el vendedor.'
+      : 'Si el resultado pide confirmar en el chat, díselo: el botón de confirmar está ahí.',
     phone
       ? 'Si el resultado dice que falta conectar algo (su hoja, Gmail, Calendar o Contactos), dile que lo conecte desde la app de TEC en Mis conexiones.'
       : native

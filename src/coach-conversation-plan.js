@@ -6,6 +6,7 @@ import {connectionAction} from './coach-agent-seller.js';
 import {validTimeZone,readFollowup} from './coach-followup-input.js';
 import {salePeriod} from './coach-postsale.js';
 import {sheetsToday} from './coach-sheets-followup-input.js';
+import {makeReceipt,receiptLine,notDoneLabel} from './coach-receipts.js';
 
 const labels={note:'Guardar nota',add:'Agregar prospecto',appointment:'Confirmar cita',move:'Mover cita',cancel:'Borrar cita',result:'Guardar resultado',email:'Enviar correo'};
 const titles={note:'Nota en Sheets',add:'Alta en Sheets',appointment:'Cita personal',move:'Cambio de cita',cancel:'Borrar cita',result:'Resultado en la Agenda',email:'Correo'};
@@ -45,6 +46,7 @@ function view(s,revision,prefix='') {
   for (const k of s.ops) {
     const step=s.steps[k];
     if (step) lines.push(titles[k]+': '+(step.status==='saved'?'✓ '+step.message:step.preview+(step.message?'\n'+step.message:'')));
+    if (step?.status==='saved' && step.open) buttons.push(step.open);
   }
   lines.push(...Object.values(s.questions).filter(Boolean));
   for (const [i,label] of (s.slotLabels || []).entries()) button('slot',String(i+1),label);
@@ -145,8 +147,23 @@ export function createConversationPlan({config,plans,sheets,sheetTools,channels,
               move:()=>channels.confirmAppointment(actor,step.proposal),cancel:()=>channels.confirmAppointment(actor,step.proposal),
               result:async()=>sheetTools.confirmResult(await ctx(),step.proposal),email:()=>channels.confirmEmail(actor,step.proposal)};
             const result=await actions[k]();
-            step.status=result.status==='saved'?'saved':result.status==='retry'?'retry':'blocked';step.message=result.message;
-          } catch(e) {step.status=[400,403,409,422].includes(e.status)||e.publicMessage?'blocked':'retry';step.message=userError(e);}
+            // «Guardado» solo con comprobante: identificador que devolvió el servicio, fecha y contacto.
+            const receipt=result.status==='saved' ? makeReceipt({kind:k,contact:result.contact,proof:result.proof,where:result.where,at:now()}) : null;
+            if (receipt) {
+              step.status='saved';step.receipt=receipt;step.message=result.message+'\n'+receiptLine(receipt,zone || undefined);
+              // Botón para abrir lo guardado y comprobarlo (la cita en Google Calendar, el correo en Gmail).
+              if (result.open) step.open=result.open;
+            } else if (result.status==='saved') {
+              // El servicio dijo que sí, pero no entregó con qué comprobarlo: no se afirma que quedó.
+              step.status='retry';step.message='Sin comprobante: no puedo asegurar que quedó guardado. Revísalo en tu cuenta de Google antes de repetirlo, o vuelve a tocar el botón para comprobarlo.';
+            } else {
+              step.status=result.status==='retry'?'retry':'blocked';
+              step.message=(step.status==='retry'?'Sin comprobante todavía. ':notDoneLabel(k)+' ')+result.message;
+            }
+          } catch(e) {
+            step.status=[400,403,409,422].includes(e.status)||e.publicMessage?'blocked':'retry';
+            step.message=(step.status==='retry'?'Sin comprobante todavía. ':notDoneLabel(k)+' ')+userError(e);
+          }
           version=await plans.save(scope,version,s);
           if (!version) return reply('La confirmación cambió. Comprueba el resultado antes de repetirla.');
           if (step.status!=='saved') break;

@@ -176,7 +176,7 @@ export function createPlanChannels({config,calendar,followups,store,gmail,drafts
       }
       if (msg.to?.toLowerCase()!==to.toLowerCase()) throw problem('Confirma una sola dirección para el correo.');
       const draft=await drafts.prepare({owner:actor.owner,session:actor.session,grant:doc.grant,...msg});
-      return {proposal:{id:draft.id,grant:doc.grant},baseDraft,preview:'Borrador en el Coach, desde '+doc.mailbox+'\nPara: '+to+'\nAsunto: '+msg.subject+'\n'+msg.body};
+      return {proposal:{id:draft.id,grant:doc.grant,to},baseDraft,preview:'Borrador en el Coach, desde '+doc.mailbox+'\nPara: '+to+'\nAsunto: '+msg.subject+'\n'+msg.body};
     },
     async confirmAppointment(actor,p) {
       requirePilot(actor,calendarPilots,'Calendar');
@@ -187,8 +187,13 @@ export function createPlanChannels({config,calendar,followups,store,gmail,drafts
           if (!await actor.current()) throw problem('La sesión cambió. Abre de nuevo tu Coach antes de confirmar.');
           return calendar.saveEvent(event);
         },syncLead:async()=>{}});
-      if (result.status==='saved') return {status:'saved',message:'Google Calendar confirmó '+result.summary+' · '+fmt(result.start,result.timeZone)+'.'};
-      if (result.status==='cancelled') return {status:'saved',message:'Google Calendar ya no tiene '+result.summary+' · '+fmt(result.start,result.timeZone)+'.'};
+      // Comprobante: la referencia con la que Google Calendar respondió a esta operación y la persona de la cita.
+      const receipt={contact:String(result.summary || '').split(' · ').slice(1).join(' · ') || String(result.summary || ''),
+        where:'Seguimientos TEC · '+(result.start ? fmt(result.start,result.timeZone) : ''),proof:['cita',result.reference || p.id,result.status,result.start].join(':')};
+      // «Cómo lo compruebas»: el enlace que devolvió Google para abrir esa cita, solo si es de Google Calendar.
+      const link=/^https:\/\/(?:calendar\.google\.com|www\.google\.com)\/calendar\/[^\s\\]*$/.test(result.htmlLink || '') ? {type:'calendarEvent',label:'Abrir en Google Calendar',url:result.htmlLink} : null;
+      if (result.status==='saved') return {status:'saved',message:'Google Calendar confirmó '+result.summary+' · '+fmt(result.start,result.timeZone)+'.',...receipt,...(link && {open:link})};
+      if (result.status==='cancelled') return {status:'saved',message:'Google Calendar ya no tiene '+result.summary+' · '+fmt(result.start,result.timeZone)+'.',...receipt};
       if (result.status==='changed') return {status:'blocked',message:'La cita cambió en Google Calendar después de esta propuesta. Pídeme una propuesta nueva.'};
       return {status:['slotBusy','expired','unavailable'].includes(result.status)?'blocked':'retry',message:result.status==='slotBusy'?'El horario se ocupó.':'Calendar todavía no confirmó esa cita.'};
     },
@@ -205,7 +210,9 @@ export function createPlanChannels({config,calendar,followups,store,gmail,drafts
         } catch {throw Object.assign(Error('El permiso cambió.'),{beforeSend:true});}
         return gmail.send(token,{...msg,from:fresh.mailbox});
       }});
-      if (result.status==='sent') return {status:'saved',message:'Gmail confirmó el envío.'};
+      // Comprobante: el identificador del mensaje que Gmail devolvió al enviarlo. Sin él, el envío no se da por hecho.
+      if (result.status==='sent' && result.messageId) return {status:'saved',message:'Gmail confirmó el envío.',contact:p.to || 'el destinatario del borrador',where:'Gmail · Enviados',proof:['correo',result.messageId].join(':'),
+        ...(/^[a-f0-9]{1,64}$/i.test(result.messageId) && doc.mailbox && {open:{type:'mailSource',mailbox:doc.mailbox,id:result.messageId,label:'Ver el correo enviado'}})};
       return {status:['failed','cancelled','unavailable'].includes(result.status)?'blocked':'retry',message:'Gmail no ha confirmado el envío. Comprueba Enviados antes de preparar otra copia.'};
     }
   };

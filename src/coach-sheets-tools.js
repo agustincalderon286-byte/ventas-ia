@@ -331,7 +331,10 @@ export function createCoachSheetTools({google=createSheetsGoogle(),transfer=crea
           throw conflict();
         }
       }
-      return {status:'saved',message:'Google Sheets confirmó el cambio de '+snapshot.row.fullName+' en '+snapshot.row.sheetTitle+', fila '+snapshot.row.row+'.'};
+      // Comprobante: la fila que Google devolvió ya con el cambio (inspect() la volvió a leer), la persona y dónde quedó.
+      return {status:'saved',message:'Google Sheets confirmó el cambio de '+snapshot.row.fullName+' en '+snapshot.row.sheetTitle+', fila '+snapshot.row.row+'.',
+        contact:snapshot.row.fullName,where:snapshot.row.sheetTitle+', fila '+snapshot.row.row,
+        proof:['sheet',snapshot.row.sheetId,snapshot.row.row,...fields.map(f=>f.after)].join(':')};
     },
 
     async prepareAdd(ctx,input) {
@@ -348,7 +351,7 @@ export function createCoachSheetTools({google=createSheetsGoogle(),transfer=crea
         duplicates=visible.length ? ' Coincidencias: '+visible.map(c=>c.fullName+' ('+c.sheetTitle+', fila '+c.row+')').join(', ')+'.' : '';
         if (row.status==='duplicate') throw fail(409,'El mismo nombre y teléfono ya figuran en la hoja.'+duplicates+' Revisa el contacto existente.');
       }
-      return {proposal:{binding:scope(ctx),previewId:draft.previewId},preview:'Agregar '+row.fullName+' · '+row.phone+' a '+draft.sheetTitle+
+      return {proposal:{binding:scope(ctx),previewId:draft.previewId,fullName:row.fullName},preview:'Agregar '+row.fullName+' · '+row.phone+' a '+draft.sheetTitle+
         (hostName?' con anfitrión '+hostName:'')+'.'+(city?' Ciudad: '+city+'.':'')+(address?' Dirección: '+address+'.':'')+
         (relationship?' Relación: '+relationship+'.':'')+(hostPhone?' Teléfono del anfitrión: '+hostPhone+'.':'')+
         (row.status==='possible'?' Posible duplicado de nombre o teléfono.'+duplicates+' Revisa la hoja antes de confirmar.':'')};
@@ -405,7 +408,13 @@ export function createCoachSheetTools({google=createSheetsGoogle(),transfer=crea
       const {after}=proposal;
       await google.writeCells(ctx.access,ctx.workbook,{sheetId:data.sheetId,row:hit.row,column:9,cells:[after.result,after.sale,after.referrals,after.sellerNotes]});
       await check(ctx);
-      return {status:'saved',message:'Google Sheets guardó el resultado de '+hit.client+' en la Agenda, fila '+hit.row+'.'};
+      // No basta con que Google aceptara la escritura: se vuelve a leer la fila y se comprueba que el resultado está ahí.
+      const written=(await this.agenda(ctx))?.rows.find(r=>r.row===hit.row);
+      if (!written || written.client!==hit.client || written.result!==after.result) {
+        throw fail(503,'Google Sheets no mostró el resultado guardado al volver a leer la Agenda. Revisa la fila '+hit.row+' en tu hoja antes de repetirlo.');
+      }
+      return {status:'saved',message:'Google Sheets guardó el resultado de '+hit.client+' en la Agenda, fila '+hit.row+'.',
+        contact:hit.client,where:'Agenda, fila '+hit.row,proof:['agenda',data.sheetId,hit.row,written.key].join(':')};
     },
 
     // Números del Resumen de la Hoja TEC tal como los calcula la hoja. null si el archivo no tiene esa pestaña.
@@ -429,7 +438,10 @@ export function createCoachSheetTools({google=createSheetsGoogle(),transfer=crea
       if (proposal?.binding!==scope(ctx)) throw conflict();
       await check(ctx);
       const result=await transfer.confirm(ctx,{previewId:proposal.previewId,selected:[0]});
-      return {status:'saved',message:'Google Sheets confirmó '+result.written+' contacto en '+result.sheetTitle+'.'};
+      // Si la hoja no reporta la fila escrita, no hay alta que comprobar.
+      if (!(result?.written>0)) throw fail(503,'Google Sheets no reportó el contacto agregado. Revisa tu hoja antes de repetir el alta.');
+      return {status:'saved',message:'Google Sheets confirmó '+result.written+' contacto en '+result.sheetTitle+'.',
+        contact:proposal.fullName || '',where:result.sheetTitle,proof:['alta',result.previewId || proposal.previewId].join(':')};
     }
   };
 }

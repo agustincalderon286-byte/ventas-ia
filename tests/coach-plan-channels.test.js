@@ -31,7 +31,8 @@ function fixture({busy=[],outcome='saved',outbound='sent',message='Gracias por c
     confirm:async({owner,session,grant,id,deliver})=>{
       assert.deepEqual({owner,session,grant,id},{owner:actor.owner,session:actor.session,grant:doc.grant,id:'MAIL-1'});
       if(outbound==='sent') await deliver(log.preparedMail.at(-1));
-      return {status:outbound};
+      // Como el almacén real: un envío confirmado trae el identificador del mensaje de Gmail.
+      return outbound==='sent' ? {status:'sent',messageId:'a1b2c3'} : outbound==='sent-sin-id' ? {status:'sent'} : {status:outbound};
     }
   },compose:async instruction=>{
     log.compose.push(instruction);
@@ -150,6 +151,9 @@ test('una solicitud de confirmación de cita produce correo neutral con el horar
   assert.deepEqual(log.writes,[]);
   const sent=await channels.confirmEmail(actor,mail.proposal);
   assert.equal(sent.status,'saved');assert.equal(log.delivered.length,1);
+  // Comprobante del correo: el identificador que devolvió Gmail, a quién fue y un botón para abrirlo.
+  assert.equal(sent.contact,'cliente@example.test');assert.equal(sent.where,'Gmail · Enviados');assert.equal(sent.proof,'correo:a1b2c3');
+  assert.equal(sent.open.type,'mailSource');assert.equal(sent.open.id,'a1b2c3');assert.equal(sent.open.label,'Ver el correo enviado');
   assert.equal(log.delivered[0].body,log.preparedMail[0].body);
 });
 
@@ -214,4 +218,13 @@ test('una corrección ambigua o una hora inventada pide aclaración sin preparar
   assert.match(invented.question,/horario propuesto/);
   assert.equal(log.preparedMail.length,0);
   assert.equal(log.delivered.length,0);
+});
+
+test('un correo «enviado» sin el identificador de Gmail no se da por enviado (Bloque 1: comprobante)',async()=>{
+  const {actor,channels}=fixture({outbound:'sent-sin-id'});
+  const proposed=await channels.email(actor,{to:'cliente@example.test',instruction:'pregúntale si guardó el folleto'});
+  const result=await channels.confirmEmail(actor,proposed.proposal);
+  assert.equal(result.status,'retry');
+  assert.match(result.message,/Gmail no ha confirmado el envío\. Comprueba Enviados/);
+  assert.equal('proof' in result,false);
 });

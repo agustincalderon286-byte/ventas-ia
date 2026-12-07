@@ -48,6 +48,30 @@ const claimsDone = /\b(?:ya|listo,?) (?:(?:lo|la|le|te|se|los|las) )?(?:guarde|a
 const claimsDoneFirstPerson = /(?:^|[^\p{L}])(?:guardé|agendé|envié|mandé|registré|anoté|apunté|actualicé|reservé|borré|eliminé|cancelé|moví|reagendé|cambié|creé|di de alta)(?![\p{L}])/iu;
 // Frases sin persona («nota guardada», «está creada», «cita creada»): falsas si el vendedor pidió hacer algo y no se preparó.
 const claimsDonePlain = /\b(?:esta|quedo|queda|quedaron|ya esta|ya quedo) (?:guardad|agendad|registrad|anotad|enviad|actualizad|reservad|borrad|eliminad|cancelad|movid|reagendad|cread)|\b(?:cita|nota|mensaje|correo|alta|recordatorio|seguimiento|demo)s? (?:creada|creado|guardada|guardado|enviada|enviado|agendada|agendado|registrada|registrado|anotada|anotado)\b/;
+// «Te lo dejé listo», «ya está lista para confirmar», «confírmala con el botón»: solo es cierto si en este mensaje
+// quedó una propuesta, un mensaje o un flyer de verdad. Se revisa con acentos para no confundir «¿quieres que te lo deje listo?».
+const claimsReady = /(?:^|[^\p{L}])(?:dejé (?:ya )?(?:todo )?list[oa]s?|(?:te|le|les) (?:lo |la |los |las )?preparé|preparé (?:la|el|los|las|un|una|tu|su)|ya (?:está|están|quedó|quedaron) (?:list|preparad)[oa]s?|qued(?:ó|aron) (?:list|preparad)[oa]s?|(?:está|están) (?:list|preparad)[oa]s? para (?:que )?(?:la |lo |las |los )?(?:confirm|revis|guard|envi)|confírm(?:a|ala|alo|alas|alos) con (?:el|tu|su) botón|con (?:el|tu|su) botón de (?:confirmar|guardar|la propuesta))/iu;
+// La respuesta ya reconoce que algo no se pudo, o le pregunta al vendedor: no hace falta añadir el aviso.
+const admitsNotDone = /\bno (?:pude|puedo|se pudo|se puede|quedo|fue posible|logre|encontre|hay|tiene|esta|se preparo|se guardo)\b|\bocupad[oa]\b|\bfalt[ao]n?\b|\bfallo\b|\?/;
+const inventedLabels={hora:'una hora',dia:'un día',dinero:'un precio o una cantidad',tiempo:'un tiempo de llegada',situacion:'algo sobre dónde estás o qué está pasando',
+  canal:'una llamada, visita o medio de contacto',promesa:'un ofrecimiento',regla:'una promesa de ingresos'};
+// Por qué no quedó lista una propuesta, dicho para el vendedor.
+function failureReason(failures) {
+  const last=(failures || []).at(-1);
+  if (!last) return 'no alcancé a prepararla';
+  if (['sin_conexion','renovar_permiso'].includes(last.estado)) return 'falta conectar esa cuenta o renovar su permiso en Mis conexiones';
+  if (last.estado==='fallo') return 'Google o la red no respondieron';
+  if (last.estado==='no_permitido') return 'la ficha pide no ser contactada';
+  if (last.estado==='peticion_invalida' || last.estado==='argumentos_invalidos') return 'me faltó un dato para prepararla';
+  if (['sin_coincidencia','varias_citas'].includes(last.estado)) return 'no encontré una sola cita que coincida';
+  if (last.estado==='falta_dato') {
+    // El revisor de borradores encontró algo que el vendedor no dijo: se nombra para que lo dé o lo quite.
+    const kinds=[...new Set((last.falta || []).map(item=>String(item).split(':')[0]))].map(kind=>inventedLabels[kind]).filter(Boolean);
+    return kinds.length ? 'el mensaje llevaba '+(kinds.length>1 ? kinds.slice(0,-1).join(', ')+' y '+kinds.at(-1) : kinds[0])+' que tú no me dijiste; dime ese dato o pídeme el mensaje sin él'
+      : 'falta un dato que tú no me has dicho';
+  }
+  return 'no se pudo preparar';
+}
 const asksToWrite = /\b(?:anota|anotale|apunta|guarda|agenda|agendale|manda|mandale|envia|enviale|registra|cambia|mueve|borra|cancela|da de alta|dale de alta|pon(?:le)?|crea|reagenda)\b/;
 const connectionProblem = ['sin_conexion','renovar_permiso'];
 // Qué conexión falta según la herramienta que no pudo leer: el chat muestra la tarjeta para conectarla ahí mismo.
@@ -152,6 +176,8 @@ Cómo trabajas:
 - Cuando un correo traiga algo útil sobre una persona de su hoja (un pedido, un pago, una entrega, una respuesta del cliente), puedes proponer guardarlo en su ficha: lee el correo, busca a la persona en la hoja y prepara la nota con un resumen fiel de lo que dice el correo, su fecha y «según correo». No copies direcciones de correo ni añadas nada que el correo no diga. Si no hay una ficha clara para esa persona, pregúntale cuál es.
 - Si pide corregir una propuesta abierta («mejor a las 5», «cámbiale la nota»), vuelve a preparar esa parte con los datos nuevos. Si te dice «sí», «guárdala» o «confírmala» por escrito, recuérdale que la confirma él con el botón de la propuesta: tú no puedes hacerlo por él.
 - Los mensajes de texto se escriben en su nombre, cortos, naturales y sin presionar; firma con su nombre de pila. No prepares mensajes para una ficha que pide no ser contactada.
+- Un mensaje solo lleva lo que el vendedor te dijo o lo que leíste en sus cuentas en esta conversación. Nunca escribas por tu cuenta dónde está o qué le pasa («ya voy en camino», «hay tráfico», «ya llegué»), ni una hora, un día, un tiempo de llegada, un precio, un descuento, un regalo o una promesa que él no haya dicho. Si dijo «sigo en casa» o «no sé si hay tráfico», el mensaje no puede decir que va en camino ni que hay tráfico: di solo lo cierto (por ejemplo, que llegará un poco tarde). Tampoco prometas ingresos.
+- Si pide un mensaje de seguimiento y no dijo la hora, el día o si será llamada, mensaje o visita, pregúntaselo en una sola pregunta corta antes de prepararlo, o prepara el mensaje sin ese dato. No propongas horas por tu cuenta. Si preparar_mensaje responde «falta_dato», no quedó ningún mensaje: pregunta lo que falta o vuelve a prepararlo sin ese dato.
 - Si pide consejo o entrenamiento de ventas, un correo, un WhatsApp, cambios en sus Contactos de Google, varias altas a la vez o capturar una hoja del 4 en 14, un trayecto entre visitas o la postventa de su hoja, usa pasar_al_coach de inmediato y no contestes tú.
 - Los teléfonos, direcciones y correos de fichas y contactos llegan como marcadores entre dobles corchetes, por ejemplo [[tel:ab12cd]]. Cuando el vendedor los pida o sean útiles, copia el marcador exactamente en tu respuesta: él verá el dato real. No digas que no puedes verlos ni expliques el marcador.
 - Cuando pida leads cercanos a un lugar («estoy en Blue Island, dame los más cercanos»), usa primero leads_por_zona con zonas vacías para ver qué ciudades y códigos postales hay en su hoja. Después elige de esa lista las zonas más cercanas al lugar que dijo, ordenadas de la más cercana a la más lejana según tu conocimiento de la geografía, y llama a leads_por_distancia con ese lugar como origen: devuelve las fichas por minutos reales de manejo. Copia el marcador de minutos junto a cada persona. Si responde «no_disponible», usa leads_por_zona con las mismas zonas y aclara que la cercanía es aproximada por ciudad. Si no dijo dónde está, pregúntaselo.
@@ -266,6 +292,9 @@ export function createSellerAgent({config,bindTools,memory,plans,mailContext,inb
         ...(here ? [{role:'developer',content:locationNote}] : []),
         ...(sellerNotes ? [{role:'developer',content:sellerNotes}] : []),
         {role:'user',content:text.trim()}];
+      // Evidencia para revisar los borradores: lo que dijo el vendedor (said) y lo que ya vio en esta conversación (heard).
+      turn.said=[...state.turns.map(item=>item.user),text].join('\n');
+      turn.heard=[...state.turns.map(item=>item.assistant),...openNote.map(item=>item.content),screen,sellerNotes].filter(Boolean).join('\n');
       const enabled=tool=>tool===true || (Array.isArray(tool) && tool.includes(email));
       const calculator=enabled(config.codeTool), web=enabled(config.webTool), zapier=zapierAllowed(config.zapier,email);
       const instructions=sellerInstructions({name:actor.name,zone,now:now(),calculator,web});
@@ -289,13 +318,21 @@ export function createSellerAgent({config,bindTools,memory,plans,mailContext,inb
       let result;
       try {
         result=await attempt([]);
-        const problem=result.handoff ? '' : review(result,state,text);
+        // Lo que de verdad quedó listo en este mensaje: propuesta con botón, mensaje de texto o flyer.
+        const made=()=>Boolean(turn.plan.changed || turn.messages?.length || turn.flyers?.length);
+        const check=answer=>review(answer,state,text,{made:made(),open:Boolean(open)});
+        const problem=result.handoff ? '' : check(result);
         if (problem) {
           const second=await attempt([{role:'assistant',content:result.text},{role:'developer',content:problem}]);
           second.trace=[...result.trace,...second.trace];
+          const still=second.handoff ? '' : check(second);
           // Una propuesta ya preparada es válida aunque el texto del modelo no lo sea: se entrega con un texto neutro.
-          result=second.handoff || !review(second,state,text) ? second
-            : turn.plan.changed || turn.messages?.length ? {...second,text:'Te dejé lista la propuesta.'} : null;
+          // Si el modelo insiste en dar algo por hecho o por listo y no hay nada preparado, se le dice la verdad al vendedor
+          // aquí mismo, con el motivo, en lugar de pasar el mensaje a otro flujo.
+          result=!still ? second
+            : made() ? {...second,text:'Te dejé lista la propuesta.'}
+            : unbacked.has(still) && (still===falseReady || turn.failures?.length) ? {...second,text:'No quedó lista ninguna propuesta: '+failureReason(turn.failures)+'. No se guardó ni se envió nada. Dime si lo intento otra vez.'}
+            : null;
         }
       } finally {
         if (usage.inputTokens || usage.outputTokens) await budget.charge(owner,config.agentModel,usage).catch(()=>{});
@@ -322,6 +359,10 @@ export function createSellerAgent({config,bindTools,memory,plans,mailContext,inb
       }
       const fill=value=>value.replace(markerPattern,(found,kind,id)=>Object.hasOwn(secrets,kind+':'+id) ? secrets[kind+':'+id] : '(dato no disponible)');
       const parts=[fill(result.text.slice(0,6000))];
+      // Se intentó preparar algo, no quedó, y la respuesta no lo dice: se añade el aviso con el motivo.
+      if (turn.failures?.length && !turn.plan.changed && !turn.messages?.length && !turn.flyers?.length && !admitsNotDone.test(fold(result.text))) {
+        parts.push('Ojo: no quedó lista ninguna propuesta en este mensaje ('+failureReason(turn.failures)+'). No se guardó ni se envió nada.');
+      }
       // La propuesta se guarda una sola vez, al final, y se muestra con la misma vista y los mismos botones del plan de conversación.
       let planReply=null;
       if (turn.plan.changed) {
@@ -329,7 +370,10 @@ export function createSellerAgent({config,bindTools,memory,plans,mailContext,inb
         if (revision) {
           planReply=planView(turn.plan.draft,revision);
           parts.push(planReply.respuesta,'Nada se ha guardado ni enviado todavía. Revisa la propuesta y confírmala con el botón.');
-        } else parts.push('No pude dejar lista la propuesta porque cambió mientras la preparaba. Pídemela otra vez.');
+        } else {
+          // La propuesta no se pudo registrar: lo que el modelo haya dicho sobre ella ya no es cierto.
+          parts[0]='No pude dejar lista la propuesta porque cambió mientras la preparaba. No se guardó nada. Pídemela otra vez.';
+        }
       }
       const messages=(turn.messages || []).slice(0,3).map(message=>({...message,text:fill(message.text)}));
       for (const message of messages) parts.push('Mensaje de texto para '+message.name+':\n«'+message.text+'»\nEl botón abre Mensajes en tu teléfono con el número y el texto; tú lo envías.');
@@ -357,8 +401,22 @@ export function createSellerAgent({config,bindTools,memory,plans,mailContext,inb
   };
 }
 
+// El Coach clásico (consejos y catálogo) no tiene herramientas: no puede guardar, agendar ni enviar nada.
+// Si el vendedor le pidió hacerlo y su respuesta lo da por hecho, se añade esta aclaración. Lo que va entre
+// comillas no cuenta: ahí el Coach le está dictando al vendedor qué decirle a su cliente.
+export function classicFalseDone(asked, reply) {
+  if (!asksToWrite.test(fold(asked))) return '';
+  const own=String(reply || '').replace(/«[^»]*»|“[^”]*”|"[^"\n]*"/g,' ');
+  if (!claimsDoneFirstPerson.test(own) && !claimsDone.test(fold(own)) && !claimsDonePlain.test(fold(own))) return '';
+  return 'Aclaración de tu Coach: en esta respuesta no guardé, agendé ni envié nada. Si quieres que te lo deje listo para confirmar con un botón, pídemelo con el nombre de la persona y el dato, por ejemplo: «anota en la ficha de Luz que le llamo el jueves».';
+}
+
 // Devuelve '' si la respuesta es aceptable, o la corrección que se le pide al modelo.
-function review(result, state, asked = '') {
+const falseDone='Tu respuesta da algo por guardado, agendado o enviado, y tú no puedes hacerlo: solo queda una propuesta que el vendedor confirma con su botón. Si todavía no la preparaste, prepárala ahora. Después corrige tu respuesta y di que quedó lista para que la revise y confirme.';
+const falseReady='Tu respuesta dice que dejaste algo listo o que se confirma con el botón, pero en este mensaje no quedó preparada ninguna propuesta: el vendedor no verá ningún botón. Si la herramienta de preparación falló o no la usaste, úsala ahora con los datos correctos. Si no se puede, dile claramente que no quedó lista, el motivo que devolvió la herramienta y qué dato necesitas.';
+// Correcciones que, si el modelo no las atiende, se resuelven diciéndole la verdad al vendedor.
+const unbacked=new Set([falseDone,falseReady]);
+function review(result, state, asked = '', {made = true, open = false} = {}) {
   const text=fold(result.text);
   const calls=result.trace.filter(step=>step.name!=='desconocida');
   const prepared=calls.some(step=>proposalSources.includes(agentTools.find(tool=>tool.name===step.name)?.source));
@@ -369,9 +427,9 @@ function review(result, state, asked = '') {
   const zapierDone=calls.some(step=>step.name==='zapier' && step.estado==='ok');
   const falseClaim=!zapierDone && (claimsDoneFirstPerson.test(String(result.text || '')) || (!flyer &&
     (claimsDone.test(text) || claimsDonePlain.test(text)) && (prepared || !calls.some(step=>step.estado==='ok') || (wantedWrite && !prepared))));
-  if (falseClaim) {
-    return 'Tu respuesta da algo por guardado, agendado o enviado, y tú no puedes hacerlo: solo queda una propuesta que el vendedor confirma con su botón. Si todavía no la preparaste, prepárala ahora. Después corrige tu respuesta y di que quedó lista para que la revise y confirme.';
-  }
+  if (falseClaim) return falseDone;
+  // «Te lo dejé listo» sin propuesta: ni la de este mensaje ni una abierta de antes que siga a la vista.
+  if (!made && !open && !zapierDone && claimsReady.test(String(result.text || ''))) return falseReady;
   if (claimsDisconnected.test(text) && !result.trace.some(step=>connectionProblem.includes(step.estado) || step.name==='estado_conexiones')) {
     return 'Tu respuesta dice que falta una conexión o un acceso, pero ninguna herramienta lo indicó. Consulta la herramienta que corresponde y responde con su resultado.';
   }

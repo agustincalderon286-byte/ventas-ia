@@ -1,6 +1,7 @@
 import { replyRequest } from './coach-mail-followup.js';
 import { mailPeriod } from './coach-mail-period.js';
 import { TEC_CHAT_MODEL } from './tec-chat-model.js';
+import { draftProblems, draftProblemQuestion } from './coach-draft-facts.js';
 
 const fold = value => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 function normalizedRequest(text) {
@@ -167,14 +168,25 @@ function generateDraft(instruction) {
 
 // Only seller-authored outbound copy reaches this model. Thread subjects, inbound
 // bodies, provider metadata and sales reports are never included.
-export async function rewriteSellerBody(body, change) {
-  const result = await structuredResult({
+function reviseBody(body, change) {
+  return structuredResult({
     instruction:JSON.stringify({borrador:body, cambio:change}), timeout:22000, name:'coach_corregir_correo',
-    system:'Revisa el cuerpo del borrador siguiendo el cambio solicitado por su autor. Conserva sus hechos, fechas, idioma y propósito salvo los cambios pedidos. Devuelve únicamente el cuerpo revisado o una pregunta breve si falta un dato. Nunca eliges destinatario, asunto ni realizas envíos.',
+    system:'Revisa el cuerpo del borrador siguiendo el cambio solicitado por su autor. Conserva sus hechos, fechas, idioma y propósito salvo los cambios pedidos. No agregues horas, días, precios, promesas ni situaciones («voy en camino», «hay tráfico») que el autor no haya escrito: si falta un dato, pregunta. Devuelve únicamente el cuerpo revisado o una pregunta breve si falta un dato. Nunca eliges destinatario, asunto ni realizas envíos.',
     properties:{body:{type:'string'},question:{type:'string'}}
   });
+}
+
+// El canal del propio mensaje no es un dato inventado: un correo puede decir «por correo».
+const ownChannels = 'correo whatsapp mensaje';
+
+export async function rewriteSellerBody(body, change, { generate = reviseBody, now = Date.now(), zone } = {}) {
+  const result = await generate(body, change);
   if (typeof result?.question === 'string' && result.question.trim()) return {question:result.question.trim().slice(0,400)};
-  return validBody(result?.body) ? {body:result.body.trim()} : {question:'Escribe «Mensaje:» seguido del texto que quieres usar.'};
+  if (!validBody(result?.body)) return {question:'Escribe «Mensaje:» seguido del texto que quieres usar.'};
+  // Lo que el modelo agregó tiene que venir del borrador anterior o del cambio pedido por el vendedor.
+  const invented = draftProblems(result.body, {said:body + '\n' + change, channel:ownChannels, now, ...(zone && {zone})});
+  if (invented.length) return {question:draftProblemQuestion(invented)};
+  return {body:result.body.trim()};
 }
 
 const semanticKinds = ['inbox','sales','draft','help','none'];
@@ -214,7 +226,7 @@ function shortSubject(body) {
 
 // previousText contains only explicit seller-authored instructions from this
 // unfinished composition, never a mailbox message or general chat history.
-export async function composeMailDraft(text, { previousText = '', generate = generateDraft } = {}) {
+export async function composeMailDraft(text, { previousText = '', generate = generateDraft, now = Date.now(), zone } = {}) {
   const current = typeof text === 'string' ? text.trim() : '';
   const prior = typeof previousText === 'string' ? previousText.trim() : '';
   const pendingText = [prior,current].filter(Boolean).join('\n');
@@ -238,5 +250,8 @@ export async function composeMailDraft(text, { previousText = '', generate = gen
   catch { return {question:'No pude redactarlo ahora. Puedes escribir el texto exacto comenzando con «Mensaje:».',pendingText}; }
   const subject = explicitSubject || generated?.subject;
   if (!singleLine(subject) || !validBody(generated?.body)) return {question:purposeQuestion,pendingText};
+  // El correo redactado solo puede llevar lo que el vendedor escribió en su petición.
+  const invented = draftProblems(subject + '\n' + generated.body, {said:pendingText, channel:ownChannels, now, ...(zone && {zone})});
+  if (invented.length) return {question:draftProblemQuestion(invented),pendingText};
   return {to,subject:subject.trim(),body:generated.body.trim()};
 }

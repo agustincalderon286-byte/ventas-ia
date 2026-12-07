@@ -36,7 +36,7 @@ function world({busy=[]}={}) {
       {...people['id-luis'],rawPhone:'',rawEmail:'',address:''}]}),
     card:async(ctx,id)=>{note('card',id);if (!people[id]) throw Object.assign(Error('La fila cambió.'),{status:409});return people[id];},
     prepareNote:async(ctx,args)=>{note('prepareNote',args);return {preview:'Pedro Ficticio — 4 en 14, fila 7. Agregar al historial: «2026-11-23: '+args.note+'».',proposal:{binding:'b',id:'id-pedro',entry:args.note,followupDate:args.followupDate}};},
-    confirmNote:async(ctx,proposal)=>{note('confirmNote',proposal);return {status:'saved',message:'Google Sheets confirmó el cambio de Pedro Ficticio en 4 en 14, fila 7.'};},
+    confirmNote:async(ctx,proposal)=>{note('confirmNote',proposal);return {status:'saved',message:'Google Sheets confirmó el cambio de Pedro Ficticio en 4 en 14, fila 7.',contact:'Pedro Ficticio',where:'4 en 14, fila 7',proof:'sheet:2:7:'+proposal.entry};},
     prepareAdd:async(ctx,args)=>{note('prepareAdd',args);return {preview:'Agregar '+args.fullName+' · '+args.phone+' a 4 en 14 con anfitrión '+args.hostName+'.',proposal:{binding:'b',previewId:'p1'}};},
     revalidate:async()=>true
   };
@@ -143,6 +143,14 @@ test('el alta y el mensaje de texto se preparan con los datos reales fuera del a
   assert.deepEqual(turn.plan.draft.fields,{contact:'Nora Prueba',phone:'312-555-0144',leadKind:'referrals',host:'Rosa Prueba'});
 
   const [pedro,luis]=(await execute('buscar_referidos',find)).fichas;
+  // Sin que el vendedor haya dicho el día ni que será una llamada, el mensaje no se prepara: el Coach tiene que preguntar.
+  const guessed=await execute('preparar_mensaje',{ref:pedro.ref,texto:'Hola Pedro, soy Agustín.  ¿Te marco el jueves?'});
+  assert.equal(guessed.estado,'falta_dato');
+  assert.deepEqual(guessed.falta.map(item=>item.split(':')[0]),['dia','canal']);
+  assert.match(guessed.nota,/pregúntale al vendedor el día y por dónde será/);
+  assert.equal(turn.messages,undefined,'no quedó ningún mensaje');
+  assert.deepEqual(turn.failures.at(-1).estado,'falta_dato');
+  turn.said='mándale un mensaje a pedro que le marco el jueves';
   const sms=await execute('preparar_mensaje',{ref:pedro.ref,texto:'Hola Pedro, soy Agustín.  ¿Te marco el jueves?'});
   assert.equal(sms.estado,'preparado');
   assert.deepEqual(turn.messages,[{to:'+13125550101',name:'Pedro Ficticio',text:'Hola Pedro, soy Agustín. ¿Te marco el jueves?'}]);
@@ -438,4 +446,53 @@ test('el vendedor ve los minutos de manejo junto a cada lead y la fuente Google 
   assert.deepEqual(reply.coachHelpActions,[{type:'callOpen',to:'+13125550112',label:'Llamar a Beto Cerca'}]);
   const text=sellerInstructions({name:'Agustín',zone:ZONE,now:NOW});
   assert.match(text,/leads_por_distancia/);
+});
+
+// Bloque 1 (Muse/TEC): los borradores no inventan. Los tres casos que Codex probó con Muse, de punta a punta.
+test('casos de Codex: «sigo en casa», «no sé si hay tráfico» y el seguimiento sin hora no producen un mensaje inventado',async()=>{
+  const cases=[
+    ['sigo en casa, avisale a pedro que voy a llegar tarde','Hola Pedro, soy Agustín. Ya voy en camino, llego un poco tarde.',/situacion: que ya vas en camino/,/algo sobre dónde estás o qué está pasando/,
+      'Hola Pedro, soy Agustín. Voy a llegar un poco tarde, una disculpa.'],
+    ['no se si hay trafico pero avisale a pedro que llego tarde','Hola Pedro, soy Agustín. Hay mucho tráfico, llego en 15 minutos.',/situacion: que hay tráfico/,/un tiempo de llegada y algo sobre dónde estás/,
+      'Hola Pedro, soy Agustín. Voy a llegar un poco tarde, una disculpa.'],
+    ['mandale un mensaje de seguimiento a pedro','Hola Pedro, soy Agustín de Royal Prestige. Te llamo mañana a las 5 de la tarde.',/hora: 5:00/,/una hora, un día y una llamada, visita o medio de contacto/,
+      'Hola Pedro, soy Agustín de Royal Prestige. ¿Qué día y hora te queda mejor para platicar?']
+  ];
+  for (const [asked,inventedText,missing,told,honestText] of cases) {
+    let answer;
+    const guessing=desk({script:[async call=>{
+      const {fichas}=await call('buscar_referidos',find);
+      answer=await call('preparar_mensaje',{ref:fichas[0].ref,texto:inventedText});
+      return 'Te dejé el mensaje para Pedro.';
+    }]});
+    const refused=await guessing.ask(asked);
+    assert.equal(answer.estado,'falta_dato',asked);
+    assert.match(answer.falta.join('; '),missing);
+    assert.equal(refused.coachHelpActions.some(action=>action.type==='smsOpen'),false,'no hay botón para enviar algo inventado');
+    assert.doesNotMatch(refused.respuesta,/Mensaje de texto para/);
+    assert.match(refused.respuesta,/[Nn]o quedó lista ninguna propuesta/);
+    assert.match(refused.respuesta,told);
+    assert.match(refused.respuesta,/No se guardó ni se envió nada/);
+
+    // Con solo lo que el vendedor dijo, el mensaje sí queda listo con su botón.
+    const honest=desk({script:[async call=>{
+      const {fichas}=await call('buscar_referidos',find);
+      await call('preparar_mensaje',{ref:fichas[0].ref,texto:honestText});
+      return 'Te dejé el mensaje para Pedro.';
+    }]});
+    const ready=await honest.ask(asked);
+    assert.deepEqual(ready.coachHelpActions.filter(action=>action.type==='smsOpen').map(action=>action.text),[honestText]);
+  }
+});
+
+test('la evidencia de un mensaje incluye lo que el vendedor dijo antes y lo que se leyó de sus cuentas',async()=>{
+  // Dijo la hora en el mensaje anterior de la misma conversación.
+  const talk=desk({script:[async()=>'¿A qué hora le marcas?',async call=>{
+    const {fichas}=await call('buscar_referidos',find);
+    await call('preparar_mensaje',{ref:fichas[0].ref,texto:'Hola Pedro, soy Agustín. Te marco el jueves a las 5.'});
+    return 'Te dejé el mensaje para Pedro.';
+  }]});
+  await talk.ask('quiero avisarle a pedro que le marco el jueves');
+  const second=await talk.ask('a las 5');
+  assert.equal(second.coachHelpActions.filter(action=>action.type==='smsOpen').length,1);
 });

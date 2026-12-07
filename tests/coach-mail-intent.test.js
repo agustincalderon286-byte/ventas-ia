@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {classifyMailIntent,resolveMailIntent,composeMailDraft,mailReadOptions,mailReadClarification} from '../src/coach-mail-intent.js';
+import {classifyMailIntent,resolveMailIntent,composeMailDraft,rewriteSellerBody,mailReadOptions,mailReadClarification} from '../src/coach-mail-intent.js';
 
 test('consultas en español identifican la fuente y no activan tareas en preguntas de ayuda', () => {
   for (const text of ['Coach, revisa mis correos ahora','¿Qué correos me llegaron?', 'Muéstrame mi Gmail','mis últimos correos', 'quiero que revises mis correos']) assert.deepEqual(classifyMailIntent(text),{kind:'inbox'},text);
@@ -118,4 +118,42 @@ test('el router distingue hipótesis, negaciones y tareas no soportadas antes de
   assert.deepEqual(await resolveMailIntent(plausible,{infer:async()=>({kind:'confirm'})}), {kind:'help'});
   assert.deepEqual(await resolveMailIntent(plausible,{infer:async()=>{throw new Error('offline')}}), {kind:'help'});
   assert.equal(await resolveMailIntent('Trabajo con buzón en mi oficina',{infer:async()=>({kind:'none'})}), null);
+});
+
+// Bloque 1 (Muse/TEC): los borradores no inventan.
+test('un correo redactado no puede llevar una hora, un día o una situación que el vendedor no escribió', async () => {
+  const now = Date.parse('2026-12-09T18:00:00Z');
+  const request = 'Manda un correo a ana@example.com para darle seguimiento a su pedido';
+  const invented = await composeMailDraft(request, {now, generate: async () => ({subject:'Seguimiento de tu pedido', body:'Hola Ana, te llamo mañana a las 5 para revisar tu pedido.'})});
+  assert.equal(invented.question, 'Para no inventar nada en el mensaje, me falta que me digas la hora, el día y por dónde será (llamada, mensaje o visita). ¿Me lo dices, o lo preparo sin ese dato?');
+  assert.equal(invented.pendingText, request, 'la petición se conserva para completarla con la respuesta');
+  assert.equal('body' in invented, false);
+  // Con la respuesta del vendedor, el mismo texto ya tiene respaldo.
+  const completed = await composeMailDraft('le llamo mañana a las 5', {now, previousText: invented.pendingText,
+    generate: async () => ({subject:'Seguimiento de tu pedido', body:'Hola Ana, te llamo mañana a las 5 para revisar tu pedido.'})});
+  assert.equal(completed.body, 'Hola Ana, te llamo mañana a las 5 para revisar tu pedido.');
+  // «Ya voy en camino» cuando el vendedor dijo que sigue en casa.
+  const late = await composeMailDraft('Manda un correo a ana@example.com: sigo en casa, avísale que voy a llegar tarde', {now,
+    generate: async () => ({subject:'Voy en camino', body:'Hola Ana, ya voy en camino, llego un poco tarde.'})});
+  assert.match(late.question, /qué está pasando de verdad/);
+  // Un correo puede mencionar el propio correo sin que eso cuente como canal inventado.
+  const plain = await composeMailDraft('Manda un correo a ana@example.com para darle las gracias por su compra', {now,
+    generate: async () => ({subject:'Gracias por tu compra', body:'Hola Ana, gracias por tu compra. Cualquier duda, respóndeme por correo.'})});
+  assert.equal(plain.subject, 'Gracias por tu compra');
+  // El texto exacto del vendedor no pasa por el revisor: es suyo.
+  const literal = await composeMailDraft('Manda un correo a ana@example.com, asunto: Visita, mensaje: Ya voy en camino, llego a las 5.', {now, generate: assert.fail});
+  assert.equal(literal.body, 'Ya voy en camino, llego a las 5.');
+});
+
+test('al corregir o redactar un WhatsApp, lo que se agrega tiene que venir del borrador o del cambio pedido', async () => {
+  const now = Date.parse('2026-12-09T18:00:00Z');
+  const base = 'Hola, te escribo para dar seguimiento. ¿Qué día y hora te conviene que hablemos?';
+  const purpose = 'Redacta un WhatsApp breve de seguimiento siguiendo esta instrucción del vendedor: ';
+  const guessed = await rewriteSellerBody(base, purpose + 'pregúntale si ya vio el catálogo', {now, generate: async () => ({body:'Hola, ¿ya viste el catálogo? Paso mañana a las 6 a tu casa.'})});
+  assert.match(guessed.question, /^Para no inventar nada en el mensaje, me falta que me digas la hora, el día y por dónde será/);
+  const faithful = await rewriteSellerBody(base, purpose + 'pregúntale si ya vio el catálogo', {now, generate: async () => ({body:'Hola, ¿ya viste el catálogo? ¿Qué día y hora te conviene que hablemos?'})});
+  assert.deepEqual(faithful, {body:'Hola, ¿ya viste el catálogo? ¿Qué día y hora te conviene que hablemos?'});
+  const edited = await rewriteSellerBody('Hola Ana, te llamo el jueves.', 'mejor a las 5 de la tarde', {now, generate: async () => ({body:'Hola Ana, te llamo el jueves a las 5 de la tarde.'})});
+  assert.deepEqual(edited, {body:'Hola Ana, te llamo el jueves a las 5 de la tarde.'});
+  assert.deepEqual(await rewriteSellerBody(base, 'x', {now, generate: async () => ({question:'¿A qué hora?'})}), {question:'¿A qué hora?'});
 });

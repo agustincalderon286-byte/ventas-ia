@@ -19,6 +19,7 @@ import { readCoachCardOrder, registerCoachCardOrder } from "./src/coach-card-ord
 import { COACH_REFERRAL_PHOTO_PATH, FOURTEEN_SHEET_MAX_REFERRALS, createCoachReferralPhotoHandler } from "./src/coach-referral-photo.js";
 import { createRaffleLeadModels, importRaffleLeads } from "./src/coach-raffle-leads.js";
 import { connectionConfig, registerCoachConnections } from "./src/coach-connections.js";
+import { classicFalseDone } from "./src/coach-agent-seller.js";
 import { createDemoCloseService, demoCloseText, inDemoClosePilot, registerDemoClose, validCloseVisit } from "./src/coach-demo-close.js";
 import { extractSellerCloseReply } from "./src/coach-demo-close-facts.js";
 import { createFollowupStore } from "./src/coach-followup-store.js";
@@ -609,7 +610,7 @@ const COACH_MARKETING_AUTOMATION_RUN_STATUS_OPTIONS = Object.freeze([
   { value: "queued", label: "En cola" },
   { value: "processing", label: "Procesando" },
   { value: "completed", label: "Completada" },
-  { value: "ignored", label: "Ignorada" },
+  { value: "ignored", label: "No se hizo" },
   { value: "failed", label: "Fallida" }
 ]);
 const COACH_MARKETING_CAPTURE_TYPE_OPTIONS = Object.freeze([
@@ -7564,6 +7565,20 @@ async function resolverCoachMarketingAutomationCrmRecord(ownerUserId = "", event
   });
 }
 
+// Comprobante de una regla automática: la actividad que el CRM devolvió al crearla (identificador y fecha)
+// y la ficha del cliente donde quedó. Sin esos datos la regla no se da por hecha.
+function construirCoachAutomationReceipt(activityDoc = null, crmRecordDoc = null) {
+  if (!activityDoc?._id || !crmRecordDoc?.crmRecordId) {
+    return null;
+  }
+
+  return {
+    id: String(activityDoc._id),
+    at: new Date(activityDoc.createdAt || Date.now()).toISOString(),
+    contact: `Ficha ${String(crmRecordDoc.crmRecordId).slice(0, 80)}`
+  };
+}
+
 async function ejecutarCoachMarketingAutomationAction({
   userDoc = null,
   automation = null,
@@ -7579,22 +7594,36 @@ async function ejecutarCoachMarketingAutomationAction({
   if (actionType === "notify_owner") {
     const activityBody = `Automatizacion: ${summary}`;
 
-    if (crmRecordDoc?._id) {
-      await registrarCoachCrmActivity(crmRecordDoc, userDoc, "note", activityBody, {
-        source: "marketing_automation",
-        automationId: automation?.id || "",
-        eventId: event?.id || ""
-      });
-      await invalidarCoachWorkspaceCaches(userDoc, crmRecordDoc.ownerUserId);
+    // «Hecho» solo con comprobante: la nota que el CRM devolvió al crearla. Sin ficha no hay dónde anotar.
+    const activityDoc = crmRecordDoc?._id
+      ? await registrarCoachCrmActivity(crmRecordDoc, userDoc, "note", activityBody, {
+          source: "marketing_automation",
+          automationId: automation?.id || "",
+          eventId: event?.id || ""
+        })
+      : null;
+    const receipt = construirCoachAutomationReceipt(activityDoc, crmRecordDoc);
+
+    if (!receipt) {
+      return {
+        attempted: true,
+        delivered: false,
+        reason: crmRecordDoc?._id ? "activity_not_saved" : "missing_crm_record",
+        effectType: "not_done",
+        summary: crmRecordDoc?._id
+          ? "No se registro la nota: el CRM no confirmo haberla guardado."
+          : "No se registro la nota: este evento no esta ligado a una ficha del CRM."
+      };
     }
+
+    await invalidarCoachWorkspaceCaches(userDoc, crmRecordDoc.ownerUserId);
 
     return {
       attempted: true,
       delivered: true,
-      effectType: crmRecordDoc?._id ? "crm_note" : "internal_notice",
-      summary: crmRecordDoc?._id
-        ? "Se registro una nota interna en el CRM vinculada al evento."
-        : "La notificacion interna al owner quedo registrada en la corrida."
+      effectType: "crm_note",
+      receipt,
+      summary: "Se registro una nota interna en el CRM vinculada al evento."
     };
   }
 
@@ -7621,14 +7650,24 @@ async function ejecutarCoachMarketingAutomationAction({
         })
       : null;
 
+    // Sin boletín creado no hubo aviso: no se marca como hecho.
+    if (!announcementDoc?._id) {
+      return {
+        attempted: true,
+        delivered: false,
+        reason: "missing_audience",
+        effectType: "not_done",
+        summary: "No se aviso al equipo: esta cuenta no tiene un equipo al que enviarle el boletin."
+      };
+    }
+
     return {
       attempted: true,
       delivered: true,
       effectType: "team_announcement",
-      announcementId: announcementDoc?._id ? String(announcementDoc._id) : "",
-      summary: announcementDoc?._id
-        ? "Se creo un boletin interno para el equipo del Coach."
-        : "La automatizacion quedo lista para avisar al equipo cuando exista audiencia disponible."
+      announcementId: String(announcementDoc._id),
+      receipt: { id: String(announcementDoc._id), at: now.toISOString(), contact: audienceOwner.name || audienceOwner.email || "Equipo" },
+      summary: "Se creo un boletin interno para el equipo del Coach."
     };
   }
 
@@ -7638,24 +7677,40 @@ async function ejecutarCoachMarketingAutomationAction({
       cleanText(actionConfig.taskBody || actionConfig.body || "").slice(0, 220) ||
       `${summary} Seguimiento sugerido para ${dueAt.toLocaleString("en-US")}.`;
 
-    if (crmRecordDoc?._id) {
-      await registrarCoachCrmActivity(crmRecordDoc, userDoc, "task", body, {
-        source: "marketing_automation",
-        automationId: automation?.id || "",
-        eventId: event?.id || "",
-        dueAt
-      });
-      await invalidarCoachWorkspaceCaches(userDoc, crmRecordDoc.ownerUserId);
+    // La tarea existe solo si el CRM la devolvió creada, en la ficha de un cliente. Sin ficha no se crea nada,
+    // y la regla no se marca como hecha.
+    const activityDoc = crmRecordDoc?._id
+      ? await registrarCoachCrmActivity(crmRecordDoc, userDoc, "task", body, {
+          source: "marketing_automation",
+          automationId: automation?.id || "",
+          eventId: event?.id || "",
+          dueAt
+        })
+      : null;
+    const receipt = construirCoachAutomationReceipt(activityDoc, crmRecordDoc);
+
+    if (!receipt) {
+      return {
+        attempted: true,
+        delivered: false,
+        reason: crmRecordDoc?._id ? "activity_not_saved" : "missing_crm_record",
+        effectType: "not_done",
+        dueAt,
+        summary: crmRecordDoc?._id
+          ? "No se creo la tarea: el CRM no confirmo haberla guardado."
+          : "No se creo la tarea: este evento no esta ligado a una ficha del CRM."
+      };
     }
+
+    await invalidarCoachWorkspaceCaches(userDoc, crmRecordDoc.ownerUserId);
 
     return {
       attempted: true,
       delivered: true,
-      effectType: crmRecordDoc?._id ? "crm_task" : "internal_task_stub",
+      effectType: "crm_task",
       dueAt,
-      summary: crmRecordDoc?._id
-        ? "Se registro una tarea interna en el CRM para dar seguimiento."
-        : "La tarea quedo documentada en la corrida; falta ligar este evento a un registro CRM."
+      receipt,
+      summary: "Se registro una tarea interna en el CRM para dar seguimiento."
     };
   }
 
@@ -7663,36 +7718,51 @@ async function ejecutarCoachMarketingAutomationAction({
     const dueAt = construirCoachMarketingAutomationDueAt(actionConfig, now);
     const nextAction = cleanText(actionConfig.nextAction || "seguimiento_automatico").slice(0, 80) || "seguimiento_automatico";
 
-    if (crmRecordDoc?._id) {
-      crmRecordDoc.nextAction = nextAction;
-      crmRecordDoc.nextActionAt = dueAt;
-      crmRecordDoc.updatedAt = now;
-      await crmRecordDoc.save();
-      await registrarCoachCrmActivity(
-        crmRecordDoc,
-        userDoc,
-        "task",
-        `Seguimiento automatizado programado para ${dueAt.toLocaleString("en-US")}.`,
-        {
-          source: "marketing_automation",
-          automationId: automation?.id || "",
-          eventId: event?.id || "",
-          dueAt,
-          nextAction
-        }
-      );
-      await invalidarCoachWorkspaceCaches(userDoc, crmRecordDoc.ownerUserId);
+    // Sin ficha del cliente no hay seguimiento que programar: no se marca como hecho.
+    if (!crmRecordDoc?._id) {
+      return {
+        attempted: true,
+        delivered: false,
+        reason: "missing_crm_record",
+        effectType: "not_done",
+        dueAt,
+        nextAction,
+        summary: "No se programo el seguimiento: este evento no esta ligado a una ficha del CRM."
+      };
     }
 
+    crmRecordDoc.nextAction = nextAction;
+    crmRecordDoc.nextActionAt = dueAt;
+    crmRecordDoc.updatedAt = now;
+    await crmRecordDoc.save();
+    const activityDoc = await registrarCoachCrmActivity(
+      crmRecordDoc,
+      userDoc,
+      "task",
+      `Seguimiento automatizado programado para ${dueAt.toLocaleString("en-US")}.`,
+      {
+        source: "marketing_automation",
+        automationId: automation?.id || "",
+        eventId: event?.id || "",
+        dueAt,
+        nextAction
+      }
+    );
+    await invalidarCoachWorkspaceCaches(userDoc, crmRecordDoc.ownerUserId);
+
+    // El seguimiento ya quedó en la ficha (se guardó arriba); el comprobante es esa ficha con su fecha.
     return {
       attempted: true,
       delivered: true,
-      effectType: crmRecordDoc?._id ? "crm_followup" : "followup_stub",
+      effectType: "crm_followup",
       dueAt,
       nextAction,
-      summary: crmRecordDoc?._id
-        ? "Se encolo un seguimiento dentro del CRM del Coach."
-        : "El seguimiento quedo documentado en la corrida; falta un registro CRM ligado."
+      receipt: construirCoachAutomationReceipt(activityDoc, crmRecordDoc) || {
+        id: String(crmRecordDoc._id),
+        at: now.toISOString(),
+        contact: `Ficha ${String(crmRecordDoc.crmRecordId || crmRecordDoc._id).slice(0, 80)}`
+      },
+      summary: "Se encolo un seguimiento dentro del CRM del Coach."
     };
   }
 
@@ -7718,20 +7788,41 @@ async function ejecutarCoachMarketingAutomationAction({
       );
     }
 
+    const activityDoc = crmRecordDoc?._id
+      ? await registrarCoachCrmActivity(
+          crmRecordDoc,
+          userDoc,
+          "note",
+          `Etiquetas automaticas: ${tags.length ? tags.join(", ") : "sin tags"}.`,
+          {
+            source: "marketing_automation",
+            automationId: automation?.id || "",
+            eventId: event?.id || "",
+            tags
+          }
+        )
+      : null;
+
     if (crmRecordDoc?._id) {
-      await registrarCoachCrmActivity(
-        crmRecordDoc,
-        userDoc,
-        "note",
-        `Etiquetas automaticas: ${tags.length ? tags.join(", ") : "sin tags"}.`,
-        {
-          source: "marketing_automation",
-          automationId: automation?.id || "",
-          eventId: event?.id || "",
-          tags
-        }
-      );
       await invalidarCoachWorkspaceCaches(userDoc, crmRecordDoc.ownerUserId);
+    }
+
+    // Etiquetar es cierto solo si había etiquetas y una ficha donde ponerlas.
+    const receipt = tags.length ? construirCoachAutomationReceipt(activityDoc, crmRecordDoc) : null;
+
+    if (!receipt) {
+      return {
+        attempted: true,
+        delivered: false,
+        reason: !crmRecordDoc?._id ? "missing_crm_record" : !tags.length ? "missing_tags" : "activity_not_saved",
+        effectType: "not_done",
+        tags,
+        summary: !crmRecordDoc?._id
+          ? "No se etiqueto nada: este evento no esta ligado a una ficha del CRM."
+          : !tags.length
+            ? "No se etiqueto nada: la regla no tiene etiquetas definidas."
+            : "No se confirmo el etiquetado: el CRM no registro la actividad."
+      };
     }
 
     return {
@@ -7739,19 +7830,20 @@ async function ejecutarCoachMarketingAutomationAction({
       delivered: true,
       effectType: crmRecordDoc?.linkedLeadId ? "lead_tagged" : "record_tagged",
       tags,
-      summary: tags.length
-        ? `Se aplicaron ${tags.length} etiqueta(s) a este flujo automatizado.`
-        : "La accion de tags quedo registrada sin etiquetas especificas."
+      receipt,
+      summary: `Se aplicaron ${tags.length} etiqueta(s) a este flujo automatizado.`
     };
   }
 
   if (actionType === "copy_to_destination" || actionType === "webhook") {
+    // Esta salida todavía no está conectada a ningún destino: no se envió nada, así que no se marca como hecha.
     return {
       attempted: true,
-      delivered: true,
+      delivered: false,
       stubbed: true,
-      effectType: actionType,
-      summary: "La salida externa quedo preparada en la corrida. Se conectara en la siguiente capa."
+      reason: "not_connected",
+      effectType: "not_done",
+      summary: "No se envio nada: la salida externa todavia no esta conectada."
     };
   }
 
@@ -14631,9 +14723,12 @@ async function ejecutarCoachAsyncJob(jobDoc = null) {
         occurredAt: now
       });
 
+      // «delivered» aquí solo dice que el trabajo corrió y no hay que reintentarlo. Si la regla de verdad
+      // hizo algo lo dice «effectDelivered», que sale del comprobante de la acción.
       return {
         attempted: true,
         delivered: true,
+        effectDelivered: actionResult?.delivered === true,
         runId: String(runDoc._id || ""),
         summary: resultSummary,
         effectType: actionResult?.effectType || "",
@@ -35408,6 +35503,16 @@ CONSULTA DEL COACH:
         () => guardarRespuestaAiCacheada(aiCacheOptions, respuestaIA?.content || ""),
         "cache IA de chat"
       );
+    }
+
+    // «Ya quedó» solo con comprobante: el Coach clásico no guarda, agenda ni envía. Si el vendedor se lo pidió y la
+    // respuesta lo da por hecho, se le aclara ahí mismo que no se hizo y cómo pedirlo.
+    if (modoChat === "coach" && typeof respuestaIA?.content === "string") {
+      const aclaracionSinComprobante = classicFalseDone(preguntaLimpia, respuestaIA.content);
+      if (aclaracionSinComprobante) {
+        respuestaIA = { ...respuestaIA, content: respuestaIA.content + "\n\n" + aclaracionSinComprobante };
+        if (shouldStreamResponse && !cacheHit) sendChatStreamEvent("delta", { content: "\n\n" + aclaracionSinComprobante });
+      }
     }
 
     registrarMensajeMemoria(sessionId, respuestaIA.role, respuestaIA.content);

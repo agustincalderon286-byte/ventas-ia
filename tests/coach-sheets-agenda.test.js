@@ -44,6 +44,10 @@ test('la Agenda se lee con fecha y hora reales, y el resultado se guarda solo si
   google.rows[2][9] = 'Pendiente';
   const saved = await tools.confirmResult(ctx, made.proposal);
   assert.equal(saved.status, 'saved');
+  // Comprobante: la persona, el lugar y un identificador de la fila ya guardada.
+  assert.equal(saved.contact, 'Laura Inventada');
+  assert.equal(saved.where, 'Agenda, fila 3');
+  assert.match(saved.proof, /^agenda:\d+:3:.+/);
   assert.deepEqual(google.writes[0], { sheetId: TEC_SHEET_IDS.agenda, row: 3, column: 9, cells: ['Venta', 2499, 6, 'Sistema de 10 piezas'] });
 });
 
@@ -131,4 +135,13 @@ test('Mis conexiones ofrece pasar los leads solo con una Hoja TEC recién creada
   assert.match(page, /Todavía no se ha pasado nada/);
   assert.match(page, /sheets\/import-confirm/);
   assert.doesNotMatch(page, /<script/);
+});
+
+test('si al volver a leer la Agenda el resultado no aparece, no se da por guardado (Bloque 1: comprobante)', async () => {
+  const google = fakeGoogle(), tools = createCoachSheetTools({ google }), ctx = ctxFor();
+  const data = await tools.agenda(ctx, { from: '2026-11-20', to: '2026-11-30' });
+  const made = await tools.prepareResult(ctx, { row: 3, key: data.rows[1].key, result: 'Venta', sale: 2499, referrals: 6, note: 'Sistema de 10 piezas' });
+  // Google acepta la escritura pero la fila sigue igual.
+  google.writeCells = async (_a, _b, args) => { google.writes.push(args); };
+  await assert.rejects(tools.confirmResult(ctx, made.proposal), e => e.status === 503 && /no mostró el resultado guardado/.test(e.message) && /fila 3/.test(e.message));
 });

@@ -20,7 +20,7 @@ const resolve={
 function fixture() {
   const docs=new Map(),writes=[], prepared=[],checks=[],grants={a:'sa',r:'sr'};
   const now=Date.parse('2026-11-21T15:00:00Z');
-  let seq=0,expired=false,conflict=false,failOnce=false;
+  let seq=0,expired=false,conflict=false,failOnce=false,noProof=false;
   const plans={
     async load(key){const doc=structuredClone(docs.get(key));return expired && doc?{...doc,data:null}:doc;},
     async save(key,prev,data){if(docs.get(key)?.revision!==prev) return null;
@@ -35,15 +35,15 @@ function fixture() {
       search:async (ctx,{name,host,bucket,offset=0})=>{let rows=contacts(ctx.owner);if(bucket==='today') rows=[];if(host) rows=rows.slice(0,2);if(name) rows=rows.filter(x=>x.fullName===name);return {total:rows.length,contacts:rows.slice(offset,offset+12)};},
       revalidate:async(ctx,id)=>{checks.push([ctx.owner,id]);if(conflict) throw Object.assign(Error('Cambió la fila.'),{status:409});},
       prepareNote:async(ctx,data)=>({preview:data.note,proposal:data}),
-      confirmNote:async(ctx,data)=>{writes.push(['note',ctx.owner,data.key]);return {status:'saved',message:'Nota guardada.'};}
+      confirmNote:async(ctx,data)=>{writes.push(['note',ctx.owner,data.key]);return {status:'saved',message:'Nota guardada.',...(!noProof && {contact:'Luisa',where:'4 en 14, fila 4',proof:'sheet:1:4:'+data.note})};}
     },
     channels:{
       appointment:async(actor,state,{name,schedule})=>{const next=readFollowup(schedule,state,{timeZone:actor.zone,now}).state;
         const when=followupTime(next,now);if(when.question)return {state:next,question:when.question};
         prepared.push(['appointment',actor.owner,when.start]);return {state:next,preview:name+' '+when.start,whenText:when.start,proposal:{start:when.start}};},
       email:async(actor,{to,instruction,whenText})=>{prepared.push(['mail',actor.owner,to,whenText]);return {proposal:{to},preview:'Borrador '+to+' '+instruction+' '+(whenText||'')};},
-      confirmAppointment:async(actor,p)=>{if(failOnce){failOnce=false;return {status:'retry',message:'Reintenta.'};}writes.push(['appointment',actor.owner,p.start]);return {status:'saved',message:'Cita confirmada.'};},
-      confirmEmail:async(actor,p)=>{writes.push(['email',actor.owner,p.to]);return {status:'saved',message:'Enviado.'};}
+      confirmAppointment:async(actor,p)=>{if(failOnce){failOnce=false;return {status:'retry',message:'Reintenta.'};}writes.push(['appointment',actor.owner,p.start]);return {status:'saved',message:'Cita confirmada.',contact:'Luisa',where:'Seguimientos TEC',proof:'cita:'+p.start};},
+      confirmEmail:async(actor,p)=>{writes.push(['email',actor.owner,p.to]);return {status:'saved',message:'Enviado.',contact:p.to,where:'Gmail · Enviados',proof:'correo:'+p.to};}
     }
   });
   async function ask(owner,text,rev='',login='personal',extra={}) {
@@ -52,7 +52,7 @@ function fixture() {
     return runner({req,auth,sessionId:'mi-chat',text,...extra});
   }
   const click=(owner,btn,rev=btn.revision,login)=>ask(owner,['TECPLAN',btn.revision,btn.op,btn.arg].join(' '),rev,login);
-  return {ask,click,writes,prepared,checks,grants,expire:()=>expired=true,move:()=>conflict=true,fail:()=>failOnce=true};
+  return {ask,click,writes,prepared,checks,grants,expire:()=>expired=true,move:()=>conflict=true,fail:()=>failOnce=true,unproven:()=>noProof=true};
 }
 const buttons=(r,op)=>r.coachHelpActions.filter(a=>a.op===op);
 const button=(r,op,arg)=>buttons(r,op).find(a=>a.arg===arg);
@@ -112,4 +112,31 @@ test('una falla parcial se puede reintentar sin duplicar la nota',async()=>{
 });
 test('una conversación comercial normal pasa al Coach habitual',async()=>{
   const f=fixture();assert.equal(await f.ask('a','¿Cómo vendo mejor?'),null);
+});
+
+// Bloque 1 (Muse/TEC): «ya quedó» solo con comprobante.
+test('al confirmar, cada acción guardada trae su comprobante con folio, contacto, lugar y fecha',async()=>{
+  const f=fixture(),r=await review(f),s=await f.ask('a',choose,r.coachPlanPending);
+  const done=await f.click('a',button(s,'apply','note,appointment'));
+  assert.match(done.respuesta,/Nota guardada\.\nComprobante TEC-[0-9A-F]{6} · Nota guardada · Luisa · 4 en 14, fila 4 · 21 nov 2026, 9:00/);
+  assert.match(done.respuesta,/Cita confirmada\.\nComprobante TEC-[0-9A-F]{6} · Cita agendada · Luisa · Seguimientos TEC · 21 nov 2026/);
+  const folios=done.respuesta.match(/TEC-[0-9A-F]{6}/g);
+  assert.equal(new Set(folios).size,2,'cada acción tiene su folio');
+});
+test('si el servicio dice «guardado» pero no entrega con qué comprobarlo, el Coach no lo da por hecho',async()=>{
+  const f=fixture();f.unproven();const r=await review(f),s=await f.ask('a',choose,r.coachPlanPending);
+  const partial=await f.click('a',button(s,'apply','note,appointment'));
+  assert.match(partial.respuesta,/Sin comprobante: no puedo asegurar que quedó guardado\. Revísalo en tu cuenta de Google antes de repetirlo/);
+  assert.doesNotMatch(partial.respuesta,/Nota guardada/,'no se repite la frase del servicio');
+  assert.doesNotMatch(partial.respuesta,/Comprobante TEC-/,'nada se da por hecho');
+  // Se detiene ahí: la cita no se intenta hasta aclarar la nota, y las dos conservan su botón.
+  assert.deepEqual(f.writes.map(w=>w[0]),['note']);
+  assert.ok(button(partial,'apply','note'),'la nota queda con su botón para comprobarla de nuevo');
+  assert.ok(button(partial,'apply','appointment'));
+});
+test('una acción que no se hizo lo dice con su motivo, nunca en silencio',async()=>{
+  const f=fixture();f.fail();const r=await review(f),s=await f.ask('a',choose,r.coachPlanPending);
+  const partial=await f.click('a',button(s,'apply','note,appointment'));
+  assert.match(partial.respuesta,/Sin comprobante todavía\. Reintenta\./);
+  assert.equal(partial.respuesta.match(/Comprobante TEC-/g).length,1);
 });
