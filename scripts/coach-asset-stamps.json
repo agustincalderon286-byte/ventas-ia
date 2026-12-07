@@ -1,5 +1,5 @@
 {
-  "cache": "tec-coach-shell-20261207-fichas1",
+  "cache": "tec-coach-shell-20261207-fichas2",
   "files": {
     "/audiolibros/audio-delivery.js": {
       "versions": [
@@ -33,7 +33,7 @@
     },
     "/coach/app.js": {
       "versions": [
-        "v=20261207-fichas1"
+        "v=20261207-fichas2"
       ],
       "sha": "f13272547ac95cdf"
     },
@@ -123,13 +123,13 @@
     },
     "/coach/coach-lead-card.css": {
       "versions": [
-        "v=20261207-fichas1"
+        "v=20261207-fichas2"
       ],
-      "sha": "c7f349176bf6ec09"
+      "sha": "9b3dc0bc4b2aa9c5"
     },
     "/coach/coach-lead-card.js": {
       "versions": [
-        "v=20261207-fichas1"
+        "v=20261207-fichas2"
       ],
       "sha": "2fe6e2fba204cf25"
     },
