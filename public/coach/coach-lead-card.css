@@ -1,0 +1,33 @@
+/* Tarjeta de un cliente en el chat del Coach (7-dic-2026). */
+.lead-card { box-sizing: border-box; width: 100%; max-width: 420px; margin: 8px 0; padding: 14px; border-radius: 16px; background: #fff;
+  border: 1px solid rgba(30, 41, 59, .12); box-shadow: 0 2px 10px rgba(15, 23, 42, .06); font-size: 15px; color: #1e293b; }
+.lead-card__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.lead-card__name { font-size: 17px; }
+.lead-card__status { font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; background: #e0e7ff; color: #3730a3; white-space: nowrap; }
+.lead-card__status--venta { background: #dcfce7; color: #166534; }
+.lead-card__status--no_venta { background: #ffe4e6; color: #9f1239; }
+.lead-card__status--seguimiento { background: #fef3c7; color: #92400e; }
+.lead-card__status--cita_agendada, .lead-card__status--reagendada { background: #ffedd5; color: #9a3412; }
+.lead-card__status--demo_hecha { background: #ede9fe; color: #5b21b6; }
+.lead-card__rows { display: grid; gap: 5px; margin-bottom: 10px; }
+.lead-card__row { line-height: 1.35; overflow-wrap: anywhere; }
+.lead-card__address { color: #1d4ed8; text-decoration: none; }
+.lead-card__last, .lead-card__next { color: #475569; font-size: 14px; }
+.lead-card__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.lead-card__btn { appearance: none; border: 1px solid rgba(30, 41, 59, .18); background: #f8fafc; color: #1e293b; border-radius: 999px;
+  padding: 9px 14px; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; text-decoration: none; min-height: 40px; display: inline-flex; align-items: center; }
+.lead-card__btn--call { background: #16a34a; border-color: #16a34a; color: #fff; }
+.lead-card__btn--mic { background: #1e293b; border-color: #1e293b; color: #fff; }
+.lead-card__btn--mic.is-recording { background: #dc2626; border-color: #dc2626; animation: lead-card-pulse 1.2s ease-in-out infinite; }
+.lead-card__btn--primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+.lead-card__btn:disabled { opacity: .6; cursor: default; }
+@keyframes lead-card-pulse { 50% { opacity: .7; } }
+.lead-card__status-line { margin-top: 8px; font-size: 14px; color: #475569; min-height: 1em; }
+.lead-card__status-line:empty { display: none; }
+.lead-card__write, .lead-card__proposal { margin-top: 10px; padding: 12px; border-radius: 12px; background: #f1f5f9; display: grid; gap: 8px; }
+.lead-card__textarea, .lead-card__field textarea, .lead-card__field input, .lead-card__field select {
+  width: 100%; box-sizing: border-box; font: inherit; font-size: 16px; padding: 8px 10px; border-radius: 10px; border: 1px solid rgba(30, 41, 59, .2); background: #fff; }
+.lead-card__field { display: grid; gap: 4px; font-size: 13px; color: #475569; }
+.lead-card__heard { font-size: 13px; color: #64748b; font-style: italic; }
+.lead-card__proposal-title { font-weight: 600; }
+.lead-card__doubts { font-size: 14px; color: #92400e; background: #fef3c7; padding: 8px 10px; border-radius: 10px; }

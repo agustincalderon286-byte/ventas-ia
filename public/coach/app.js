@@ -9709,6 +9709,10 @@ function renderCoachMessageActions(card, actions = []) {
       element = document.createElement("a");
       element.href = "sms:" + action.to + "?&body=" + encodeURIComponent(action.text);
       element.textContent = String(action.label || "Abrir Mensajes").slice(0,140);
+    } else if (action?.type === "leadCard" && globalThis.window?.TecLeadCard && action.card && /^[a-f0-9]{24}$/.test(String(action.card.id || ""))) {
+      // Tarjeta de un cliente: llamar, y el micrófono guarda lo que pasó en ESA ficha tras «Confirmar».
+      actionsWrap.appendChild(globalThis.window.TecLeadCard.card(action.card));
+      return;
     } else if (action?.type === "flyer" && globalThis.window?.TecCoachFlyer && /^[a-f0-9]{24}$/.test(String(action.id || ""))) {
       // Piloto de marketing: el flyer se arma aquí cuando la foto está lista.
       actionsWrap.appendChild(globalThis.window.TecCoachFlyer.card(action.id, apiRequest));
@@ -19234,6 +19238,8 @@ async function loadCoachAppPage() {
     accountId:String(me.user.id), request:apiRequest, addMessage:t=>addCoachMessage(chatMessages,"assistant",t),
     openChat:()=>syncFloatingCoachDock("open"), forms:[chatForm, floatingChatForm]
   }) : null;
+  // Tarjetas de clientes en el chat: necesitan la cuenta para transcribir el audio y la forma de pedir datos al servidor.
+  window.TecLeadCard?.init({ accountId: me.user.id, request: apiRequest });
   coachVoice = window.TecCoachVoice?.init({
     userId: me.user.id, forms: [chatForm, floatingChatForm].filter(Boolean),
     sendMessage: (text, audio) => sendCoachMessage(text, { ...audio, replyMode: "audio" })

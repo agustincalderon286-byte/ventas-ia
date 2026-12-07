@@ -53,6 +53,7 @@ import { createSellerMemory, registerSellerMemory } from "./src/coach-memory.js"
 import { createDesk, registerDesk, reviewEntry as coachReviewEntry, noticeLines as coachNoticeLines, noticeAllowed as coachNoticeAllowed } from "./src/coach-desk.js";
 import { createSalesGuide } from "./src/coach-sales-guide.js";
 import { createLeadersGuide, practiceState } from "./src/coach-leaders.js";
+import { createLeadCards, registerLeadCards, leadLookupName, leadCardsReply } from "./src/coach-lead-cards.js";
 import { createKnowledgeRefresh } from "./src/coach-knowledge-refresh.js";
 import * as sitioRoyalPrestige from "./scripts/fetch-royalprestige-site-knowledge.js";
 import { createLiveRecordReader } from "./src/coach-live-records.js";
@@ -25970,9 +25971,17 @@ registerDesk(app, { desk: coachDesk, requireActive: requireCoachActivo, search: 
     const direct = auth.session?.accessMode === "direct" || (!auth.session?.accessMode && auth.user?.accountType !== "seat");
     return { assistant: direct && Boolean(personalConnectionsConfig.loopPilot?.some(item => item === "*" || item === email)), proactive: coachProactiveAllowed(auth.user) };
   } });
+// Tarjetas de clientes en el chat (7-dic-2026, vista previa): ficha con llamar y micrófono; el audio se guarda en ESA
+// ficha solo cuando el vendedor confirma, con comprobante y línea en «Lo que aprobaste».
+const coachLeadCards = createLeadCards({ records: CoachCrmRecord, activities: CoachCrmActivity, viewerQuery: construirCoachCrmViewerQuery,
+  statusLabel: formatearCoachCrmStatusLabel, save: actualizarCoachCrmRegistro, desk: coachDesk });
+registerLeadCards(app, { cards: coachLeadCards, requireActive: requireCoachActivo, allowed: user => coachPreviewAllowed(user?.email),
+  ownerOf: user => String(user?._id || "") });
 const runCoachConnectedAgent = registerCoachConnections(app, {
   agentDependencies: { memoryFor: owner => coachMemory.promptFor(owner), activity: coachDesk.activity },
   deskDependencies: { desk: coachDesk, catalog: { search: searchCoachKnowledge }, leaders: { lessons: tema => guiaLideresCoach.lessons(tema), asks: texto => guiaLideresCoach.asks(texto) },
+    // «Dame la info de Luz Pérez»: la ficha llega como tarjeta, sin pasar por el asistente.
+    leadCards: { lookup: async (user, texto) => { const name = leadLookupName(texto); return name ? leadCardsReply(name, await coachLeadCards.search(user, name)) : null; } },
     proactiveOn: email => coachProactiveAllowed({ email }) },
   // A WhatsApp request carries its own seller session (src/coach-wa-agent.js); web requests use the cookie.
   readSheetsSession: waAwareSession(req => obtenerCoachAuth(req)),
@@ -30929,27 +30938,23 @@ app.get("/api/coach/agenda", async (req, res) => {
   }
 });
 
-app.patch("/api/coach/crm/records/:recordId", async (req, res) => {
-  const auth = await requireCoachActivo(req, res);
-
-  if (!auth) {
-    return;
-  }
-
-  const recordId = String(req.params?.recordId || "").trim();
-
+// Guarda cambios en una ficha del CRM. La usan la pantalla del CRM y las tarjetas de clientes del chat (7-dic-2026),
+// para que las dos guarden igual y lleguen igual a la hoja de leads o al 4 en 14.
+// Devuelve { status, error } si no se pudo, o { recordDoc, activityDoc } si quedó guardada (activityDoc es la prueba).
+async function actualizarCoachCrmRegistro(user, recordId, body = {}) {
+  const req = { body: body && typeof body === "object" ? body : {} };
+  const auth = { user };
   if (!recordId || !mongoose.Types.ObjectId.isValid(recordId)) {
-    return responderCoachError(res, 400, "Registro de CRM invalido.");
+    return { status: 400, error: "Registro de CRM invalido." };
   }
-
-  try {
+  {
     const recordQuery = await construirCoachCrmViewerQuery(auth.user, {
       _id: recordId
     });
     const recordDoc = await CoachCrmRecord.findOne(recordQuery);
 
     if (!recordDoc) {
-      return responderCoachError(res, 404, "No encontre ese registro del CRM.");
+      return { status: 404, error: "No encontre ese registro del CRM." };
     }
 
     const assignableContacts = await obtenerCoachCrmAssignableContacts(auth.user);
@@ -31053,7 +31058,7 @@ app.patch("/api/coach/crm/records/:recordId", async (req, res) => {
     if (Object.prototype.hasOwnProperty.call(req.body || {}, "assignedTelemarketerUserId")) {
       const nextAssigneeId = String(req.body?.assignedTelemarketerUserId || "").trim();
       if (nextAssigneeId && !contactMap.has(nextAssigneeId)) {
-        return responderCoachError(res, 400, "Selecciona un telemarketer valido.");
+        return { status: 400, error: "Selecciona un telemarketer valido." };
       }
       const nextAssignee = nextAssigneeId ? contactMap.get(nextAssigneeId) : null;
       recordDoc.assignedTelemarketerUserId = nextAssigneeId && mongoose.Types.ObjectId.isValid(nextAssigneeId)
@@ -31068,7 +31073,7 @@ app.patch("/api/coach/crm/records/:recordId", async (req, res) => {
     if (Object.prototype.hasOwnProperty.call(req.body || {}, "appointmentRepUserId")) {
       const nextRepId = String(req.body?.appointmentRepUserId || "").trim();
       if (nextRepId && !contactMap.has(nextRepId)) {
-        return responderCoachError(res, 400, "Selecciona un representante valido.");
+        return { status: 400, error: "Selecciona un representante valido." };
       }
       const nextRep = nextRepId ? contactMap.get(nextRepId) : null;
       recordDoc.appointmentRepUserId =
@@ -31094,8 +31099,9 @@ app.patch("/api/coach/crm/records/:recordId", async (req, res) => {
 
     await aplicarCoachCrmActualizacionAFuentes(recordDoc, updates, auth.user);
 
+    let activityDoc = null;
     if (activityLines.length) {
-      await registrarCoachCrmActivity(recordDoc, auth.user, "update", activityLines.join(" "), {
+      activityDoc = await registrarCoachCrmActivity(recordDoc, auth.user, "update", activityLines.join(" "), {
         status: updates.status || "",
         nextAction: updates.nextAction || "",
         nextActionAt: updates.nextActionAt || null
@@ -31110,6 +31116,26 @@ app.patch("/api/coach/crm/records/:recordId", async (req, res) => {
         console.error("Error recalculando 4 en 14 desde CRM:", progressError.message);
       }
     }
+    return { recordDoc, activityDoc };
+  }
+}
+
+app.patch("/api/coach/crm/records/:recordId", async (req, res) => {
+  const auth = await requireCoachActivo(req, res);
+
+  if (!auth) {
+    return;
+  }
+
+  const recordId = String(req.params?.recordId || "").trim();
+
+  if (!recordId || !mongoose.Types.ObjectId.isValid(recordId)) {
+    return responderCoachError(res, 400, "Registro de CRM invalido.");
+  }
+
+  try {
+    const result = await actualizarCoachCrmRegistro(auth.user, recordId, req.body || {});
+    if (result.error) return responderCoachError(res, result.status || 400, result.error);
     const detail = await obtenerCoachCrmRecordDetail(auth.user, recordId);
     res.json(detail);
   } catch (error) {

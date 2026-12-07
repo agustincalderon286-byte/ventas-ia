@@ -8,10 +8,10 @@
 import {createHash} from 'node:crypto';
 
 const done = {note:'Nota guardada',add:'Alta guardada',appointment:'Cita agendada',move:'Cita movida',cancel:'Cita borrada',
-  result:'Resultado guardado',email:'Correo enviado'};
+  result:'Resultado guardado',email:'Correo enviado',crm:'Ficha actualizada'};
 // Cómo se dice que algo NO se hizo, según la acción.
 const notDone = {note:'No se guardó la nota.',add:'No se guardó el alta.',appointment:'No se agendó la cita.',move:'No se movió la cita.',
-  cancel:'No se borró la cita.',result:'No se guardó el resultado.',email:'No se envió el correo.'};
+  cancel:'No se borró la cita.',result:'No se guardó el resultado.',email:'No se envió el correo.',crm:'No se actualizó la ficha.'};
 const line = (value,max) => String(value ?? '').replace(/[\p{Cc}\p{Cf}]+/gu,' ').replace(/\s+/g,' ').trim().slice(0,max);
 const folioPattern = /^TEC-[0-9A-F]{6}$/;
 

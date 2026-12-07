@@ -401,6 +401,11 @@ export function registerCoachConnections(app, { requireActive, switched, config 
     // «¿Sabes quién es Adrián Olmedo?»: los líderes de Master Legacy Talk los conoce el Coach, no este asistente (vista previa).
     // Aunque haya una pregunta pendiente (contactos, plan…), «¿quién es…?» de un líder no es la respuesta: lo contesta el Coach.
     if (preview && !/^TEC[A-Z]+ /.test(args.text || '') && !body?.coachDraftFocus && leaderOnly(args.text,deskDependencies.leaders?.asks)) return null;
+    // «Dame la info de Luz Pérez»: la ficha del cliente llega como tarjeta con llamar y micrófono (vista previa, 7-dic-2026).
+    if (preview && !/^TEC[A-Z]+ /.test(args.text || '') && !body?.coachDraftFocus && deskDependencies.leadCards?.lookup) {
+      const cardReply = await deskDependencies.leadCards.lookup(args.auth?.user, args.text).catch(() => null);
+      if (cardReply) return cardReply;
+    }
     const planFocused = body?.coachPlanVersion === 1 && body.coachPlanPending && body.coachQuestionFocus === 'plan';
     const direct = directDraftInput(body,args.text);
     if (direct && !(direct.literal && planFocused)) {

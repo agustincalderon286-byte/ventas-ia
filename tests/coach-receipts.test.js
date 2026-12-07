@@ -35,7 +35,7 @@ test('la línea del comprobante dice qué quedó, de quién, dónde y cuándo, e
   assert.match(receiptLine(receipt,'America/New_York'),/9:14/);
   assert.match(receiptLine(receipt,'Marte/Base'),/8:14/,'una zona inválida usa Chicago');
   assert.equal(receiptLine({folio:'TEC-ZZZZZZ'}),'','sin comprobante válido no hay línea');
-  const labels={note:'Nota guardada',add:'Alta guardada',appointment:'Cita agendada',move:'Cita movida',cancel:'Cita borrada',result:'Resultado guardado',email:'Correo enviado'};
+  const labels={note:'Nota guardada',add:'Alta guardada',appointment:'Cita agendada',move:'Cita movida',cancel:'Cita borrada',result:'Resultado guardado',email:'Correo enviado',crm:'Ficha actualizada'};
   assert.deepEqual([...receiptKinds].sort(),Object.keys(labels).sort());
   for (const [kind,label] of Object.entries(labels)) assert.ok(receiptLine(makeReceipt({kind,contact:'Ana',proof:'x',at})).includes(label));
 });
