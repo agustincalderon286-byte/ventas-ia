@@ -50,6 +50,7 @@ import { PLANS, createPlanMeter, planForPrice, planSummary, voiceLimitMessage, d
 import { createProactive, registerProactive } from "./src/coach-proactive.js";
 import { createSellerMemory, registerSellerMemory } from "./src/coach-memory.js";
 import { createSalesGuide } from "./src/coach-sales-guide.js";
+import { createLeadersGuide } from "./src/coach-leaders.js";
 import { createKnowledgeRefresh } from "./src/coach-knowledge-refresh.js";
 import * as sitioRoyalPrestige from "./scripts/fetch-royalprestige-site-knowledge.js";
 import { createLiveRecordReader } from "./src/coach-live-records.js";
@@ -23354,6 +23355,7 @@ const encuestaVentas = cargarJSON("./src/data/Encuesta_intelijente");
 // Auditoría 6-dic-2026: se quitaron la bitácora de clientes reales de 2020–21, la demo de Ecuador y los datos de Redfin.
 // Ningún prompt debe llevar datos de clientes ni de otros negocios.
 const guiaVentasCoach = createSalesGuide();
+const guiaLideresCoach = createLeadersGuide();
 const recetasRoyalPrestige = cargarJSON("./src/data/recetas_royal_prestige");
 const especificacionesRoyalPrestige = cargarJSON("./src/data/especificasiones_royal_prestige");
 const opcionesPagoRoyalPrestige = cargarJSON("./src/data/royalprestige_pagos_site.json");
@@ -24431,7 +24433,8 @@ GUIA DE PRECIOS PARA CHEF:
 function construirContextoEstaticoCoach(pregunta, history = []) {
   let context = buildCoachKnowledgeContext(pregunta, { history });
   // Cierres, objeciones, plan de negocio, reclutamiento y citas: la guía del equipo (nunca va al chef público).
-  const guia = guiaVentasCoach(pregunta);
+  // Y lo que enseñan los líderes de Master Legacy Talk (quién es quién y lecciones con el enlace al minuto).
+  const guia = guiaVentasCoach(pregunta) + guiaLideresCoach(pregunta);
   if (guia) context = (context.includes("No se encontró evidencia suficiente") ? "" : context) + guia;
   // Product codes, sizes and model numbers are not monetary amounts.
   if (!classifyCoachQuestion(pregunta).price || !/^\s*\d+(?:\.\d+)?\s*$|\$\s*\d+|\bbase\s+(?:de\s+)?\d+/i.test(pregunta)) return context;
