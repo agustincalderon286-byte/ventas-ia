@@ -57,7 +57,7 @@ function fixture(extra={}) {
     planDependencies:{plans:memoryPlans(),sheets,sheetTools:createCoachSheetTools({google:sheetsGoogle}),now:()=>now,
       interpret:async t=>t===queue?{kind:'plan',operations:['call']}:t===sale?{kind:'plan',operations:['postSale'],salesPeriod:'week'}:{kind:'none'}},...extra});
   const empty=()=>null;
-  const hooks={app,scopeCoachChat,runCoachConnectedAgent,requireCoachActivo:active,limpiarCoachHealthSurveyActiveContext:empty,
+  const hooks={app,scopeCoachChat,practiceState:()=>null,obtenerHistorialConversacionMemoria:()=>[],runCoachConnectedAgent,requireCoachActivo:active,limpiarCoachHealthSurveyActiveContext:empty,
     limpiarCoachProgram414ActiveContext:empty,limpiarCoachDecisionContext:empty,limpiarCoachOrderCalcContext:empty,limpiarCoachDemoOutcomeContext:empty,limpiarCoachDemoEventPrompt:empty,
     asegurarSesionRedisCargada:empty,obtenerCoachContextoSesion:empty,validarLimiteUsoCoach:()=>({allowed:true}),marcarSesionActiva:empty,
     limpiarMemoriaSesiones:empty,guardarMensajeRaw:async entry=>audit.push(entry),console:{error:e=>{throw e;}}};

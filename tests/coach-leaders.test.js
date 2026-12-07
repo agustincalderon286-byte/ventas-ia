@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { createLeadersGuide, LEADERS_RULES } from '../src/coach-leaders.js';
+import { createLeadersGuide, practiceState, LEADERS_RULES, LEADERS_USE, LEADERS_LIVE, LEADERS_PRACTICE, LEADERS_EVALUATE } from '../src/coach-leaders.js';
 
 const lesson = (autor, tema, titulo, extra = {}) => ({ id: autor + titulo, tema, titulo, que_hacer: 'Haz ' + titulo.toLowerCase() + '.',
   frase_exacta: '', autor, enlace: 'https://www.youtube.com/watch?v=abc&t=60s', video: 'https://www.youtube.com/watch?v=abc',
@@ -43,9 +43,89 @@ test('por tema elige las mejores lecciones, no más de dos por líder, y marca l
 test('las reglas mandan sobre las charlas y la guía llega a todas las conversaciones del Coach', () => {
   assert.match(LEADERS_RULES, /no reglas oficiales[\s\S]*nunca una promesa[\s\S]*otro país[\s\S]*telemarketing llama y confirma/);
   const server = fs.readFileSync(new URL('../server.js', import.meta.url), 'utf8');
-  assert.match(server, /const guia = guiaVentasCoach\(pregunta\) \+ guiaLideresCoach\(pregunta\);/);
+  assert.match(server, /const guia = guiaVentasCoach\(pregunta\) \+ guiaLideresCoach\(pregunta, \{ history \}\);/);
   const real = JSON.parse(fs.readFileSync(new URL('../src/data/master_legacy_talk.json', import.meta.url), 'utf8'));
   assert.ok(real.lecciones.length > 1000 && real.personas.length > 50);
   for (const item of real.lecciones.slice(0, 300)) assert.match(item.enlace, /^https:\/\/www\.youtube\.com\/watch\?v=[\w-]{11}(&t=\d+s)?$/);
   assert.ok(createLeadersGuide()('¿Quién es Adrián Olmedo?').includes('Adrián Olmedo'));
+});
+
+// Bloque 2 (Muse/TEC): el Coach usa a los líderes por su cuenta.
+test('en una pregunta general de ventas, las lecciones llegan con la orden de usarlas: frase lista, quién lo enseña, pregunta y enlace', () => {
+  const text = guide('Después de la demo el cliente me dice "lo voy a pensar". ¿Qué le digo?');
+  assert.match(text, /LECCIONES:\n[\s\S]*No las necesita se las merece/);
+  assert.ok(text.includes(LEADERS_USE));
+  assert.ok(text.trimEnd().endsWith(LEADERS_LIVE), 'la forma de usarlas es lo último que lee el Coach');
+  assert.match(LEADERS_USE, /no des un consejo genérico/);
+  assert.match(LEADERS_USE, /frase lista para decir, entre «»/);
+  assert.match(LEADERS_USE, /quién lo enseña/);
+  assert.match(LEADERS_USE, /pregunta corta que el vendedor le puede hacer al cliente/);
+  assert.match(LEADERS_USE, /enlace al minuto/);
+  assert.match(LEADERS_USE, /Si ninguna encaja[\s\S]*no fuerces una cita/);
+  // Con el cliente enfrente, corto y con la frase primero.
+  assert.match(LEADERS_LIVE, /menos de 60 palabras\. Primero la frase lista para decir/);
+  assert.ok(guide('estoy en la demo y me dice que está caro').includes(LEADERS_LIVE));
+  assert.equal(guide('¿Cómo manejo la objeción de que está caro?').includes(LEADERS_LIVE), false);
+  // Preguntar quién es alguien, sin lecciones que usar, no trae la orden.
+  const alone = createLeadersGuide({ load: () => ({ ...data, lecciones: [] }) });
+  assert.equal(alone('¿Quién es Laura Olmedo?').includes(LEADERS_USE), false);
+});
+
+test('práctica: el Coach hace de cliente, el tema se conserva y a la tercera respuesta o al pedirlo, evalúa con la charla del líder', () => {
+  const user = content => ({ role: 'user', content }), coach = content => ({ role: 'assistant', content });
+  const start = 'Quiero practicar el cierre cuando me dicen que lo van a pensar';
+  assert.deepEqual(practiceState(start, []), { mode: 'practice', request: 'quiero practicar el cierre cuando me dicen que lo van a pensar' });
+  const first = guide(start, { history: [user(start)] });
+  assert.ok(first.trimEnd().endsWith(LEADERS_PRACTICE));
+  assert.equal(first.includes(LEADERS_USE), false, 'en el ensayo no se contesta con el consejo');
+  assert.match(LEADERS_PRACTICE, /haz de cliente\. Di una sola réplica corta/);
+  assert.match(LEADERS_PRACTICE, /No te contestes tú ni des consejos todavía/);
+
+  // La respuesta del vendedor no menciona el tema: se conserva el del pedido y siguen llegando las lecciones.
+  const history = [user(start), coach('Mire, está bonito, pero déjeme pensarlo.'), user('Entiendo, señora. ¿Qué es lo que le gustaría pensar?')];
+  assert.equal(practiceState(history.at(-1).content, history).mode, 'practice');
+  const second = guide(history.at(-1).content, { history });
+  assert.match(second, /LECCIONES:\n[\s\S]*No las necesita se las merece/);
+  assert.ok(second.trimEnd().endsWith(LEADERS_PRACTICE));
+
+  // Tercera respuesta: evaluación.
+  const long = [...history, coach('Pues el precio.'), user('¿Comparado con qué le parece alto?'), coach('Con lo que tengo.'), user('Usted no las necesita, se las merece.')];
+  assert.equal(practiceState(long.at(-1).content, long).mode, 'evaluate');
+  const graded = guide(long.at(-1).content, { history: long });
+  assert.ok(graded.trimEnd().endsWith(LEADERS_EVALUATE));
+  assert.match(graded, /LECCIONES:/);
+  assert.match(LEADERS_EVALUATE, /lo que hizo bien[\s\S]*Una sola cosa por mejorar[\s\S]*frase que enseña un líder[\s\S]*enlace al minuto/i);
+  assert.match(LEADERS_EVALUATE, /No pongas calificación con número ni prometas resultados/);
+
+  // Puede pedir la evaluación antes.
+  const early = [...history, coach('Pues el precio.'), user('evalúame')];
+  assert.equal(practiceState('evalúame', early).mode, 'evaluate');
+  // Después de evaluado, o pasado el ensayo, la conversación vuelve a lo normal.
+  assert.equal(practiceState('¿qué tengo mañana?', [...early, coach('Lo hiciste bien…'), user('¿qué tengo mañana?')]), null);
+  assert.equal(practiceState('otra cosa', [...long, coach('Evaluación…'), user('otra cosa')]), null);
+  // Hablar de «la práctica» o de «prácticas» no abre un ensayo.
+  for (const text of ['¿Qué prácticas recomiendan los líderes para prospectar?', 'En la práctica, ¿cómo cierro?', '¿Cómo manejo «está caro»?'])
+    assert.equal(practiceState(text, []), null, text);
+  for (const text of ['practiquemos el está caro', 'haz de cliente y dime que no tienes dinero', 'vamos a ensayar la demo', 'practica conmigo el cierre'])
+    assert.equal(practiceState(text, [])?.mode, 'practice', text);
+  // Un ensayo sin tema reconocible igual hace de cliente.
+  assert.equal(guide('haz de cliente', { history: [] }), '\n' + LEADERS_PRACTICE);
+});
+
+test('durante un ensayo, las respuestas del vendedor no se van al asistente de sus cuentas', () => {
+  const server = fs.readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  assert.match(server, /const ensayoAbierto = modoChat === "coach" && !\/\^TEC\[A-Z\]\+ \/\.test\(preguntaLimpia\) &&\s+Boolean\(practiceState\(preguntaLimpia, obtenerHistorialConversacionMemoria\(sessionId, 12\)\)\);/);
+  assert.match(server, /if \(modoChat === "coach" && !ensayoAbierto\) \{/);
+});
+
+test('la regla de respuestas cortas no apaga a los líderes ni al ensayo', async () => {
+  const { COACH_RESPONSE_STYLE, COACH_PROMPT_VERSION } = await import('../src/knowledge/coach-knowledge.js');
+  assert.match(COACH_RESPONSE_STYLE, /Excepción, líderes y práctica: si el contexto trae «CÓMO USAR LAS LECCIONES»[\s\S]*sigue esa forma completa[\s\S]*el enlace no cuenta en el límite de palabras/);
+  assert.match(COACH_RESPONSE_STYLE, /«MODO PRÁCTICA» o «EVALUACIÓN DE LA PRÁCTICA», sigue ese modo/);
+  // Los títulos que nombra la regla son los mismos que llegan con las lecciones.
+  assert.ok(LEADERS_USE.startsWith('CÓMO USAR LAS LECCIONES'));
+  assert.ok(LEADERS_PRACTICE.startsWith('MODO PRÁCTICA'));
+  assert.ok(LEADERS_EVALUATE.startsWith('EVALUACIÓN DE LA PRÁCTICA'));
+  // Versión nueva: las respuestas genéricas guardadas antes no se reutilizan.
+  assert.equal(COACH_PROMPT_VERSION, 'tec-consultation-v12-leaders-use');
 });

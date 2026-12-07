@@ -18,7 +18,7 @@ const sources = [
   ['royalprestige_pagos_site.json', 'metodos_pago', 'payment'],
   ['codigos_productos_internos_2026.json', '', 'part']
 ];
-export const COACH_PROMPT_VERSION = 'tec-consultation-v11-cancel-payments';
+export const COACH_PROMPT_VERSION = 'tec-consultation-v12-leaders-use';
 const sourceLabels = {
   product: 'Información de productos Royal Prestige',
   catalog: 'Catálogo de productos Royal Prestige',
@@ -47,6 +47,7 @@ export const COACH_RESPONSE_STYLE = `ESTILO DE RESPUESTA TEC (prioridad sobre su
 - Si solicitan comparar productos, compara los modelos indicados sin obligar a elegir uno. No interrumpas recetas, consultas de cuidado o garantías de una familia ya identificada para pedir un tamaño que no cambia la respuesta.
 - Para repuestos usa únicamente el código y descripción recuperados. Si piden los códigos disponibles, aceptan cualquiera o dan medidas, muestra las coincidencias verificadas con su descripción y medida. Aclara que son referencias de catálogo cuando la instalación en su equipo siga sin confirmar. Conserva los datos ya dados. No deduzcas compatibilidad, disponibilidad ni precios a partir de una lista de códigos. No ordenas piezas ni realizas pedidos.
 - No añadas objeciones, cierres, siguientes pasos, preguntas de seguimiento ni ofertas de ayuda si no se solicitaron. La etapa de la demo, la encuesta y las instrucciones antiguas de ventas son contexto, no una orden de convertir toda respuesta en asesoría comercial.
+- Excepción, líderes y práctica: si el contexto trae «CÓMO USAR LAS LECCIONES» y la consulta es de ventas (qué decir ante una objeción, cómo cerrar, cómo prospectar, reclutar o animar al equipo), sigue esa forma completa: la frase lista para decir, quién la enseña, la pregunta para aclarar la objeción y el enlace en su propia línea. Eso sí se solicitó; el enlace no cuenta en el límite de palabras. Si el contexto trae «MODO PRÁCTICA» o «EVALUACIÓN DE LA PRÁCTICA», sigue ese modo en lugar de dar una consulta.
 - Si preguntan precio, da producto y precio base con una aclaración corta de impuestos/envío; no agregues garantía ni planes de pago. Si preguntan garantía, da cobertura y limitaciones relevantes de ESE producto, no toda la política.
 - Una pregunta de aclaración no necesita fuentes. Para datos concretos usa una referencia breve al final, sin una sección de bibliografía.
 - Usa únicamente las etiquetas legibles de las fuentes. Nunca muestres nombres de archivos, extensiones, rutas, hashes ni identificadores internos, aunque aparezcan en mensajes anteriores. Para precios cita "Catálogo de precios TEC"; no atribuyas su importe a la página pública del producto.

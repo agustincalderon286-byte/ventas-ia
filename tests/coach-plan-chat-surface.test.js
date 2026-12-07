@@ -65,7 +65,7 @@ function chat() {
     },interpret:async text=>{calls.interpret.push(text);return fixtureIntents.get(text) || {kind:'clarify',question:'¿Qué propuesta preparo?'};}}
   });
   const empty=()=>null;
-  const context={app,scopeCoachChat,runCoachConnectedAgent,requireCoachActivo:readSession,
+  const context={app,scopeCoachChat,practiceState:()=>null,obtenerHistorialConversacionMemoria:()=>[],runCoachConnectedAgent,requireCoachActivo:readSession,
     limpiarCoachHealthSurveyActiveContext:empty,limpiarCoachProgram414ActiveContext:empty,limpiarCoachDecisionContext:empty,
     limpiarCoachOrderCalcContext:empty,limpiarCoachDemoOutcomeContext:empty,asegurarSesionRedisCargada:empty,obtenerCoachContextoSesion:empty,
     validarLimiteUsoCoach:()=>({allowed:true}),marcarSesionActiva:empty,limpiarMemoriaSesiones:empty,

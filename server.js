@@ -51,7 +51,7 @@ import { PLANS, createPlanMeter, planForPrice, planSummary, voiceLimitMessage, d
 import { createProactive, registerProactive } from "./src/coach-proactive.js";
 import { createSellerMemory, registerSellerMemory } from "./src/coach-memory.js";
 import { createSalesGuide } from "./src/coach-sales-guide.js";
-import { createLeadersGuide } from "./src/coach-leaders.js";
+import { createLeadersGuide, practiceState } from "./src/coach-leaders.js";
 import { createKnowledgeRefresh } from "./src/coach-knowledge-refresh.js";
 import * as sitioRoyalPrestige from "./scripts/fetch-royalprestige-site-knowledge.js";
 import { createLiveRecordReader } from "./src/coach-live-records.js";
@@ -24529,7 +24529,7 @@ function construirContextoEstaticoCoach(pregunta, history = []) {
   let context = buildCoachKnowledgeContext(pregunta, { history });
   // Cierres, objeciones, plan de negocio, reclutamiento y citas: la guía del equipo (nunca va al chef público).
   // Y lo que enseñan los líderes de Master Legacy Talk (quién es quién y lecciones con el enlace al minuto).
-  const guia = guiaVentasCoach(pregunta) + guiaLideresCoach(pregunta);
+  const guia = guiaVentasCoach(pregunta) + guiaLideresCoach(pregunta, { history });
   if (guia) context = (context.includes("No se encontró evidencia suficiente") ? "" : context) + guia;
   // Product codes, sizes and model numbers are not monetary amounts.
   if (!classifyCoachQuestion(pregunta).price || !/^\s*\d+(?:\.\d+)?\s*$|\$\s*\d+|\bbase\s+(?:de\s+)?\d+/i.test(pregunta)) return context;
@@ -34937,7 +34937,11 @@ app.post("/chat", async (req, res) => {
         return finishChatResponse({respuesta:demoCloseText(visitClose)});
       }
     }
-    if (modoChat === "coach") {
+    // Ensayo abierto (el vendedor pidió practicar y el Coach hace de cliente): sus respuestas son parte del ensayo,
+    // no encargos para el asistente de sus cuentas. Los botones (TECPLAN…) siguen su camino normal.
+    const ensayoAbierto = modoChat === "coach" && !/^TEC[A-Z]+ /.test(preguntaLimpia) &&
+      Boolean(practiceState(preguntaLimpia, obtenerHistorialConversacionMemoria(sessionId, 12)));
+    if (modoChat === "coach" && !ensayoAbierto) {
       // Cada herramienta que usa el asistente se muestra al vendedor («Revisando tu calendario…») para que no espere en silencio.
       const privateReply = await runCoachConnectedAgent({ req, auth: coachAuth, sessionId, text: preguntaLimpia,
         onStatus: message => sendChatStreamEvent("status", { message }) });

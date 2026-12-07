@@ -36,6 +36,41 @@ export const LEADERS_RULES = 'LECCIONES DE LOS LÍDERES (Master Legacy Talk; exp
   'Lo marcado como de otro país no aplica igual en Estados Unidos. Respeta siempre cómo trabaja el equipo: el telemarketing llama y confirma las citas, el vendedor no les escribe por WhatsApp a los clientes y los pedidos van en Royal One. ' +
   'Si una lección trae «ojo», respétalo.';
 
+// Cómo se usan las lecciones (Bloque 2 del plan Muse/TEC): el Coach llegaba a tenerlas y aun así contestaba genérico.
+export const LEADERS_USE = 'CÓMO USAR LAS LECCIONES: si la pregunta es de ventas (objeción, cierre, demo, citas, prospectar, reclutar, equipo o ánimo) y alguna lección encaja, no des un consejo genérico. ' +
+  '1) Empieza con una frase lista para decir, entre «», tomada de la lección que mejor encaja: su frase exacta si la trae; si no, una fiel a lo que enseña. ' +
+  '2) Di en pocas palabras quién lo enseña («así lo enseña Adrián Olmedo»). ' +
+  '3) Añade una pregunta corta que el vendedor le puede hacer al cliente para aclarar qué hay detrás de la objeción. ' +
+  '4) Termina con el enlace al minuto de esa lección, solo en su propia línea. ' +
+  'Usa una lección, o dos si de verdad suman; no copies la lista. Si ninguna encaja con lo que pregunta, contesta con la guía del equipo y no fuerces una cita.';
+export const LEADERS_LIVE = 'EL VENDEDOR ESTÁ CON EL CLIENTE AHORA: contesta en menos de 60 palabras. Primero la frase lista para decir; después la pregunta para aclarar la objeción; al final, en una línea, quién lo enseña y el enlace.';
+export const LEADERS_PRACTICE = 'MODO PRÁCTICA (el vendedor pidió ensayar): haz de cliente. Di una sola réplica corta y realista con la objeción o la situación que pidió, y espera su respuesta. ' +
+  'No te contestes tú ni des consejos todavía. Sigue como cliente, subiendo un poco la dificultad en cada turno. Si te pide que lo evalúes, sal del papel y evalúalo. No cites todavía las lecciones: son para la evaluación.';
+export const LEADERS_EVALUATE = 'EVALUACIÓN DE LA PRÁCTICA: sal del papel de cliente y evalúa lo que el vendedor respondió en el ensayo. ' +
+  '1) Lo que hizo bien, con sus propias palabras. 2) Una sola cosa por mejorar. 3) La frase que enseña un líder para ese momento, entre «», con su nombre. ' +
+  '4) El enlace al minuto de esa charla, solo en su propia línea, para que la vea. No pongas calificación con número ni prometas resultados. Al final ofrece repetir el ensayo.';
+
+const PRACTICE = /\bpracti(?:car|quemos|camos)\b|(?<!\b(?:la|las|una|de|buena|mala) )\bpractica (?:conmigo|esto|esta|este|la|el|mi|una|un)\b|\bensay(?:ar|emos|amos)\b|\b(?:un|el|mi|otro) ensayo\b|\b(?:haz|hazla|hazle|haga|juega|actua) de (?:cliente|prospecto|clienta)|\bjuego de roles?\b|\brole ?play|\bsimul(?:a|emos|ar)\b|\bentrename\b/;
+const END_PRACTICE = /\bevalua|\bcalifica|\bcomo (?:lo hice|me fue|estuve|voy)\b|\bque tal (?:lo hice|estuve)\b|\bterminamos\b|\bya termine\b|\bhasta aqui\b|\bfin (?:del|de la) (?:ensayo|practica)\b/;
+const LIVE = /\b(?:estoy|ando|sigo) (?:en|con) (?:la|una|el|un|mi) (?:demo|demostracion|cita|cliente|clienta|visita|presentacion)|\bme (?:acaba de decir|esta diciendo|dice|dijo|contesto|salio con)\b|\bahorita\b|\bque le (?:digo|contesto|respondo)\b/;
+const PRACTICE_TURNS = 3;
+
+// En qué momento del ensayo va la conversación: null si no hay ensayo abierto.
+// history: los mensajes de la conversación ({role, content}); puede traer o no la pregunta actual al final.
+export function practiceState(question, history = []) {
+  const said = (Array.isArray(history) ? history : []).filter(turn => turn?.role === 'user').map(turn => normalizeLeaderText(turn.content));
+  const current = normalizeLeaderText(question);
+  if (said.at(-1) !== current) said.push(current);
+  let start = -1;
+  for (let i = said.length - 1; i >= 0; i--) if (PRACTICE.test(said[i]) && !END_PRACTICE.test(said[i])) { start = i; break; }
+  if (start < 0) return null;
+  const answers = said.slice(start + 1);
+  if (!answers.length) return { mode: 'practice', request: said[start] };
+  // Ya se evaluó antes, o el ensayo quedó atrás: la conversación volvió a lo normal.
+  if (answers.slice(0, -1).some(text => END_PRACTICE.test(text)) || answers.length > PRACTICE_TURNS) return null;
+  return { mode: END_PRACTICE.test(current) || answers.length === PRACTICE_TURNS ? 'evaluate' : 'practice', request: said[start] };
+}
+
 function tokens(text) { return new Set(normalizeLeaderText(text).split(' ').filter(word => word.length > 3)); }
 
 export function createLeadersGuide({ load = read } = {}) {
@@ -99,12 +134,15 @@ export function createLeadersGuide({ load = read } = {}) {
     person.perfil + ' Charlas: ' + (person.charlas || []).slice(0, 4).map(talk => talk.titulo + ' (' + talk.video + ')').join('; ');
 
   // El texto que se agrega al contexto del Coach, o '' si la pregunta no toca a los líderes ni sus temas.
-  return function leadersGuideFor(question) {
-    const found = findPeople(question);
-    const topics = topicsFor(question);
-    if (!found.length && !topics.length) return '';
+  return function leadersGuideFor(question, { history = [] } = {}) {
+    // En un ensayo, el tema lo fijó el mensaje que lo pidió («practiquemos el está caro»); las respuestas del vendedor no lo cambian.
+    const practice = practiceState(question, history);
+    const subject = practice ? practice.request + ' ' + question : question;
+    const found = findPeople(subject);
+    const topics = topicsFor(subject);
+    if (!found.length && !topics.length) return practice ? '\n' + (practice.mode === 'evaluate' ? LEADERS_EVALUATE : LEADERS_PRACTICE) : '';
     const authors = found.map(person => person.nombre);
-    const lessons = pickLessons(question, { topics, authors });
+    const lessons = pickLessons(subject, { topics, authors });
     const blocks = [];
     if (found.length) blocks.push('QUIÉN ES:\n' + found.slice(0, 3).map(personLine).join('\n'));
     if (lessons.length) blocks.push('LECCIONES:\n' + lessons.map(lessonLine).join('\n'));
@@ -112,6 +150,10 @@ export function createLeadersGuide({ load = read } = {}) {
       const talks = [...new Map(lessons.map(lesson => [lesson.charla, lesson])).values()].slice(0, 4);
       blocks.push('CHARLAS RECOMENDADAS:\n' + talks.map(lesson => '- ' + lesson.charla + ' — ' + lesson.video).join('\n'));
     }
-    return blocks.length ? '\n' + LEADERS_RULES + '\n' + blocks.join('\n') : '';
+    if (!blocks.length) return practice ? '\n' + (practice.mode === 'evaluate' ? LEADERS_EVALUATE : LEADERS_PRACTICE) : '';
+    // La forma de usarlas va al final, pegada a las lecciones: es lo último que lee el Coach antes de contestar.
+    const use = practice ? (practice.mode === 'evaluate' ? LEADERS_EVALUATE : LEADERS_PRACTICE)
+      : lessons.length ? LEADERS_USE + (LIVE.test(normalizeLeaderText(question)) ? '\n' + LEADERS_LIVE : '') : '';
+    return '\n' + LEADERS_RULES + '\n' + blocks.join('\n') + (use ? '\n' + use : '');
   };
 }
