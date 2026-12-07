@@ -307,7 +307,7 @@ test('el servidor conecta el escritorio: rutas, asistente, revisión de las 7:30
   const source = fs.readFileSync(new URL('../server.js', import.meta.url), 'utf8');
   assert.match(source, /const coachDesk = createDesk\(\{ key: personalConnectionsConfig\.key \}\);/);
   assert.match(source, /registerDesk\(app, \{ desk: coachDesk, requireActive: requireCoachActivo, search: searchCoachKnowledge,/);
-  assert.match(source, /deskDependencies: \{ desk: coachDesk, catalog: \{ search: searchCoachKnowledge \}, leaders: \{ lessons: tema => guiaLideresCoach\.lessons\(tema\) \},/);
+  assert.match(source, /deskDependencies: \{ desk: coachDesk, catalog: \{ search: searchCoachKnowledge \}, leaders: \{ lessons: tema => guiaLideresCoach\.lessons\(tema\), asks: texto => guiaLideresCoach\.asks\(texto\) \},/);
   assert.match(source, /record: \(owner, items, status, user\) => coachPreviewAllowed\(user\?\.email\) \? coachDesk\.activity\.record\(owner, coachReviewEntry\(items, status\)\) : false,/);
   assert.match(source, /phoneAllowed: at => coachNoticeAllowed\(chosen, at\)/);
   assert.match(source, /await coachProactive\.tick\(active\);\n  await repasoNocturnoDelCoach\(active\.filter\(user => coachPreviewAllowed\(user\.email\)\)\);/);

@@ -4,9 +4,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import express from 'express';
-import { createSellerAgent, sellerInstructions, previewRules, previewSellers, inPreview, catalogOnly } from '../src/coach-agent-seller.js';
+import { createSellerAgent, sellerInstructions, previewRules, previewSellers, inPreview, catalogOnly, leaderOnly } from '../src/coach-agent-seller.js';
 import { connectionConfig } from '../src/coach-connections.js';
-import { createLeadersGuide, LEADERS_USE, LEADERS_PRACTICE, LEADERS_RULES } from '../src/coach-leaders.js';
+import { createLeadersGuide, LEADERS_USE, LEADERS_PRACTICE, LEADERS_RULES, LEADERS_WHO } from '../src/coach-leaders.js';
 import { createDesk, registerDesk, DESK_PATH } from '../src/coach-desk.js';
 
 const ZONE = 'America/Chicago', NOW = Date.parse('2026-11-24T21:30:00Z'), owner = 'o1';
@@ -56,12 +56,12 @@ test('el asistente de una cuenta sin vista previa no recibe las herramientas ni 
   }
 });
 
-test('las instrucciones de siempre no cambian sin la vista previa, y con ella solo se agregan las tres nuevas', () => {
+test('las instrucciones de siempre no cambian sin la vista previa, y con ella solo se agregan las cuatro nuevas', () => {
   const base = { name: 'Ana', zone: ZONE, now: NOW };
   const plain = sellerInstructions(base), full = sellerInstructions({ ...base, preview: true });
   assert.equal(full.replace(previewRules, ''), plain);
-  assert.equal(previewRules.trim().split('\n').length, 3);
-  assert.match(previewRules, /^\n- Cerrar la visita con una frase:[^\n]+\n- Antes de salir:[^\n]+\n- Avisos, metas y materiales se guardan en TEC[^\n]+$/);
+  assert.equal(previewRules.trim().split('\n').length, 4);
+  assert.match(previewRules, /^\n- Cerrar la visita con una frase:[^\n]+\n- Antes de salir:[^\n]+\n- Avisos, metas y materiales se guardan en TEC[^\n]+\n- Líderes: [^\n]+pasar_al_coach[^\n]+$/);
 });
 
 test('sin vista previa, «ficha de garantía» o «antes de salir» siguen el camino de siempre', () => {
@@ -70,7 +70,7 @@ test('sin vista previa, «ficha de garantía» o «antes de salir» siguen el ca
   assert.equal(catalogOnly(text, { desk: false }), true, 'sin ella lo contesta el Coach de consejos, como antes');
   assert.equal(catalogOnly('¿Cuánto cuesta la sartén de 10 pulgadas?', { desk: false }), true);
   const connections = fs.readFileSync(new URL('../src/coach-connections.js', import.meta.url), 'utf8');
-  assert.match(connections, /catalogOnly\(args\.text,\{desk:inPreview\(config,args\.auth\?\.user\?\.email\)\}\)/);
+  assert.match(connections, /const preview=inPreview\(config,args\.auth\?\.user\?\.email\);\n[^\n]+catalogOnly\(args\.text,\{desk:preview\}\)\) return null;/);
 });
 
 test('los líderes: sin vista previa las lecciones van como antes, sin la forma nueva ni el ensayo', () => {
@@ -128,4 +128,83 @@ test('el servidor pone el candado en cada punto nuevo', () => {
   assert.match(plan, /const preview=Boolean\(inPilot\(config\.previewPilot\)\);/);
   assert.match(plan, /if \(activity && preview\) await/);
   assert.match(plan, /view\(s,revision,prefix,\{report:preview\}\)/);
+});
+
+// Lo que Agustín vio en su teléfono el 6-dic-2026: «¿Sabes quién es Adrián Olmedo?» → «¿De tus contactos o de tu Hoja TEC?»,
+// y «si el cliente me dice que está caro, ¿qué le digo?» → una respuesta fija, sin la lección de ningún líder.
+test('preguntar por un líder con su nombre lo contesta el Coach con su ficha, no el asistente de las cuentas', () => {
+  const guide = createLeadersGuide();
+  for (const text of ['Sabes quien es adrian olmedo', 'Saves quien es laura olmedo?', '¿Qué dice Adrián Olmedo del cierre?', '¿Conoces a César Olmedo?',
+    '¿Quiénes son los líderes de Master Legacy?', 'Es un vendedor de royal prestige de master legacy']) {
+    assert.equal(guide.asks(text), true, text);
+    assert.equal(leaderOnly(text, guide.asks), true, text);
+  }
+  // Un nombre que no es de un líder, o un pedido sobre sus cuentas aunque el nombre coincida, sigue con el asistente.
+  for (const text of ['¿Quién es Juan Pérez?', 'Agenda una cita con Laura Olmedo mañana', 'Llama a Adrián Olmedo', '¿Quién es mi cliente Laura Olmedo?',
+    'Hazme una tarjeta de cierre con frases de Adrián Olmedo', 'Laura Olmedo quiere la sartén de 10', '¿Qué tengo hoy?', '']) {
+    assert.equal(leaderOnly(text, guide.asks), false, text);
+  }
+  assert.equal(leaderOnly('Sabes quien es adrian olmedo', undefined), false, 'sin la guía de líderes no se desvía nada');
+  assert.equal(leaderOnly('Sabes quien es adrian olmedo', () => { throw new Error('falló'); }), false);
+});
+
+test('la ficha del líder llega con la orden de presentarlo, y solo en la vista previa', () => {
+  const guide = createLeadersGuide();
+  const full = guide('Sabes quien es adrian olmedo'), plain = guide('Sabes quien es adrian olmedo', { enhanced: false });
+  assert.match(full, /QUIÉN ES:\n- Adrián Olmedo — Master Premier Network Leader/);
+  assert.ok(full.includes(LEADERS_WHO));
+  assert.match(LEADERS_WHO, /No le preguntes dónde escuchó el nombre ni si es uno de sus contactos/);
+  assert.match(LEADERS_WHO, /No inventes datos que no estén en la ficha/);
+  assert.ok(plain.includes('QUIÉN ES:') && !plain.includes(LEADERS_WHO) && !plain.includes(LEADERS_USE));
+  assert.match(guide('Saves quien es laura olmedo?'), /- Laura Olmedo — Master de Territorio/);
+  // Una objeción sin nombre de líder no trae esa orden.
+  assert.ok(!guide('El cliente dice que está caro, ¿qué le digo?').includes(LEADERS_WHO));
+});
+
+test('el desvío de los líderes y el de «está caro» están puestos solo para la vista previa', () => {
+  const connections = fs.readFileSync(new URL('../src/coach-connections.js', import.meta.url), 'utf8');
+  assert.match(connections, /if \(preview && !\/\^TEC\[A-Z\]\+ \/\.test\(args\.text \|\| ''\) && !body\?\.coachDraftFocus && !body\?\.coachQuestionFocus && leaderOnly\(args\.text,deskDependencies\.leaders\?\.asks\)\) return null;/);
+  const server = fs.readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  assert.match(server, /asks: texto => guiaLideresCoach\.asks\(texto\)/);
+  // Con una venta abierta, «¿qué le digo?» ya no cae en la respuesta fija cuando un líder enseña cómo contestarlo.
+  assert.match(server, /const leccionDeLider = coachVistaPrevia && Boolean\(guiaLideresCoach\(preguntaLimpia\)\);\n      const turboQuickReply = !leccionDeLider && !teamChatQuestion && COACH_TURBO_MODE/);
+  const guide = createLeadersGuide();
+  for (const text of ['Si el ciente me dice que esta caro que le digo', 'Me dice que lo va a pensar, ¿qué le digo?']) {
+    const lessons = guide(text);
+    assert.ok(lessons.includes(LEADERS_USE), text);
+    assert.match(lessons, /https:\/\//, 'trae el enlace al minuto');
+  }
+  // Una pregunta que ningún líder cubre conserva la respuesta rápida de siempre.
+  assert.equal(guide('dame un guion'), '');
+});
+
+test('en el chat completo: con vista previa la pregunta por un líder ni siquiera llega al asistente; sin ella todo sigue igual', async () => {
+  const { randomBytes } = await import('node:crypto');
+  const { registerCoachConnections } = await import('../src/coach-connections.js');
+  const key = randomBytes(32), id = 'test-seller', mail = 'vendedor@example.invalid';
+  const auth = { user: { _id: id, email: mail, name: 'Vendedor Ficticio' }, session: { tokenHash: 'hash-de-sesion' } };
+  const guide = createLeadersGuide();
+  const build = previewEmails => {
+    const seen = { runs: 0 };
+    const agent = registerCoachConnections({ get() {}, post() {} }, {
+      config: { ...connectionConfig({ COACH_CONNECTIONS_PILOT_EMAILS: mail, COACH_AGENT_LOOP_EMAILS: mail, COACH_PREVIEW_EMAILS: previewEmails }), key, ready: true, calendarReady: true },
+      requireActive: async () => auth, switched: () => false, readSheetsSession: async () => auth,
+      store: { findById: () => ({ lean: async () => null }) }, gmail: {},
+      deskDependencies: { leaders: { lessons: topic => guide.lessons(topic), asks: text => guide.asks(text) } },
+      agentDependencies: {
+        memory: { load: async () => null, save: async () => 'rev' }, plans: { load: async () => null }, budget: { allow: async () => true, charge: async () => 0 },
+        consent: { accepted: async () => new Date() }, reviewLog: null,
+        run: async () => { seen.runs++; return { text: '¿Te refieres a alguien de tus contactos o de tu Hoja TEC?', trace: [], steps: 1, usage: { inputTokens: 1, cachedInputTokens: 0, outputTokens: 1 } }; } } });
+    const ask = text => agent({ req: { body: { coachPlanVersion: 1, accountId: id, coachTimeZone: ZONE, mode: 'coach' } }, auth, sessionId: 'conversacion-1', text });
+    return { ask, seen };
+  };
+  const on = build(mail);
+  assert.equal(await on.ask('Sabes quien es adrian olmedo'), null, 'lo contesta el Coach, que sí tiene la ficha');
+  assert.equal(await on.ask('Saves quien es laura olmedo?'), null);
+  assert.equal(on.seen.runs, 0);
+  await on.ask('Agenda una cita con Laura Olmedo mañana a las 5');
+  assert.equal(on.seen.runs, 1, 'un encargo sobre sus cuentas sí llega al asistente');
+  const off = build('');
+  await off.ask('Sabes quien es adrian olmedo');
+  assert.equal(off.seen.runs, 1, 'sin vista previa, igual que antes');
 });

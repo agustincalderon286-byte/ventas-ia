@@ -9,7 +9,7 @@ import {createAssistantLog} from './coach-chat-review.js';
 import {createPostSaleReader} from './coach-postsale.js';
 import {createConversationPlan} from './coach-conversation-plan.js';
 import {agentConnectionReader,sellerAgentModel} from './coach-agent-pilot.js';
-import {catalogOnly,createSellerAgent,loopSellers,previewSellers,inPreview} from './coach-agent-seller.js';
+import {catalogOnly,leaderOnly,createSellerAgent,loopSellers,previewSellers,inPreview} from './coach-agent-seller.js';
 import {chatConnectRequest,chatConnectReturn,sendChatConnectPage} from './coach-chat-connect.js';
 import {createAgentTools, agentTools} from './coach-agent-tools.js';
 import {runAgentLoop} from './coach-agent-loop.js';
@@ -396,7 +396,10 @@ export function registerCoachConnections(app, { requireActive, switched, config 
     }
     // Precios, productos y garantías sin otra acción: ningún asistente de conexiones los contesta (no tienen el
     // catálogo). Se devuelve null para que responda el Coach con el catálogo oficial.
-    if (!/^TEC(?:PLAN|PERSON|ROUTE) /.test(args.text || '') && catalogOnly(args.text,{desk:inPreview(config,args.auth?.user?.email)})) return null;
+    const preview=inPreview(config,args.auth?.user?.email);
+    if (!/^TEC(?:PLAN|PERSON|ROUTE) /.test(args.text || '') && catalogOnly(args.text,{desk:preview})) return null;
+    // «¿Sabes quién es Adrián Olmedo?»: los líderes de Master Legacy Talk los conoce el Coach, no este asistente (vista previa).
+    if (preview && !/^TEC[A-Z]+ /.test(args.text || '') && !body?.coachDraftFocus && !body?.coachQuestionFocus && leaderOnly(args.text,deskDependencies.leaders?.asks)) return null;
     const planFocused = body?.coachPlanVersion === 1 && body.coachPlanPending && body.coachQuestionFocus === 'plan';
     const direct = directDraftInput(body,args.text);
     if (direct && !(direct.literal && planFocused)) {

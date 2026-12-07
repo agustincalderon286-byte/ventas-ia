@@ -25972,7 +25972,7 @@ registerDesk(app, { desk: coachDesk, requireActive: requireCoachActivo, search: 
   } });
 const runCoachConnectedAgent = registerCoachConnections(app, {
   agentDependencies: { memoryFor: owner => coachMemory.promptFor(owner), activity: coachDesk.activity },
-  deskDependencies: { desk: coachDesk, catalog: { search: searchCoachKnowledge }, leaders: { lessons: tema => guiaLideresCoach.lessons(tema) },
+  deskDependencies: { desk: coachDesk, catalog: { search: searchCoachKnowledge }, leaders: { lessons: tema => guiaLideresCoach.lessons(tema), asks: texto => guiaLideresCoach.asks(texto) },
     proactiveOn: email => coachProactiveAllowed({ email }) },
   // A WhatsApp request carries its own seller session (src/coach-wa-agent.js); web requests use the cookie.
   readSheetsSession: waAwareSession(req => obtenerCoachAuth(req)),
@@ -35220,7 +35220,10 @@ ${construirContextoPerfilCoachPrompt(coachProfileDoc, coachAnalyticsDoc)}
       activeHealthSurveyContext = activeHealthSurveyContextFromBody || null;
       activeProgram414Context = activeProgram414ContextFromBody || null;
 
-      const turboQuickReply = !teamChatQuestion && COACH_TURBO_MODE && /(?:dame|quiero|necesito).*guion|que (?:le )?digo/i.test(preguntaLimpia) && !isCoachKnowledgeQuestion(preguntaLimpia)
+      // Vista previa: si un líder enseña cómo contestar eso («está caro», «lo voy a pensar»), responde el Coach con su
+      // lección (frase lista, quién la enseña y el enlace) en vez de la respuesta fija.
+      const leccionDeLider = coachVistaPrevia && Boolean(guiaLideresCoach(preguntaLimpia));
+      const turboQuickReply = !leccionDeLider && !teamChatQuestion && COACH_TURBO_MODE && /(?:dame|quiero|necesito).*guion|que (?:le )?digo/i.test(preguntaLimpia) && !isCoachKnowledgeQuestion(preguntaLimpia)
         ? construirCoachTurboReply({
             question: preguntaLimpia,
             activeDemoStage,

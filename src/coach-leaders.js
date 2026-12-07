@@ -43,6 +43,9 @@ export const LEADERS_USE = 'CÓMO USAR LAS LECCIONES: si la pregunta es de venta
   '3) Añade una pregunta corta que el vendedor le puede hacer al cliente para aclarar qué hay detrás de la objeción. ' +
   '4) Termina con el enlace al minuto de esa lección, solo en su propia línea. ' +
   'Usa una lección, o dos si de verdad suman; no copies la lista. Si ninguna encaja con lo que pregunta, contesta con la guía del equipo y no fuerces una cita.';
+// «¿Sabes quién es Adrián Olmedo?»: el Coach lo presenta con su ficha en vez de preguntar de dónde salió el nombre.
+export const LEADERS_WHO = 'CÓMO PRESENTAR A UN LÍDER: si pregunta quién es o si lo conoces, contesta que sí y preséntalo en dos o tres frases con lo que dice su ficha (nivel, de dónde es y qué enseña). ' +
+  'No le preguntes dónde escuchó el nombre ni si es uno de sus contactos. Ofrece una de sus charlas con su enlace, solo en su propia línea. No inventes datos que no estén en la ficha.';
 export const LEADERS_LIVE = 'EL VENDEDOR ESTÁ CON EL CLIENTE AHORA: contesta en menos de 60 palabras. Primero la frase lista para decir; después la pregunta para aclarar la objeción; al final, en una línea, quién lo enseña y el enlace.';
 export const LEADERS_PRACTICE = 'MODO PRÁCTICA (el vendedor pidió ensayar): haz de cliente. Di una sola réplica corta y realista con la objeción o la situación que pidió, y espera su respuesta. ' +
   'No te contestes tú ni des consejos todavía. Sigue como cliente, subiendo un poco la dificultad en cada turno. Si te pide que lo evalúes, sal del papel y evalúalo. No cites todavía las lecciones: son para la evaluación.';
@@ -54,6 +57,9 @@ const PRACTICE = /\bpracti(?:car|quemos|camos)\b|(?<!\b(?:la|las|una|de|buena|ma
 const END_PRACTICE = /\bevalua|\bcalifica|\bcomo (?:lo hice|me fue|estuve|voy)\b|\bque tal (?:lo hice|estuve)\b|\bterminamos\b|\bya termine\b|\bhasta aqui\b|\bfin (?:del|de la) (?:ensayo|practica)\b/;
 const LIVE = /\b(?:estoy|ando|sigo) (?:en|con) (?:la|una|el|un|mi) (?:demo|demostracion|cita|cliente|clienta|visita|presentacion)|\bme (?:acaba de decir|esta diciendo|dice|dijo|contesto|salio con)\b|\bahorita\b|\bque le (?:digo|contesto|respondo)\b/;
 const PRACTICE_TURNS = 3;
+// Preguntas por un líder: quién es, qué enseña, sus charlas.
+const ASKS_LEADER = /\bquien(?:es)? (?:es|son|era|fue)\b|\bconoces\b|\bsabes (?:de|quien|quienes|algo)\b|\bque (?:dice|dijo|ensena|recomienda|opina|aconseja|hace)\b|\b(?:hablame|cuentame|platicame) de\b|\bcomo (?:cierra|vende|recluta|prospecta|asocia|le hace)\b|\bcharlas?\b|\bvideos?\b|\bconferencias?\b|\blider(?:es)?\b|\bmaster legacy\b|\bmlt\b/;
+const ABOUT_MLT = /\bmaster legacy\b|\bmlt\b/;
 const MATERIAL = /\bcronometro\b|\bmis materiales\b/;
 
 // En qué momento del ensayo va la conversación: null si no hay ensayo abierto.
@@ -141,7 +147,12 @@ export function createLeadersGuide({ load = read } = {}) {
     return pickLessons(question, { topics: topics.length ? topics : ['cierre', 'objeciones'], authors: [] });
   };
   // El texto que se agrega al contexto del Coach, o '' si la pregunta no toca a los líderes ni sus temas.
-  return Object.assign(leadersGuideFor, { lessons });
+  // ¿El mensaje pregunta por un líder con su nombre («¿sabes quién es Laura Olmedo?») o por los de Master Legacy Talk?
+  const asks = question => {
+    const q = normalizeLeaderText(question);
+    return ASKS_LEADER.test(q) && (ABOUT_MLT.test(q) || findPeople(question).length > 0);
+  };
+  return Object.assign(leadersGuideFor, { lessons, asks });
   // enhanced: la forma nueva (frase lista, quién lo enseña, práctica con evaluación). Sin ella, las lecciones van como antes.
   function leadersGuideFor(question, { history = [], enhanced = true } = {}) {
     // En un ensayo, el tema lo fijó el mensaje que lo pidió («practiquemos el está caro»); las respuestas del vendedor no lo cambian.
@@ -162,7 +173,7 @@ export function createLeadersGuide({ load = read } = {}) {
     if (!blocks.length) return practice ? '\n' + (practice.mode === 'evaluate' ? LEADERS_EVALUATE : LEADERS_PRACTICE) : '';
     // La forma de usarlas va al final, pegada a las lecciones: es lo último que lee el Coach antes de contestar.
     const use = practice ? (practice.mode === 'evaluate' ? LEADERS_EVALUATE : LEADERS_PRACTICE)
-      : enhanced && lessons.length ? LEADERS_USE + (LIVE.test(normalizeLeaderText(question)) ? '\n' + LEADERS_LIVE : '') : '';
+      : enhanced ? [found.length ? LEADERS_WHO : '', lessons.length ? LEADERS_USE + (LIVE.test(normalizeLeaderText(question)) ? '\n' + LEADERS_LIVE : '') : ''].filter(Boolean).join('\n') : '';
     return '\n' + LEADERS_RULES + '\n' + blocks.join('\n') + (use ? '\n' + use : '');
   }
 }

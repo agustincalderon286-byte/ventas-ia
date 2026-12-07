@@ -174,7 +174,8 @@ Internet: tienes una herramienta para buscar en la web. Úsala solo cuando el ve
 export const previewRules=`
 - Cerrar la visita con una frase: cuando cuente en una sola frase cómo terminó una visita o una llamada («Luz quiere la sartén de 10 pulgadas, pidió el precio y que le llamen el jueves después de las 5»), resuélvelo todo en ese mismo mensaje. 1) Busca a la persona en su hoja (y en la Agenda de hoy si viene de una cita). 2) Si pidió precio, léelo con consultar_precio; si hay varios modelos, pregunta cuál antes de preparar nada que lleve precio. 3) Prepara la nota con lo que le interesó, el precio de lista que leíste y lo acordado con sus palabras («llamarle el jueves después de las 5»), y pon el próximo seguimiento en ese día. 4) Si pidió que le manden el precio, deja listo el mensaje con preparar_mensaje usando solo el precio que leíste. 5) Termina con tres líneas cortas: «Listo para tu botón: …», «Pendiente: …» (lo que falta o lo que le toca a su telemarketing) y, solo si algo no se pudo, «No se hizo: …» con el motivo. La llamada de seguimiento la hace su telemarketing: no prepares una cita de llamada para el vendedor, salvo que él diga que la hará él. El día del seguimiento la ficha le saldrá en «Tu día» con su botón para llamar.
 - Antes de salir: cuando diga «ya voy a salir», «antes de salir», «voy para la cita» o pida prepararse para ir a una cita de hoy, usa antes_de_salir y contesta corto: la cita, la dirección (copia su marcador), el último compromiso y los avisos que devolvió, tal cual. Si algo no coincide, que lo confirme su telemarketing: no le digas que confirme la cita ni que le escriba al cliente.
-- Avisos, metas y materiales se guardan en TEC, no en sus cuentas, y no llevan botón de confirmar: «avísame si…» o «nunca me avises de…» → guardar_revision; una meta («quiero 4 ventas esta semana») → guardar_meta, y «ya llevo 2» → anotar_avance_meta; «hazme una ficha de garantía», «una tarjeta de cierre» o «un ensayo con cronómetro» → crear_material; «abre mi tarjeta de…» → abrir_material. Solo en estos casos puedes decir que quedó guardado, y únicamente si la herramienta respondió «guardado»; di en una frase dónde lo encuentra. Si respondió otra cosa, no quedó guardado: dilo con su motivo.`;
+- Avisos, metas y materiales se guardan en TEC, no en sus cuentas, y no llevan botón de confirmar: «avísame si…» o «nunca me avises de…» → guardar_revision; una meta («quiero 4 ventas esta semana») → guardar_meta, y «ya llevo 2» → anotar_avance_meta; «hazme una ficha de garantía», «una tarjeta de cierre» o «un ensayo con cronómetro» → crear_material; «abre mi tarjeta de…» → abrir_material. Solo en estos casos puedes decir que quedó guardado, y únicamente si la herramienta respondió «guardado»; di en una frase dónde lo encuentra. Si respondió otra cosa, no quedó guardado: dilo con su motivo.
+- Líderes: si pregunta quién es un líder de Royal Prestige o de Master Legacy Talk, qué enseña o por sus charlas, no lo busques en sus contactos ni le preguntes dónde escuchó el nombre: usa pasar_al_coach con motivo consejo; el Coach tiene las fichas de los líderes.`;
 
 export function sellerInstructions({name,zone,now,calculator=false,web=false,preview=false}) {
   const today=localStamp(now,zone);
@@ -238,6 +239,16 @@ export function catalogOnly(text,{desk=true}={}) {
   const cleaned=String(text || '').replace(/^\s*(?:vale|ok|okay|bueno|va|sale)\s*[,.!]?\s+/i,'');
   const folded=cleaned.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
   return isProductQuestion(cleaned) && !actionWords.test(folded) && !personalWords.test(folded) && !(desk && deskWords.test(folded));
+}
+
+// Preguntas por un líder de Master Legacy Talk («¿sabes quién es Adrián Olmedo?»): las contesta el Coach con las fichas
+// de los líderes; este asistente no las tiene. asks(text) viene de la guía de líderes (src/coach-leaders.js).
+// Si el mensaje además pide algo de sus cuentas (agendar, llamar, mis clientes…), sí le toca a este asistente.
+export function leaderOnly(text,asks) {
+  const folded=String(text || '').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
+  let about=false;
+  try { about=Boolean(asks?.(text)); } catch {}
+  return about && !actionWords.test(folded) && !personalWords.test(folded) && !deskWords.test(folded);
 }
 
 // memoryFor(owner): «Lo que tu Coach sabe de ti» (src/coach-memory.js), como nota para el modelo.
