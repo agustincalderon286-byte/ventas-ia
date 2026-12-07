@@ -91,7 +91,7 @@ import { createSupportMailer, registerAudiobookSupport } from "./src/tec-audiobo
 import { createTecMailer, createAudioAccountMailer } from "./src/tec-mail.js";
 import { createPublicChefModels, registerPublicChef } from "./src/tec-chef-public.js";
 import { CHEF_PRIVATE_PILOT, createChefModels, registerTecChef } from "./src/tec-chef.js";
-import { TEC_CHAT_MODEL } from "./src/tec-chat-model.js";
+import { TEC_CHAT_MODEL, chatModelFor } from "./src/tec-chat-model.js";
 import { productSearch, retailProducts, retailIndex } from "./src/knowledge/product-catalog.js";
 import { COACH_CONSULTATION_PROMPT, applyCoachResponseStyle, buildCoachKnowledgeContext, classifyCoachQuestion, isCoachKnowledgeQuestion, searchCoachKnowledge, coachKnowledgeCacheKey, warmCoachKnowledge, getCoachKnowledgeDirectReply, applyLiveCoachSources, currentCoachSourceDocument } from "./src/knowledge/coach-knowledge.js";
 import {
@@ -35445,6 +35445,8 @@ CONSULTA DEL COACH:
     const cacheHistory = modoChat === "coach"
       ? [...coachCatalogHistory, { role: "user", content: preguntaLimpia }]
       : obtenerHistorialConversacionMemoria(sessionId, Math.min(historyLimit, 6));
+    // Prueba de Terra: solo las cuentas de COACH_TERRA_EMAILS; el resto sigue con Luna.
+    const modeloChat = modoChat === "coach" ? chatModelFor(coachAuth?.user?.email) : TEC_CHAT_MODEL;
     const aiCacheOptions = {
       mode: modoChat,
       scope:
@@ -35469,7 +35471,9 @@ CONSULTA DEL COACH:
         activeProgram414Context,
         activeOrderCalcContext,
         activeDecisionContext,
-        activeDemoOutcomeContext
+        activeDemoOutcomeContext,
+        // Cada modelo guarda sus propias respuestas: con Terra nunca sale una respuesta guardada de Luna.
+        ...(modeloChat !== TEC_CHAT_MODEL ? { modeloChat } : {})
       }
     };
     const directKnowledgeReply = modoChat === "coach" && !teamChatQuestion ? getCoachKnowledgeDirectReply(preguntaLimpia, { history: cacheHistory }) : "";
@@ -35495,7 +35499,7 @@ CONSULTA DEL COACH:
       const [contexto, historialPrompt] = await Promise.all([contextoPromise, historialPromptPromise]);
 
       const openAiPayload = {
-        model: TEC_CHAT_MODEL, reasoning_effort: "low",
+        model: modeloChat, reasoning_effort: "low",
         messages: [
           { role: "system", content: construirPromptModo(modoChat) },
           { role: "system", content: modoPrompt },
@@ -35524,14 +35528,25 @@ CONSULTA DEL COACH:
         sendChatStreamEvent("status", { message: "Pensando..." });
       }
 
-      const response = await fetch("https://api.openai.com/v1/chat/completions", {
+      const pedirModeloChat = payload => fetch("https://api.openai.com/v1/chat/completions", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${process.env.OPENAI_API_KEY}`
         },
-        body: JSON.stringify(openAiPayload)
+        body: JSON.stringify(payload)
       });
+      const inicioModeloChat = Date.now();
+      let response = await pedirModeloChat(openAiPayload);
+      if (modeloChat !== TEC_CHAT_MODEL) {
+        // Para comparar Terra con Luna: cuánto tarda en empezar a contestar (sin texto ni datos del vendedor).
+        console.info("[modelo] " + modeloChat + " empezó a contestar en " + (Date.now() - inicioModeloChat) + " ms; estado " + response.status);
+        // Si el modelo de prueba falla, ese mismo mensaje lo contesta Luna: la prueba nunca deja al vendedor sin respuesta.
+        if (!response.ok) {
+          console.warn("[modelo] " + modeloChat + " no respondió (" + response.status + "); contesta " + TEC_CHAT_MODEL);
+          response = await pedirModeloChat({ ...openAiPayload, model: TEC_CHAT_MODEL });
+        }
+      }
 
       if (!response.ok) {
         const rawError = await response.text().catch(() => "");
