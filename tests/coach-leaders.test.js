@@ -129,3 +129,21 @@ test('la regla de respuestas cortas no apaga a los líderes ni al ensayo', async
   // Versión nueva: las respuestas genéricas guardadas antes no se reutilizan.
   assert.equal(COACH_PROMPT_VERSION, 'tec-consultation-v12-leaders-use');
 });
+
+// «¿Qué sabes de Master Legacy?» o «¿quiénes son los líderes?»: antes no llegaba nada sin nombre ni tema (7-dic-2026).
+test('una pregunta general por Master Legacy o por los líderes trae el resumen del canal y va al Coach', async () => {
+  const { LEADERS_OVERVIEW_USE } = await import('../src/coach-leaders.js');
+  const guide = createLeadersGuide();
+  for (const q of ['¿Qué sabes de Master Legacy Talk?', '¿Quiénes son los líderes más famosos de Royal Prestige?', '¿Conoces el MLT?']) {
+    const text = guide(q);
+    assert.match(text, /MASTER LEGACY TALK \(lo que sabes\)[\s\S]*LÍDERES CON MÁS CHARLAS:\n- [\s\S]*aparece en \d+ charlas/, q);
+    assert.ok(text.trimEnd().endsWith(LEADERS_OVERVIEW_USE), q);
+    assert.equal(guide.asks(q), true, q);
+  }
+  assert.match(LEADERS_OVERVIEW_USE, /No digas que no tienes la información/);
+  // Con un tema, además del resumen llegan las lecciones de ese tema.
+  assert.match(guide('¿Conoces Master Legacy? ¿Qué enseñan sobre reclutar?'), /MASTER LEGACY TALK[\s\S]*LECCIONES:\n- \[reclutamiento\]/);
+  // Lo que no es de los líderes sigue sin traer nada.
+  assert.equal(guide('Dame una receta de pollo'), '');
+  assert.equal(guide.asks('¿Qué tengo mañana en mi agenda?'), false);
+});

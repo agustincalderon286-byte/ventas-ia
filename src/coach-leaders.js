@@ -46,6 +46,10 @@ export const LEADERS_USE = 'CÓMO USAR LAS LECCIONES: si la pregunta es de venta
 // «¿Sabes quién es Adrián Olmedo?»: el Coach lo presenta con su ficha en vez de preguntar de dónde salió el nombre.
 export const LEADERS_WHO = 'CÓMO PRESENTAR A UN LÍDER: si pregunta quién es o si lo conoces, contesta que sí y preséntalo en dos o tres frases con lo que dice su ficha (nivel, de dónde es y qué enseña). ' +
   'No le preguntes dónde escuchó el nombre ni si es uno de sus contactos. Ofrece una de sus charlas con su enlace, solo en su propia línea. No inventes datos que no estén en la ficha.';
+// «¿Qué sabes de Master Legacy?» o «¿quiénes son los líderes?»: antes no llegaba nada si no había nombre ni tema.
+export const LEADERS_OVERVIEW_USE = 'CÓMO HABLAR DE MASTER LEGACY TALK: si pregunta qué es, qué sabes o quiénes son los líderes, contesta que sí lo conoces con este resumen: qué es en una frase, ' +
+  'cuántas charlas y lecciones tienes, tres a cinco líderes destacados con su nivel, y una o dos charlas recomendadas con su enlace, cada enlace en su propia línea. ' +
+  'Termina ofreciendo buscar un tema (cierre, objeciones, reclutar, novatos…) o un líder. No digas que no tienes la información.';
 export const LEADERS_LIVE = 'EL VENDEDOR ESTÁ CON EL CLIENTE AHORA: contesta en menos de 60 palabras. Primero la frase lista para decir; después la pregunta para aclarar la objeción; al final, en una línea, quién lo enseña y el enlace.';
 export const LEADERS_PRACTICE = 'MODO PRÁCTICA (el vendedor pidió ensayar): haz de cliente. Di una sola réplica corta y realista con la objeción o la situación que pidió, y espera su respuesta. ' +
   'No te contestes tú ni des consejos todavía. Sigue como cliente, subiendo un poco la dificultad en cada turno. Si te pide que lo evalúes, sal del papel y evalúalo. No cites todavía las lecciones: son para la evaluación.';
@@ -60,6 +64,8 @@ const PRACTICE_TURNS = 3;
 // Preguntas por un líder: quién es, qué enseña, sus charlas.
 const ASKS_LEADER = /\bquien(?:es)? (?:es|son|era|fue)\b|\bconoces\b|\bsabes (?:de|quien|quienes|algo)\b|\bque (?:dice|dijo|ensena|recomienda|opina|aconseja|hace)\b|\b(?:hablame|cuentame|platicame) de\b|\bcomo (?:cierra|vende|recluta|prospecta|asocia|le hace)\b|\bcharlas?\b|\bvideos?\b|\bconferencias?\b|\blider(?:es)?\b|\bmaster legacy\b|\bmlt\b/;
 const ABOUT_MLT = /\bmaster legacy\b|\bmlt\b/;
+// Preguntas por los líderes en general, sin nombre («¿quiénes son los líderes de Royal Prestige?», «los masters más famosos»).
+const GENERAL_LEADERS = /\blideres? (?:de royal|mas (?:famosos|conocidos|importantes)|famosos|top)\b|\blos (?:masters?|premiers?|grandes lideres|lideres)\b|\bque lideres\b|\bcuales lideres\b/;
 const MATERIAL = /\bcronometro\b|\bmis materiales\b/;
 
 // En qué momento del ensayo va la conversación: null si no hay ensayo abierto.
@@ -106,7 +112,8 @@ export function createLeadersGuide({ load = read } = {}) {
   }
 
   function topicsFor(question) {
-    const q = normalizeLeaderText(question);
+    // «Master Legacy», «los líderes» o «los masters» nombran el canal o a la gente: no son un tema (plan de negocio, liderazgo).
+    const q = normalizeLeaderText(question).replace(/\bmaster legacy(?: talk)?\b|\bmlt\b|\b(?:los|las|que|cuales|unos|sus|esos) (?:lideres|masters|premiers)\b|\blideres (?:de royal(?: prestige)?|mas (?:famosos|conocidos|importantes)|famosos|top)\b/g, ' ');
     return TOPICS.filter(([, pattern]) => pattern.test(q)).map(([topic]) => topic);
   }
 
@@ -150,8 +157,22 @@ export function createLeadersGuide({ load = read } = {}) {
   // ¿El mensaje pregunta por un líder con su nombre («¿sabes quién es Laura Olmedo?») o por los de Master Legacy Talk?
   const asks = question => {
     const q = normalizeLeaderText(question);
-    return ASKS_LEADER.test(q) && (ABOUT_MLT.test(q) || findPeople(question).length > 0);
+    return ASKS_LEADER.test(q) && (ABOUT_MLT.test(q) || GENERAL_LEADERS.test(q) || findPeople(question).length > 0);
   };
+  // Resumen del canal para preguntas generales: qué es, cifras, líderes con más charlas y las mejores charlas.
+  function overview() {
+    const { metadata = {}, personas = [], lecciones = [] } = ensure();
+    const leaders = personas.filter(person => person.perfil && !/no distribuidor/i.test(person.nivel || ''))
+      .sort((a, b) => (b.charlas || []).length - (a.charlas || []).length).slice(0, 8)
+      .map(person => '- ' + person.nombre + ' — ' + [person.nivel, person.ciudad_pais].filter(Boolean).join(' · ') + ' (aparece en ' + (person.charlas || []).length + ' charlas). ' + String(person.perfil).split(/(?<=\.)\s/)[0]);
+    const talks = [...new Map(lecciones.filter(lesson => lesson.nota_charla >= 5 && lesson.aplica_eeuu)
+      .map(lesson => [lesson.charla, lesson])).values()].slice(0, 6)
+      .map(lesson => '- ' + lesson.charla + ' — ' + lesson.autor + ' · ' + lesson.video);
+    return 'MASTER LEGACY TALK (lo que sabes): canal de YouTube de la comunidad de Master y Premier Network Leaders de Royal Prestige, donde los líderes cuentan su historia y su método. ' +
+      'Tienes ' + (metadata.charlas || 0) + ' charlas (2020–2026), ' + (metadata.lecciones || lecciones.length) + ' lecciones con su minuto y ' + (metadata.personas || personas.length) + ' líderes. ' +
+      'Sobre todo enseñan liderazgo, reclutamiento, novatos, retención y mentalidad; también cierre y objeciones.\nLÍDERES CON MÁS CHARLAS:\n' + leaders.join('\n') +
+      (talks.length ? '\nCHARLAS MUY RECOMENDADAS:\n' + talks.join('\n') : '');
+  }
   return Object.assign(leadersGuideFor, { lessons, asks });
   // enhanced: la forma nueva (frase lista, quién lo enseña, práctica con evaluación). Sin ella, las lecciones van como antes.
   function leadersGuideFor(question, { history = [], enhanced = true } = {}) {
@@ -160,10 +181,15 @@ export function createLeadersGuide({ load = read } = {}) {
     const subject = practice ? practice.request + ' ' + question : question;
     const found = findPeople(subject);
     const topics = topicsFor(subject);
+    const q = normalizeLeaderText(question);
+    // Pregunta general por el canal o por los líderes, sin un nombre: va el resumen.
+    const general = !practice && !found.length && (ABOUT_MLT.test(q) || (GENERAL_LEADERS.test(q) && ASKS_LEADER.test(q)));
+    if (general && !topics.length) return '\n' + LEADERS_RULES + '\n' + overview() + '\n' + LEADERS_OVERVIEW_USE;
     if (!found.length && !topics.length) return practice ? '\n' + (practice.mode === 'evaluate' ? LEADERS_EVALUATE : LEADERS_PRACTICE) : '';
     const authors = found.map(person => person.nombre);
     const lessons = pickLessons(subject, { topics, authors });
     const blocks = [];
+    if (general) blocks.push(overview());
     if (found.length) blocks.push('QUIÉN ES:\n' + found.slice(0, 3).map(personLine).join('\n'));
     if (lessons.length) blocks.push('LECCIONES:\n' + lessons.map(lessonLine).join('\n'));
     if (WANTS_TALK.test(normalizeLeaderText(question)) && lessons.length) {
