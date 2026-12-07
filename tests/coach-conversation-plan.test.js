@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createConversationPlan} from '../src/coach-conversation-plan.js';
+import {createConversationPlan,closingReport} from '../src/coach-conversation-plan.js';
 import {readFollowup,followupTime} from '../src/coach-followup-input.js';
 
 const start='La que me refirió Rosa quiere que le marque el viernes. Anótalo y déjame un correo para confirmar la llamada.';
@@ -17,7 +17,7 @@ const resolve={
   'Cámbialo al jueves a las seis de la tarde':{kind:'revise',operations:[],schedule:'jueves a las seis de la tarde'},
   '¿Cómo vendo mejor?':{kind:'none'}
 };
-function fixture() {
+function fixture({activity=null}={}) {
   const docs=new Map(),writes=[], prepared=[],checks=[],grants={a:'sa',r:'sr'};
   const now=Date.parse('2026-11-21T15:00:00Z');
   let seq=0,expired=false,conflict=false,failOnce=false,noProof=false;
@@ -28,7 +28,7 @@ function fixture() {
   };
   const contacts=(owner)=>Array.from({length:14},(_,i)=>({fullName:i===0?'Luisa':i===1?'María':'Persona '+i,
     host:'Rosa',key:owner+i,email:'ficticio'+i+'@example.com',identityKey:owner+i,sheetTitle:'4 en 14',row:4+i,reason:'Se venció el seguimiento.'}));
-  const runner=createConversationPlan({config:{sheetsPilot:['a@example.com','r@example.com']},plans,now:()=>now,
+  const runner=createConversationPlan({config:{sheetsPilot:['a@example.com','r@example.com']},plans,now:()=>now,activity,
     readSession:async req=>req.auth,switched:req=>req.switched,interpret:async t=>resolve[t] || {kind:'none'},
     sheets:{access:async owner=>({token:'t',grant:grants[owner],spreadsheetId:'w'+owner}),current:async (owner,g)=>g===grants[owner]},
     sheetTools:{
@@ -139,4 +139,34 @@ test('una acción que no se hizo lo dice con su motivo, nunca en silencio',async
   const partial=await f.click('a',button(s,'apply','note,appointment'));
   assert.match(partial.respuesta,/Sin comprobante todavía\. Reintenta\./);
   assert.equal(partial.respuesta.match(/Comprobante TEC-/g).length,1);
+});
+
+// Bloque 2 (Muse/TEC): «Lo que aprobaste» y el cierre en tres partes.
+test('cada botón que el vendedor confirma queda en «Lo que aprobaste»: con comprobante si se hizo, con el motivo si no',async()=>{
+  const log=[];
+  const f=fixture({activity:{record:async(owner,entry)=>{log.push([owner,entry]);return true;}}});
+  f.fail();
+  const r=await review(f),s=await f.ask('a',choose,r.coachPlanPending);
+  const partial=await f.click('a',button(s,'apply','note,appointment'));
+  assert.deepEqual(log.map(([owner,entry])=>[owner,entry.type,entry.status,entry.title]),
+    [['a','aprobado','hecho','Nota guardada · Luisa'],['a','aprobado','pendiente','Sin comprobante · Luisa']]);
+  assert.match(log[0][1].summary,/^Comprobante TEC-[0-9A-F]{6} · Nota guardada · Luisa · 4 en 14, fila 4 · /);
+  assert.equal(log[1][1].summary,'Reintenta.');
+  // El cierre dice las tres cosas por separado.
+  assert.match(partial.respuesta,/Guardado: Nota en Sheets \(TEC-[0-9A-F]{6}\)\.\nNo se hizo: Cita personal \(sin comprobante\)\. El motivo está arriba\./);
+  const done=await f.click('a',button(partial,'apply','appointment'));
+  assert.deepEqual(log.at(-1)[1].title,'Cita agendada · Luisa');
+  assert.equal(log.length,3,'la nota ya guardada no se vuelve a anotar');
+  assert.match(done.respuesta,/Guardado: Nota en Sheets \(TEC-[0-9A-F]{6}\), Cita personal \(TEC-[0-9A-F]{6}\)\.\nPendiente de tu botón: Correo\.|Guardado: Nota en Sheets \(TEC-[0-9A-F]{6}\), Cita personal \(TEC-[0-9A-F]{6}\)\./);
+  // Si el registro falla, la confirmación no se cae.
+  const broken=fixture({activity:{record:async()=>{throw new Error('sin base');}}});
+  const r2=await review(broken),s2=await broken.ask('a',choose,r2.coachPlanPending);
+  assert.match((await broken.click('a',button(s2,'apply','note,appointment'))).respuesta,/Comprobante TEC-/);
+});
+test('el cierre en tres partes solo aparece cuando hay más de una acción',()=>{
+  const receipt={folio:'TEC-ABC123'};
+  assert.equal(closingReport({ops:['note'],steps:{note:{status:'saved',receipt}}}),'');
+  assert.equal(closingReport({ops:['note','appointment','email'],sendEmail:true,steps:{note:{status:'saved',receipt},appointment:{status:'blocked'},email:{status:'ready'}}}),
+    'Guardado: Nota en Sheets (TEC-ABC123).\nPendiente de tu botón: Correo.\nNo se hizo: Cita personal. El motivo está arriba.');
+  assert.equal(closingReport({ops:['note','email'],steps:{note:{status:'saved',receipt},email:{status:'ready'}}}),'Guardado: Nota en Sheets (TEC-ABC123).','un correo sin permiso de envío no espera botón');
 });

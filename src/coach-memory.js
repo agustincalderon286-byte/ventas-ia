@@ -13,7 +13,7 @@ export const MEMORY_KINDS = ['meta', 'equipo', 'zona', 'forma_de_trabajar', 'dif
 const MAX_FACTS = 150;
 const MAX_TEXT = 160;
 
-const schema = new mongoose.Schema({ _id: String, sealed: String, paused: Boolean, revision: Number, updatedAt: Date }, { versionKey: false });
+const schema = new mongoose.Schema({ _id: String, sealed: String, paused: Boolean, revision: Number, updatedAt: Date, tidiedDay: String, tidiedRevision: Number }, { versionKey: false });
 const Store = mongoose.models.CoachSellerMemory || mongoose.model('CoachSellerMemory', schema);
 
 // Fuera teléfonos, correos y enlaces aunque el modelo los ponga.
@@ -42,6 +42,55 @@ export const extractInstructions = [
   'Casi siempre no hay nada nuevo: entonces devuelve las tres listas vacías.'
 ].join('\n');
 
+// ---------- Repaso de la noche ----------
+// Cada noche el Coach ordena lo que sabe del vendedor: junta lo repetido y quita lo que un dato más nuevo ya corrigió.
+// Nunca agrega nada: de noche no hay conversación de dónde aprender.
+const foldFact = value => String(value ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9ñ ]+/g, ' ').replace(/\s+/g, ' ').trim();
+// Sin IA: dos datos iguales (sin contar mayúsculas ni acentos) o uno contenido en otro más completo del mismo tema.
+export function tidyFacts(facts) {
+  const kept = [];
+  let merged = 0;
+  for (const fact of [...facts].sort((a, b) => (b.at || 0) - (a.at || 0))) {
+    const text = foldFact(fact.text);
+    if (!text) { merged++; continue; }
+    const same = kept.findIndex(other => { const known = foldFact(other.text); return known === text || (other.kind === fact.kind && (known.includes(text) || text.includes(known))); });
+    if (same < 0) { kept.push(fact); continue; }
+    merged++;
+    // Se queda el más completo; si son iguales, el más nuevo (que ya está guardado).
+    if (text.length > foldFact(kept[same].text).length) kept[same] = { ...fact, at: Math.max(fact.at || 0, kept[same].at || 0) };
+  }
+  return { facts: kept.sort((a, b) => (a.at || 0) - (b.at || 0)), merged };
+}
+const tidySchema = {
+  type: 'object', additionalProperties: false, required: ['cambiar', 'borrar'],
+  properties: {
+    cambiar: { type: 'array', maxItems: 10, items: { type: 'object', additionalProperties: false, required: ['id', 'texto'], properties: { id: { type: 'string' }, texto: { type: 'string' } } } },
+    borrar: { type: 'array', maxItems: 20, items: { type: 'string' } }
+  }
+};
+export const tidyInstructions = [
+  'Eres la memoria del Coach de TEC. Es de noche y repasas lo que sabes de un vendedor de Royal Prestige para dejarlo ordenado.',
+  'Solo puedes hacer dos cosas, usando el id de cada dato: borrar un dato que repite a otro o que un dato más nuevo ya contradice (se queda el más nuevo), y cambiar el texto de un dato para juntar en él lo que decían dos que borras.',
+  'No agregues información que no esté en la lista, no inventes, no cambies cifras ni nombres, y no borres un dato solo porque es viejo.',
+  'Si la lista ya está ordenada, devuelve las dos listas vacías. Lo normal es que haya poco o nada que cambiar.'
+].join('\n');
+export function createOpenAiTidier({ apiKey = process.env.OPENAI_API_KEY, model = 'gpt-6-luna', fetcher = fetch } = {}) {
+  return async ({ facts }) => {
+    if (!apiKey) return null;
+    const response = await fetcher('https://api.openai.com/v1/chat/completions', {
+      method: 'POST', signal: AbortSignal.timeout(20000),
+      headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model, reasoning_effort: 'low', max_completion_tokens: 900,
+        response_format: { type: 'json_schema', json_schema: { name: 'repaso_memoria', strict: true, schema: tidySchema } },
+        messages: [{ role: 'system', content: tidyInstructions },
+          { role: 'user', content: 'Lo que sabes del vendedor (del más viejo al más nuevo):\n' + facts.map(fact => fact.id + ' [' + fact.kind + ']: ' + fact.text).join('\n') }] })
+    });
+    if (!response.ok) return null;
+    const body = await response.json().catch(() => null);
+    try { return JSON.parse(body?.choices?.[0]?.message?.content || 'null'); } catch { return null; }
+  };
+}
+
 // Antes de leer una conversación se quitan teléfonos, correos, enlaces y direcciones con número de calle.
 export function scrubForMemory(value) {
   return String(value ?? '').replace(/https?:\/\/\S+/g, '[enlace]').replace(/[^\s@]+@[^\s@]+\.[^\s@]+/g, '[correo]')
@@ -69,7 +118,7 @@ export function createOpenAiExtractor({ apiKey = process.env.OPENAI_API_KEY, mod
   };
 }
 
-export function createSellerMemory({ key, store = Store, extract = createOpenAiExtractor(), now = Date.now, log = console.warn }) {
+export function createSellerMemory({ key, store = Store, extract = createOpenAiExtractor(), tidier = createOpenAiTidier(), now = Date.now, log = console.warn }) {
   const aad = owner => 'coach-memory:' + owner;
   const open = (owner, doc) => {
     if (!doc?.sealed) return [];
@@ -143,7 +192,42 @@ export function createSellerMemory({ key, store = Store, extract = createOpenAiE
     await store.updateOne({ _id: String(owner) }, { $set: { paused: Boolean(paused), updatedAt: new Date(now()) } }, { upsert: true });
     return true;
   }
-  return { read, learn, promptFor, remove, clear, setPaused };
+  // El repaso: primero lo que se puede sin IA; después, si hay con qué, el modelo junta lo que dice lo mismo con otras
+  // palabras. Devuelve cuántos datos quedaron juntos o corregidos (0 si no hubo nada que ordenar).
+  async function tidy(owner) {
+    if (!ready() || !owner) return 0;
+    const current = await read(owner);
+    if (current.paused || current.facts.length < 2) return 0;
+    const first = tidyFacts(current.facts);
+    let facts = first.facts, changed = first.merged;
+    if (facts.length >= 6) {
+      let ops = null;
+      try { ops = await tidier({ facts: facts.map(({ id, text, kind }) => ({ id, text, kind })) }); } catch { ops = null; }
+      const ids = new Set(facts.map(fact => fact.id));
+      const drop = new Set((ops?.borrar || []).map(String).filter(id => ids.has(id)));
+      // Tope: en una noche no se borra más de la mitad; si el modelo pide más, no se le hace caso.
+      if (drop.size && drop.size <= Math.floor(facts.length / 2)) {
+        const edits = new Map((ops.cambiar || []).filter(item => ids.has(String(item?.id)) && !drop.has(String(item.id))).map(item => [String(item.id), cleanFact(item.texto)]));
+        facts = facts.filter(fact => !drop.has(fact.id)).map(fact => edits.get(fact.id) ? { ...fact, text: edits.get(fact.id), at: now() } : fact);
+        changed += drop.size;
+      }
+    }
+    if (!changed) return 0;
+    const saved = await write(owner, latest => latest.length === current.facts.length && latest.every((fact, index) => fact.id === current.facts[index].id && fact.text === current.facts[index].text) ? facts : null);
+    // Si el vendedor habló con el Coach mientras se repasaba, no se pisa lo nuevo: se deja para la noche siguiente.
+    return saved === facts ? changed : 0;
+  }
+
+  // Una vez por noche por vendedor, después de las 9:30 p. m. de su zona. `day` y `minutes` son de su hora local.
+  async function nightly(owner, { day, minutes }) {
+    if (!ready() || !owner || minutes < 21 * 60 + 30) return { ran: false, changed: 0 };
+    const claimed = await store.updateOne({ _id: String(owner), sealed: { $exists: true }, tidiedDay: { $ne: day } }, { $set: { tidiedDay: day } });
+    if (!claimed?.modifiedCount) return { ran: false, changed: 0 };
+    try { return { ran: true, changed: await tidy(owner) }; }
+    catch (error) { log('[memoria] El repaso de la noche no terminó:', String(error?.name || 'error').slice(0, 40)); return { ran: true, changed: 0 }; }
+  }
+
+  return { read, learn, promptFor, remove, clear, setPaused, tidy, nightly };
 }
 
 export function registerSellerMemory(app, { memory, requireActive, switched = () => false }) {

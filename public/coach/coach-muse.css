@@ -188,3 +188,9 @@ html[data-tec-muse-style] .coach-app-body.tec-compact-page{padding-top:env(safe-
   html[data-tec-muse-style="true"] .coach-app-body.tec-compact-page .coach-float-panel.is-typing .coach-voice-hint,
   html[data-tec-muse-style="true"] .coach-app-body.tec-compact-page .coach-float-panel.is-typing .coach-live-call:not(.is-live){display:none!important}
 }
+
+/* Bloque 2: «Parar» mientras el Coach trabaja y preguntas en cola. */
+.coach-stop-button{border:1px solid #b3261e;background:#fff;color:#b3261e;border-radius:999px;padding:8px 14px;font-weight:700;font-size:.9rem;min-height:40px;cursor:pointer}
+.coach-stop-button:hover,.coach-stop-button:focus-visible{background:#fdecea}
+.coach-stop-button[hidden]{display:none}
+.coach-queued-note{display:block;margin-top:4px;color:#5b6b7a;font-size:.78rem;font-weight:600}

@@ -48,8 +48,9 @@ import { museStyleAllowed } from "./src/coach-chat-connect.js";
 import { marketingPilot } from "./src/coach-flyers.js";
 import { registerConnectHandoff, HANDOFF_SESSION_MS } from "./src/coach-connect-handoff.js";
 import { PLANS, createPlanMeter, planForPrice, planSummary, voiceLimitMessage, demoLimitMessage, seatLimitMessage } from "./src/coach-plans.js";
-import { createProactive, registerProactive } from "./src/coach-proactive.js";
+import { createProactive, registerProactive, localDay as coachLocalDay } from "./src/coach-proactive.js";
 import { createSellerMemory, registerSellerMemory } from "./src/coach-memory.js";
+import { createDesk, registerDesk, reviewEntry as coachReviewEntry, noticeLines as coachNoticeLines, noticeAllowed as coachNoticeAllowed } from "./src/coach-desk.js";
 import { createSalesGuide } from "./src/coach-sales-guide.js";
 import { createLeadersGuide, practiceState } from "./src/coach-leaders.js";
 import { createKnowledgeRefresh } from "./src/coach-knowledge-refresh.js";
@@ -92,7 +93,7 @@ import { createPublicChefModels, registerPublicChef } from "./src/tec-chef-publi
 import { CHEF_PRIVATE_PILOT, createChefModels, registerTecChef } from "./src/tec-chef.js";
 import { TEC_CHAT_MODEL } from "./src/tec-chat-model.js";
 import { productSearch, retailProducts, retailIndex } from "./src/knowledge/product-catalog.js";
-import { COACH_CONSULTATION_PROMPT, applyCoachResponseStyle, buildCoachKnowledgeContext, classifyCoachQuestion, isCoachKnowledgeQuestion, coachKnowledgeCacheKey, warmCoachKnowledge, getCoachKnowledgeDirectReply, applyLiveCoachSources, currentCoachSourceDocument } from "./src/knowledge/coach-knowledge.js";
+import { COACH_CONSULTATION_PROMPT, applyCoachResponseStyle, buildCoachKnowledgeContext, classifyCoachQuestion, isCoachKnowledgeQuestion, searchCoachKnowledge, coachKnowledgeCacheKey, warmCoachKnowledge, getCoachKnowledgeDirectReply, applyLiveCoachSources, currentCoachSourceDocument } from "./src/knowledge/coach-knowledge.js";
 import {
   buscarKnowledgeVectorial,
   construirContextoVectorial,
@@ -24537,6 +24538,18 @@ function construirContextoEstaticoCoach(pregunta, history = []) {
     construirCalculosPreciosCoach(pregunta);
 }
 
+// Lo que el vendedor ve mientras el Coach de consejos prepara la respuesta (sin datos personales).
+function estadoTrabajoCoachClasico(pregunta, history = []) {
+  const ensayo = practiceState(pregunta, history);
+  if (ensayo) return ensayo.mode === "evaluate" ? "Evaluando tu ensayo…" : "Preparando el ensayo…";
+  if (guiaLideresCoach(pregunta, { history })) return "Revisando lo que enseñan los líderes…";
+  if (guiaVentasCoach(pregunta)) return "Revisando la guía del equipo…";
+  const tipo = classifyCoachQuestion(pregunta);
+  if (tipo?.price) return "Buscando el precio en el catálogo…";
+  if (tipo?.warranty) return "Revisando la garantía oficial…";
+  return "Buscando en la biblioteca de TEC…";
+}
+
 function detectarTemaCoach(preguntaNormalizada = "") {
   return {
     precio: /precio|precios|cu[aá]nto|cuesta|plan|planes|mensual|diario|financiamiento|pago|pagos|mensualidad|paquete|paquetes|combo|combos|negociar|negociacion|matematica|matematicas|catalogo|total/i.test(
@@ -25940,8 +25953,14 @@ const personalFollowups = createFollowupStore({ key: personalConnectionsConfig.k
 const coachMemory = createSellerMemory({ key: personalConnectionsConfig.key });
 registerSellerMemory(app, { memory: coachMemory, requireActive: requireCoachActivo,
   switched: req => Boolean(parsearCookies(req.headers.cookie || "")[COACH_RETURN_SESSION_COOKIE]) });
+// El escritorio del vendedor: «Lo que hizo tu Coach», «Lo que aprobaste», avisos, metas, ideas y «Mis materiales».
+const coachDesk = createDesk({ key: personalConnectionsConfig.key });
+registerDesk(app, { desk: coachDesk, requireActive: requireCoachActivo, search: searchCoachKnowledge,
+  switched: req => Boolean(parsearCookies(req.headers.cookie || "")[COACH_RETURN_SESSION_COOKIE]) });
 const runCoachConnectedAgent = registerCoachConnections(app, {
-  agentDependencies: { memoryFor: owner => coachMemory.promptFor(owner) },
+  agentDependencies: { memoryFor: owner => coachMemory.promptFor(owner), activity: coachDesk.activity },
+  deskDependencies: { desk: coachDesk, catalog: { search: searchCoachKnowledge }, leaders: { lessons: tema => guiaLideresCoach.lessons(tema) },
+    proactiveOn: email => coachProactiveAllowed({ email }) },
   // A WhatsApp request carries its own seller session (src/coach-wa-agent.js); web requests use the cookie.
   readSheetsSession: waAwareSession(req => obtenerCoachAuth(req)),
   config: personalConnectionsConfig, followups: personalFollowups, waInbox: coachWaInbox,
@@ -25960,6 +25979,12 @@ const coachProactiveEmails = () => String(process.env.COACH_PROACTIVE_EMAILS || 
 const coachProactiveAllowed = user => { const list = coachProactiveEmails(); return list.includes("*") || list.includes(normalizarEmail(user?.email || "")); };
 const coachProactive = createProactive({
   scan: args => runCoachConnectedAgent.proactiveScan(args),
+  // Lo que el vendedor eligió en «Avisos de tu Coach»: qué no avisarle, sus revisiones «avísame si…» y su horario.
+  prefs: async owner => {
+    const chosen = await coachDesk.notices.read(owner);
+    return { off: chosen.off, lines: coachNoticeLines(chosen), phoneAllowed: at => coachNoticeAllowed(chosen, at) };
+  },
+  record: (owner, items, status) => coachDesk.activity.record(owner, coachReviewEntry(items, status)),
   // Notificación de TEC siempre; y por WhatsApp solo si la ventana de 24 h está abierta (si no, no pasa nada).
   notify: async owner => {
     const sent = await coachDayPush.notifyNow(String(owner), "coach").catch(() => 0);
@@ -26021,6 +26046,26 @@ async function revisarTrabajoDelCoach() {
   const active = [];
   for (const user of users) if (await coachTieneAccesoOperativo(user)) active.push(user);
   await coachProactive.tick(active);
+  await repasoNocturnoDelCoach(active);
+}
+// Repaso de cada noche (mismo piloto): después de las 9:30 p. m. de cada vendedor, el Coach ordena lo que sabe de él
+// (junta lo repetido y quita lo que un dato más nuevo corrigió) y lo deja anotado en «Lo que hizo tu Coach».
+let repasoNocturnoEnCurso = false;
+async function repasoNocturnoDelCoach(users) {
+  if (repasoNocturnoEnCurso) return;
+  repasoNocturnoEnCurso = true;
+  try {
+    for (const user of users) {
+      const owner = String(user._id);
+      const { day, hour, minute } = coachLocalDay(Date.now(), await coachProactive.zoneOf(owner));
+      const done = await coachMemory.nightly(owner, { day, minutes: hour * 60 + minute }).catch(() => ({ ran: false, changed: 0 }));
+      if (done.ran && done.changed) {
+        await coachDesk.activity.record(owner, { type: "coach", status: "hecho", title: "Repaso de la noche: ordené lo que sé de ti",
+          summary: (done.changed === 1 ? "Junté un dato repetido" : "Junté o corregí " + done.changed + " datos repetidos") +
+            ". No agregué nada nuevo. Lo puedes ver en Más → Lo que tu Coach sabe de ti." }).catch(() => false);
+      }
+    }
+  } finally { repasoNocturnoEnCurso = false; }
 }
 
 app.get("/api/coach/integrations/highlevel", async (req, res) => {
@@ -34810,6 +34855,9 @@ app.post("/chat", async (req, res) => {
     chatStreamStarted = true;
   };
 
+  // Botón «Parar» (o se cerró la app a media respuesta): el asistente deja de consultar y no registra propuestas.
+  let chatClienteCerro = false;
+  res.on?.("close", () => { if (!res.writableEnded) chatClienteCerro = true; });
   const sendChatStreamEvent = (type, payload = {}) => {
     if (!shouldStreamResponse) {
       return;
@@ -34833,6 +34881,8 @@ app.post("/chat", async (req, res) => {
       // Las respuestas con datos de sus cuentas (citas, hoja, correo, clientes) no se leen: basta con lo que dijo el vendedor.
       void coachMemory.learn({ owner: String(coachAuth.user._id), message: preguntaLimpia,
         reply: payload.coachMailAgent || payload.coachAgentLoop ? "" : payload.respuesta }).catch(() => {});
+      // Ideas: se cuenta de qué tema pregunta más, para proponerle una herramienta cuando una duda se repite.
+      if (typeof coachDesk === "object") void coachDesk.ideas.note(String(coachAuth.user._id), preguntaLimpia).catch(() => {});
     }
     if (!shouldStreamResponse) {
       return res.json(payload);
@@ -34944,7 +34994,7 @@ app.post("/chat", async (req, res) => {
     if (modoChat === "coach" && !ensayoAbierto) {
       // Cada herramienta que usa el asistente se muestra al vendedor («Revisando tu calendario…») para que no espere en silencio.
       const privateReply = await runCoachConnectedAgent({ req, auth: coachAuth, sessionId, text: preguntaLimpia,
-        onStatus: message => sendChatStreamEvent("status", { message }) });
+        onStatus: message => sendChatStreamEvent("status", { message }), stopped: () => chatClienteCerro });
       if (privateReply) {
         // Count the interaction without copying mail or appointment details into chat history.
         await guardarMensajeRaw({ visitorId: visitorIdLimpio, sessionId, role: "user",
@@ -35412,6 +35462,7 @@ CONSULTA DEL COACH:
       };
       cacheHit = true;
     } else {
+      if (modoChat === "coach") sendChatStreamEvent("status", { message: estadoTrabajoCoachClasico(preguntaLimpia, cacheHistory) });
       const contextoPromise =
         modoChat === "coach"
           ? Promise.resolve(construirContextoEstaticoCoach(preguntaLimpia, cacheHistory))

@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import express from 'express';
-import { createSellerMemory, registerSellerMemory, cleanFact, scrubForMemory, extractInstructions, MEMORY_PATH } from '../src/coach-memory.js';
+import { createSellerMemory, registerSellerMemory, cleanFact, scrubForMemory, extractInstructions, MEMORY_PATH, tidyFacts, tidyInstructions } from '../src/coach-memory.js';
 
 const key = Buffer.alloc(32, 9);
 function memoryStore() {
@@ -95,7 +95,7 @@ test('la memoria llega al chat, al asistente, a la llamada, al teléfono, a What
   const server = fs.readFileSync(new URL('../server.js', import.meta.url), 'utf8');
   assert.match(server, /const notasVendedor = await coachMemory\.promptFor\(String\(coachAuth\.user\._id\)\)/);
   assert.match(server, /void coachMemory\.learn\(\{ owner: String\(coachAuth\.user\._id\), message: preguntaLimpia,\n\s+reply: payload\.coachMailAgent \|\| payload\.coachAgentLoop \? "" : payload\.respuesta \}\)/);
-  assert.match(server, /agentDependencies: \{ memoryFor: owner => coachMemory\.promptFor\(owner\) \}/);
+  assert.match(server, /agentDependencies: \{ memoryFor: owner => coachMemory\.promptFor\(owner\), activity: coachDesk\.activity \}/);
   assert.match(server, /memoryFor: owner => coachMemory\.promptFor\(owner\)\n\}\);/);
   assert.match(server, /memoryFor: call => call\?\.userId \? coachMemory\.promptFor\(call\.userId\) : ""/);
   assert.match(server, /learn: \(\{ owner, message \}\) => coachMemory\.learn\(\{ owner, message, reply: "" \}\)/);
@@ -103,4 +103,67 @@ test('la memoria llega al chat, al asistente, a la llamada, al teléfono, a What
   assert.match(connections, /agentDependencies\.memoryFor\?\.\(owner\)/);
   const muse = fs.readFileSync(new URL('../public/coach/coach-muse.js', import.meta.url), 'utf8');
   assert.match(muse, /'Lo que tu Coach sabe de ti'/);
+});
+
+// Bloque 4 (Muse/TEC): el repaso de cada noche.
+test('repaso de la noche: junta lo repetido, deja que el modelo quite lo que un dato nuevo corrigió y nunca agrega', async () => {
+  const facts = [
+    { id: 'a1', text: 'Su telemarketer se llama Lupita', kind: 'equipo', at: 1 }, { id: 'a2', text: 'su telemarketer se llama lupita', kind: 'equipo', at: 5 },
+    { id: 'a3', text: 'Quiere 4 ventas por semana', kind: 'meta', at: 2 }, { id: 'a4', text: 'Quiere 4 ventas por semana para ir a la convención', kind: 'meta', at: 3 },
+    { id: 'a5', text: 'Trabaja en Blue Island', kind: 'zona', at: 4 }, { id: 'a6', text: 'Trabaja en Blue Island', kind: 'otro', at: 6 }];
+  const tidy = tidyFacts(facts);
+  assert.equal(tidy.merged, 3);
+  assert.deepEqual(tidy.facts.map(fact => fact.id), ['a4', 'a2', 'a6'], 'se queda el más completo o el más nuevo');
+  assert.deepEqual(tidyFacts([{ id: 'x', text: 'Vende ollas', kind: 'otro', at: 1 }, { id: 'y', text: 'Vende ollas y sartenes', kind: 'meta', at: 2 }]).merged, 0, 'temas distintos no se juntan');
+  assert.match(tidyInstructions, /No agregues información que no esté en la lista/);
+
+  const store = memoryStore(); let time = 1000;
+  const calls = [];
+  let reply = { cambiar: [], borrar: [] };
+  const memory = createSellerMemory({ key, store, now: () => time, extract: async () => ({ agregar: toAdd.splice(0, 1), cambiar: [], borrar: [] }), tidier: async args => { calls.push(args); return reply; } });
+  const toAdd = ['Su telemarketer se llama Lupita', 'su telemarketer se llama Lupita ', 'Quiere 4 ventas por semana', 'Su meta es de 5 ventas por semana desde diciembre', 'Trabaja en Blue Island',
+    'Prefiere que le hablen directo', 'Le cuesta la objeción del precio', 'Vende sobre todo el sistema de 10 piezas'].map(texto => ({ texto, tipo: texto.includes('entas') ? 'meta' : 'otro' }));
+  for (let i = 0; i < 8; i++) { time += 10; await memory.learn({ owner: 'u1', message: 'mensaje largo número ' + i }); }
+  let before = (await memory.read('u1')).facts;
+  assert.equal(before.length, 7, 'aprender ya evita el duplicado exacto');
+  // El modelo junta las dos metas: borra la vieja; un id que no existe y un intento de agregar se ignoran.
+  const old = before.find(fact => fact.text === 'Quiere 4 ventas por semana'), fresh = before.find(fact => fact.text.startsWith('Su meta es de 5'));
+  reply = { cambiar: [{ id: fresh.id, texto: 'Su meta es de 5 ventas por semana desde diciembre (antes 4), 708-555-0101' }, { id: 'nuevo', texto: 'Dato inventado' }], borrar: [old.id, 'zz'] };
+  assert.equal(await memory.tidy('u1'), 1);
+  const after = (await memory.read('u1')).facts;
+  assert.equal(after.length, 6);
+  assert.equal(after.find(fact => fact.id === fresh.id).text, 'Su meta es de 5 ventas por semana desde diciembre (antes 4),');
+  assert.ok(!after.some(fact => /inventado/.test(fact.text)));
+  assert.deepEqual(Object.keys(calls[0].facts[0]).sort(), ['id', 'kind', 'text']);
+  // Si el modelo pide borrar más de la mitad, no se le hace caso.
+  reply = { cambiar: [], borrar: after.slice(0, 4).map(fact => fact.id) };
+  assert.equal(await memory.tidy('u1'), 0);
+  assert.equal((await memory.read('u1')).facts.length, 6);
+  // Apagada, no se toca.
+  await memory.setPaused('u1', true);
+  reply = { cambiar: [], borrar: [after[0].id] };
+  assert.equal(await memory.tidy('u1'), 0);
+});
+
+test('el repaso corre una vez por noche por vendedor, después de las 9:30 p. m. de su zona', async () => {
+  const store = memoryStore();
+  const updates = store.updateOne.bind(store);
+  // El almacén de prueba aprende a apartar la noche: solo si hay memoria y ese día no se ha repasado.
+  store.updateOne = async (filter, update, options) => {
+    if (!('tidiedDay' in filter)) return updates(filter, update, options);
+    const doc = store.docs.get(filter._id);
+    if (!doc?.sealed || doc.tidiedDay === filter.tidiedDay.$ne) return { modifiedCount: 0 };
+    Object.assign(doc, update.$set); return { modifiedCount: 1 };
+  };
+  let extra = [{ texto: 'Trabaja en Blue Island', tipo: 'zona' }];
+  const memory = createSellerMemory({ key, store, now: () => 5000, extract: async () => ({ agregar: extra, cambiar: [], borrar: [] }), tidier: async () => null });
+  assert.deepEqual(await memory.nightly('u1', { day: '2026-12-06', minutes: 22 * 60 }), { ran: false, changed: 0 }, 'sin memoria no hay nada que repasar');
+  await memory.learn({ owner: 'u1', message: 'Trabajo en Blue Island siempre' });
+  extra = [{ texto: 'Trabaja en Blue Island y Chicago', tipo: 'zona' }];
+  await memory.learn({ owner: 'u1', message: 'También trabajo en Chicago' });
+  assert.deepEqual(await memory.nightly('u1', { day: '2026-12-06', minutes: 21 * 60 }), { ran: false, changed: 0 }, 'antes de las 9:30 p. m. no');
+  assert.deepEqual(await memory.nightly('u1', { day: '2026-12-06', minutes: 21 * 60 + 30 }), { ran: true, changed: 1 });
+  assert.deepEqual((await memory.read('u1')).facts.map(fact => fact.text), ['Trabaja en Blue Island y Chicago']);
+  assert.deepEqual(await memory.nightly('u1', { day: '2026-12-06', minutes: 23 * 60 }), { ran: false, changed: 0 }, 'una vez por noche');
+  assert.deepEqual(await memory.nightly('u1', { day: '2026-12-07', minutes: 22 * 60 }), { ran: true, changed: 0 }, 'la noche siguiente vuelve a revisar');
 });

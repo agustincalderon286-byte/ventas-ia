@@ -130,3 +130,30 @@ test('la revisión usa solo herramientas de lectura, con el permiso y el tope de
   assert.match(server, /if \(work\?\.items\?\.length\) await coachWaInbox\.notifyIfOpen\(String\(owner\), coachWorkWhatsAppText\(work\)\)/);
   assert.match(server, /setInterval\(\(\) => \{ revisarTrabajoDelCoach\(\)/);
 });
+
+// Bloque 4 (Muse/TEC): avisos a su gusto y revisiones propias.
+test('la revisión respeta «Avisos de tu Coach»: tipos apagados, lo que nunca, sus «avísame si…», su horario y deja registro', async () => {
+  const { works, feedback } = stores();
+  const time = Date.parse('2026-12-07T13:31:00Z'); // 7:31 am en Chicago
+  const scans = [], notices = [], log = [];
+  const chosen = { off: ['personas_sin_llamar', 'inventado'], lines: ['REVISIONES QUE EL VENDEDOR TE PIDIÓ: 1. si Luz no tiene resultado'], phoneAllowed: at => at.hour >= 8 };
+  const proactive = createProactive({ works, feedback, now: () => time, log: () => {}, prefs: async () => chosen, record: async (owner, items, status) => { log.push([owner, items.length, status]); return true; },
+    scan: async args => { scans.push(args); return { text: answer }; }, notify: async owner => { notices.push(owner); return 1; } });
+  assert.equal(await proactive.runFor(user), 'ready');
+  assert.deepEqual(scans[0].avoid, ['personas_sin_llamar']);
+  assert.deepEqual(scans[0].extra, chosen.lines);
+  const today = await proactive.today('u1', 'America/Chicago');
+  assert.deepEqual(today.items.map(item => item.kind), ['cita_sin_resultado'], 'lo apagado no sale aunque el modelo lo proponga');
+  assert.deepEqual(notices, [], 'a las 7:31 su teléfono todavía está en silencio; la tarjeta sí sale');
+  assert.deepEqual(log, [['u1', 1, 'ready']]);
+  assert.equal(await proactive.zoneOf('u1'), 'America/Chicago');
+  // Si las preferencias no se pueden leer, la revisión sigue como antes.
+  const plain = stores(), sent = [];
+  const fallback = createProactive({ works: plain.works, feedback: plain.feedback, now: () => time, log: () => {}, prefs: async () => { throw new Error('sin base'); },
+    scan: async () => ({ text: answer }), notify: async owner => { sent.push(owner); return 1; } });
+  assert.equal(await fallback.runFor(user), 'ready'); assert.deepEqual(sent, ['u1']);
+  const text = proactiveInstructions({ name: 'Ana', today: '2026-12-07', extra: chosen.lines });
+  assert.match(text, /seguimiento_hoy.*Tráeme la ficha de \[nombre\] con su botón para llamar/);
+  assert.match(text, /REVISIONES QUE EL VENDEDOR TE PIDIÓ: 1\. si Luz no tiene resultado/);
+  assert.match(text, /tipo \(uno de: [^)]*seguimiento_hoy[^)]*revision_propia/);
+});

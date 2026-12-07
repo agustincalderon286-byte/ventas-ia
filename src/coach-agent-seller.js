@@ -14,6 +14,7 @@ import {dialNumber} from './coach-postsale.js';
 import {placeDirections} from './coach-places-google.js';
 import {zapierAllowed, zapierTool, zapierNote} from './coach-zapier.js';
 import {coachLocation, locationNote} from './coach-location.js';
+import {workEntry} from './coach-desk.js';
 
 const hash = value => createHash('sha256').update(value).digest('hex');
 const direct = auth => !!(auth?.user && auth.session?.tokenHash) &&
@@ -26,8 +27,9 @@ const reply = (respuesta,actions=[],pending,plan,links=[]) => ({mode:'coach',coa
   ...(typeof pending==='string' && pending && {coachMailPending:pending}),...(plan && {coachPlanPending:plan})});
 const legacyQuestions = ['calendar','whatsapp','sheets','contacts','route'];
 const sourceLabels = {agenda:'Google Calendar',slots:'Google Calendar',inbox:'Gmail',thread:'Gmail',sales:'Gmail',
-  referrals:'Google Sheets',calls:'Google Sheets',tecagenda:'Google Sheets',summary:'Google Sheets',distance:'Google Maps',places:'Google Maps',contacts:'Contactos de Google',myday:'Mi día'};
-const excludedSources = {agenda:['agenda','slots','appointment','move','cancel'],inbox:['inbox','thread'],sales:['sales'],sheet:['referrals','calls','distance','note','add','sms','tecagenda','result','summary']};
+  referrals:'Google Sheets',calls:'Google Sheets',tecagenda:'Google Sheets',summary:'Google Sheets',distance:'Google Maps',places:'Google Maps',contacts:'Contactos de Google',myday:'Mi día',
+  catalog:'Lista de precios de TEC',departure:'tu Agenda y tu calendario'};
+const excludedSources = {agenda:['agenda','slots','appointment','move','cancel'],inbox:['inbox','thread'],sales:['sales'],sheet:['referrals','calls','distance','note','add','sms','tecagenda','result','summary','departure']};
 const proposalSources = ['note','appointment','move','cancel','result','add','sms'];
 // Lo que el vendedor ve mientras el Coach trabaja. Nunca lleva datos personales: solo qué tipo de cosa revisa.
 const workingLabels = {agenda:'Revisando tu calendario',slots:'Buscando horarios libres',inbox:'Leyendo tu correo',thread:'Leyendo el correo',
@@ -35,7 +37,8 @@ const workingLabels = {agenda:'Revisando tu calendario',slots:'Buscando horarios
   contacts:'Buscando en tus contactos',connections:'Revisando tus conexiones',note:'Preparando la nota',appointment:'Preparando la cita',
   move:'Preparando el cambio de cita',cancel:'Preparando el borrado de la cita',tecagenda:'Leyendo la agenda de tu hoja',
   result:'Preparando el resultado de la cita',summary:'Leyendo tu resumen',myday:'Revisando tu día',add:'Preparando el alta',sms:'Preparando el mensaje',
-  places:'Buscando lugares en Google Maps',flyer:'Creando tu flyer'};
+  places:'Buscando lugares en Google Maps',flyer:'Creando tu flyer',catalog:'Buscando el precio en la lista de TEC',
+  departure:'Revisando tu cita antes de salir',desk:'Guardando en tu escritorio de TEC',material:'Preparando tu material'};
 export function workingStatus(names) {
   const labels=[...new Set((names || []).map(name=>workingLabels[agentTools.find(tool=>tool.name===name)?.source]).filter(Boolean))];
   return labels.length ? labels.slice(0,2).map((label,i)=>i ? label[0].toLowerCase()+label.slice(1) : label).join(' y ')+'…' : '';
@@ -55,6 +58,8 @@ const claimsReady = /(?:^|[^\p{L}])(?:dejé (?:ya )?(?:todo )?list[oa]s?|(?:te|l
 const admitsNotDone = /\bno (?:pude|puedo|se pudo|se puede|quedo|fue posible|logre|encontre|hay|tiene|esta|se preparo|se guardo)\b|\bocupad[oa]\b|\bfalt[ao]n?\b|\bfallo\b|\?/;
 const inventedLabels={hora:'una hora',dia:'un día',dinero:'un precio o una cantidad',tiempo:'un tiempo de llegada',situacion:'algo sobre dónde estás o qué está pasando',
   canal:'una llamada, visita o medio de contacto',promesa:'un ofrecimiento',regla:'una promesa de ingresos'};
+// Lo que queda escrito cuando el vendedor toca «Parar»: es cierto porque nada se guarda ni se envía sin su botón.
+export const stoppedText='Lo detuve. No se guardó ni se envió nada.';
 // Por qué no quedó lista una propuesta, dicho para el vendedor.
 function failureReason(failures) {
   const last=(failures || []).at(-1);
@@ -187,6 +192,10 @@ Cómo trabajas:
 - Cuando cuente cómo le fue en una cita de la Agenda («vendí 2,500 y saqué 6 referidos», «no estaba»), prepara el resultado con preparar_resultado_cita. Si la persona también está en su 4 en 14 o en Boletas, puedes preparar además la nota de su ficha en otro turno.
 - Para «¿cómo voy?», «¿cómo va mi telemarketer?» o sus números del mes, usa leer_resumen y contesta con esos números, comparando con el mes pasado.
 - Para «¿qué hago ahora?», su meta de leads de la semana o lo que lleva hoy, usa leer_mi_dia. Cuando cuente el resultado de una demo o diga que terminó de llamar o de prospectar, pregúntale si va a atender otra cita, llamar, prospectar o si ya terminó por hoy, y ayúdale a decidir con sus números.
+- Cerrar la visita con una frase: cuando cuente en una sola frase cómo terminó una visita o una llamada («Luz quiere la sartén de 10 pulgadas, pidió el precio y que le llamen el jueves después de las 5»), resuélvelo todo en ese mismo mensaje. 1) Busca a la persona en su hoja (y en la Agenda de hoy si viene de una cita). 2) Si pidió precio, léelo con consultar_precio; si hay varios modelos, pregunta cuál antes de preparar nada que lleve precio. 3) Prepara la nota con lo que le interesó, el precio de lista que leíste y lo acordado con sus palabras («llamarle el jueves después de las 5»), y pon el próximo seguimiento en ese día. 4) Si pidió que le manden el precio, deja listo el mensaje con preparar_mensaje usando solo el precio que leíste. 5) Termina con tres líneas cortas: «Listo para tu botón: …», «Pendiente: …» (lo que falta o lo que le toca a su telemarketing) y, solo si algo no se pudo, «No se hizo: …» con el motivo. La llamada de seguimiento la hace su telemarketing: no prepares una cita de llamada para el vendedor, salvo que él diga que la hará él. El día del seguimiento la ficha le saldrá en «Tu día» con su botón para llamar.
+- Tú nunca le escribes al cliente ni confirmas citas: el mensaje que dejas listo lo envía el vendedor desde su teléfono o se lo pasa a su telemarketing. Los pedidos van en Royal One. La devolución es de 10 días con el producto sin abrir (20 en Nueva York) y hay 3 días hábiles por ley para cancelar. No prometas ingresos ni resultados.
+- Antes de salir: cuando diga «ya voy a salir», «antes de salir», «voy para la cita» o pida prepararse para ir a una cita de hoy, usa antes_de_salir y contesta corto: la cita, la dirección (copia su marcador), el último compromiso y los avisos que devolvió, tal cual. Si algo no coincide, que lo confirme su telemarketing: no le digas que confirme la cita ni que le escriba al cliente.
+- Avisos, metas y materiales se guardan en TEC, no en sus cuentas, y no llevan botón de confirmar: «avísame si…» o «nunca me avises de…» → guardar_revision; una meta («quiero 4 ventas esta semana») → guardar_meta, y «ya llevo 2» → anotar_avance_meta; «hazme una ficha de garantía», «una tarjeta de cierre» o «un ensayo con cronómetro» → crear_material; «abre mi tarjeta de…» → abrir_material. Solo en estos casos puedes decir que quedó guardado, y únicamente si la herramienta respondió «guardado»; di en una frase dónde lo encuentra. Si respondió otra cosa, no quedó guardado: dilo con su motivo.
 - Si el pedido es ambiguo, haz una sola pregunta corta.
 
 Seguridad:
@@ -207,15 +216,20 @@ export function connectionAction(text) {
 }
 // Preguntas sobre SUS ventas, clientes o agenda llevan datos de sus cuentas aunque mencionen un producto.
 const personalWords=/\b(?:vend(?:i|imos|ido|idos|ieron)|compr(?:o|aron)|mis? (?:ventas?|clientes?|pedidos?|ordenes|agenda|demos?)|mi cliente|hy ?cite|me llego|me llegaron|dio de enganche|enganche dio|que tengo|tengo (?:hoy|manana)|hoy|manana|ayer)\b/;
+// Pedidos para su escritorio de TEC (avisos, metas, «Mis materiales»): los atiende este asistente aunque mencionen un producto.
+const deskWords=/\b(?:fichas? de garantia|tarjetas? de (?:cierre|garantia)|mis materiales|ensayo con cronometro|cronometro|avisame|no me avises|nunca me avises|antes de salir|ya voy a salir|voy para la cita)\b/;
+export function deskRequest(text) {
+  return deskWords.test(String(text || '').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase());
+}
 export function catalogOnly(text) {
   // «Vale», «ok» o «bueno» al inicio son muletillas, no el verbo «valer» (precio).
   const cleaned=String(text || '').replace(/^\s*(?:vale|ok|okay|bueno|va|sale)\s*[,.!]?\s+/i,'');
   const folded=cleaned.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
-  return isProductQuestion(cleaned) && !actionWords.test(folded) && !personalWords.test(folded);
+  return isProductQuestion(cleaned) && !actionWords.test(folded) && !personalWords.test(folded) && !deskWords.test(folded);
 }
 
 // memoryFor(owner): «Lo que tu Coach sabe de ti» (src/coach-memory.js), como nota para el modelo.
-export function createSellerAgent({config,bindTools,memory,plans,mailContext,inboxToken,budget,consent,reviewLog,readSession,switched,run=runAgentLoop,now=Date.now,log=console.warn,memoryFor=async()=>''}) {
+export function createSellerAgent({config,bindTools,memory,plans,mailContext,inboxToken,budget,consent,reviewLog,readSession,switched,run=runAgentLoop,now=Date.now,log=console.warn,memoryFor=async()=>'',activity=null}) {
   // Con un borrador, una pregunta o una propuesta abierta del flujo existente, el mensaje pertenece a ese flujo.
   // Una propuesta que preparó este asistente la sigue atendiendo él, salvo mientras se confirma o si una
   // confirmación quedó sin resultado claro: ahí manda el plan de conversación.
@@ -229,7 +243,7 @@ export function createSellerAgent({config,bindTools,memory,plans,mailContext,inb
     if (plan.agentLoop) return Boolean(plan.running || Object.values(plan.steps || {}).some(step=>step.status==='retry'));
     return Boolean(plan.ops?.length || plan.waiting || plan.running || Object.keys(plan.steps || {}).length);
   }
-  return async ({req,auth,sessionId,text,onStatus}) => {
+  return async ({req,auth,sessionId,text,onStatus,stopped=()=>false}) => {
     const body=req?.body || {};
     const email=String(auth?.user?.email || '').toLowerCase();
     const showWork=names=>{ const status=workingStatus(names); if (status && typeof onStatus==='function') { try { onStatus(status); } catch {} } };
@@ -305,7 +319,7 @@ export function createSellerAgent({config,bindTools,memory,plans,mailContext,inb
       const attempt=async extra=>{
         let spent=null;
         try {
-          const result=await run({model:config.agentModel,instructions,input:[...input,...extra],tools,execute,hosted,now,onUsage:value=>{spent=value;},onTools:showWork});
+          const result=await run({model:config.agentModel,instructions,input:[...input,...extra],tools,execute,hosted,now,onUsage:value=>{spent=value;},onTools:showWork,stopped});
           spent=result.usage;
           return result;
         } finally {
@@ -319,7 +333,7 @@ export function createSellerAgent({config,bindTools,memory,plans,mailContext,inb
       try {
         result=await attempt([]);
         // Lo que de verdad quedó listo en este mensaje: propuesta con botón, mensaje de texto o flyer.
-        const made=()=>Boolean(turn.plan.changed || turn.messages?.length || turn.flyers?.length);
+        const made=()=>Boolean(turn.plan.changed || turn.messages?.length || turn.flyers?.length || turn.desk?.length || turn.deskOpen?.length);
         const check=answer=>review(answer,state,text,{made:made(),open:Boolean(open)});
         const problem=result.handoff ? '' : check(result);
         if (problem) {
@@ -337,6 +351,8 @@ export function createSellerAgent({config,bindTools,memory,plans,mailContext,inb
       } finally {
         if (usage.inputTokens || usage.outputTokens) await budget.charge(owner,config.agentModel,usage).catch(()=>{});
       }
+      // Botón «Parar»: no se registra ninguna propuesta ni se sigue con otro flujo.
+      if (stopped()) return reply(stoppedText);
       if (!result) return null;
       // Consejo de ventas: va directo al Coach clásico, sin pasar por los demás asistentes (ahorra dos llamadas de IA).
       if (result.handoff) return result.handoff==='consejo' ? {coachAdvice:true} : null;
@@ -375,6 +391,9 @@ export function createSellerAgent({config,bindTools,memory,plans,mailContext,inb
           parts[0]='No pude dejar lista la propuesta porque cambió mientras la preparaba. No se guardó nada. Pídemela otra vez.';
         }
       }
+      // Lo guardado en el escritorio de TEC (avisos, metas, materiales) se dice con hechos, no con lo que escribió el modelo.
+      const deskItems=(turn.desk || []).slice(0,6);
+      if (deskItems.length) parts.push('Guardado en TEC: '+deskItems.map(item=>item.what).join('; ')+'.');
       const messages=(turn.messages || []).slice(0,3).map(message=>({...message,text:fill(message.text)}));
       for (const message of messages) parts.push('Mensaje de texto para '+message.name+':\n«'+message.text+'»\nEl botón abre Mensajes en tu teléfono con el número y el texto; tú lo envías.');
       if (read.length) parts.push('Fuentes consultadas: '+read.join(', ')+'.');
@@ -383,9 +402,19 @@ export function createSellerAgent({config,bindTools,memory,plans,mailContext,inb
       await memory.save(scope,record?.revision,{turns,refs:Object.fromEntries(Object.entries(refs).slice(-80)),secrets,labels}).catch(()=>null);
       // Lo que se conserva es el texto del modelo, con marcadores en lugar de teléfonos, direcciones y correos.
       if (reviewLog) await reviewLog.record({owner,question:text.trim(),answer:result.text,tools:result.trace}).catch(()=>null);
+      // «Lo que hizo tu Coach»: qué leyó, qué dejó listo y qué no quedó, armado con los hechos de este turno.
+      if (activity) {
+        const nothingMade=!planReply && !messages.length && !turn.flyers?.length && !deskItems.length;
+        await Promise.resolve().then(()=>activity.record(owner,workEntry({asked:text,read,prepared:planReply ? Object.values(turn.plan.draft.agentLoop || {}) : [],
+          messages:messages.length,flyers:(turn.flyers || []).length,saved:deskItems.map(item=>item.what),
+          failed:turn.failures?.length && nothingMade ? failureReason(turn.failures) : ''}))).catch(()=>null);
+      }
       const placeLinks=(turn.places || []).map(place=>({type:'routeMap',label:'Cómo llegar · '+place.name.slice(0,60),url:placeDirections(place.name,place.address)}));
       const flyerCards=(turn.flyers || []).map(flyer=>({type:'flyer',id:flyer.id}));
-      const actions=[...flyerCards,...placeLinks,...calls,...messages.map(message=>({type:'smsOpen',to:message.to,text:message.text,label:'Abrir Mensajes · '+message.name})),
+      const seenDesk=new Set();
+      const deskButtons=[...deskItems,...(turn.deskOpen || [])].filter(item=>item.view && !seenDesk.has(item.view+':'+(item.id || '')) && seenDesk.add(item.view+':'+(item.id || '')))
+        .slice(0,4).map(item=>({type:'deskOpen',view:item.view,...(item.id && {id:item.id}),label:String(item.label || 'Abrir').slice(0,120)}));
+      const actions=[...flyerCards,...deskButtons,...placeLinks,...calls,...messages.map(message=>({type:'smsOpen',to:message.to,text:message.text,label:'Abrir Mensajes · '+message.name})),
         ...(needsConnection ? [{type:'connections',label:'Mis conexiones',...missingConnections(result.trace)}] : [])];
       const mailLinks=turn.inbox ? turn.inbox.ids.map((id,index)=>({type:'mailSource',mailbox:turn.inbox.mailbox,id,label:'Abrir correo '+(index+1)})) : [];
       if (planReply) return {...reply(answer,[...planReply.coachHelpActions,...mailLinks,...actions],'','',links),coachPlanAgent:true,coachPlanPending:planReply.coachPlanPending};
@@ -394,6 +423,7 @@ export function createSellerAgent({config,bindTools,memory,plans,mailContext,inb
       const {grant,ids}=turn.inbox;
       return reply(answer,[...mailLinks,...actions],ids.length ? inboxToken({owner,session,grant,ids}) : undefined,keepPlan,links);
     } catch (error) {
+      if (error?.stoppedByUser || stopped()) return reply(stoppedText);
       if (!(error instanceof AgentUnavailable)) log('TEC agent loop',{name:error?.name,status:Number(error?.status) || undefined});
       else if (error.status) log('TEC agent loop: OpenAI rejected the request',{status:error.status,code:error.code || undefined,param:error.param || undefined});
       return null;
@@ -425,7 +455,9 @@ function review(result, state, asked = '', {made = true, open = false} = {}) {
   const flyer=calls.some(step=>step.name==='crear_flyer' && step.estado==='preparado');
   // Con Zapier el Coach sí puede hacer una acción de verdad: «ya lo mandé» puede ser cierto.
   const zapierDone=calls.some(step=>step.name==='zapier' && step.estado==='ok');
-  const falseClaim=!zapierDone && (claimsDoneFirstPerson.test(String(result.text || '')) || (!flyer &&
+  // Lo que se guarda en el escritorio de TEC (avisos, metas, materiales) sí queda guardado: la herramienta lo confirmó.
+  const deskDone=calls.some(step=>step.estado==='guardado');
+  const falseClaim=!zapierDone && !deskDone && (claimsDoneFirstPerson.test(String(result.text || '')) || (!flyer &&
     (claimsDone.test(text) || claimsDonePlain.test(text)) && (prepared || !calls.some(step=>step.estado==='ok') || (wantedWrite && !prepared))));
   if (falseClaim) return falseDone;
   // «Te lo dejé listo» sin propuesta: ni la de este mensaje ni una abierta de antes que siga a la vista.

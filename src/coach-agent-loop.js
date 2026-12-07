@@ -15,6 +15,12 @@ function matches(value, rule) {
   // Un monto puede traer centavos: cualquier número finito dentro del rango declarado.
   if (rule.type==='number') return typeof value==='number' && Number.isFinite(value) && value>=(rule.minimum ?? -1e9) && value<=(rule.maximum ?? 1e9);
   if (rule.type==='boolean') return typeof value==='boolean';
+  // Un elemento con campos (los pasos de un ensayo): solo los declarados, todos presentes y cada uno de su tipo.
+  if (rule.type==='object') {
+    const props=rule.properties || {};
+    return Boolean(value) && typeof value==='object' && !Array.isArray(value) && Object.keys(value).length===Object.keys(props).length &&
+      Object.entries(props).every(([key,inner])=>Object.hasOwn(value,key) && matches(value[key],inner));
+  }
   return typeof value==='string' && value.length<=(rule.maxLength ?? 400) && (!rule.enum || rule.enum.includes(value));
 }
 
@@ -46,7 +52,7 @@ function serialize(result) {
 // Devuelve {text, trace, steps, usage}. Lanza AgentUnavailable si el modelo no completa el turno.
 // hosted: herramientas que corre OpenAI (p. ej. {type:'code_interpreter'}); usage.containers cuenta las sesiones de cálculo.
 export async function runAgentLoop({model='gpt-6.2-sol', instructions, input, tools, execute, hosted=[], maxSteps=6, deadlineMs=40000,
-  fetchImpl=globalThis.fetch, apiKey=process.env.OPENAI_API_KEY, now=Date.now, onUsage=()=>{}, onTools=()=>{}}) {
+  fetchImpl=globalThis.fetch, apiKey=process.env.OPENAI_API_KEY, now=Date.now, onUsage=()=>{}, onTools=()=>{}, stopped=()=>false}) {
   if (!modelIds.has(model) || !apiKey) throw unavailable('Modelo no disponible');
   const started=now();
   const items=[...input];
@@ -57,6 +63,8 @@ export async function runAgentLoop({model='gpt-6.2-sol', instructions, input, to
   for (let step=1; step<=maxSteps+1; step++) {
     const remaining=deadlineMs-(now()-started);
     if (remaining<2000) throw unavailable('Se agotó el tiempo del turno');
+    // Botón «Parar»: el vendedor detuvo la respuesta. No se hace otra consulta ni se usa otra herramienta.
+    if (stopped()) throw Object.assign(unavailable('El vendedor detuvo la respuesta'),{stoppedByUser:true});
     const last=step>maxSteps;
     let response;
     try {

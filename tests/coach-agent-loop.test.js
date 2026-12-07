@@ -116,7 +116,16 @@ test('un monto con type number pasa la validación del ciclo: preparar_resultado
   assert.equal(readArguments(outcome,JSON.stringify(good).replace('2499','1e999')),null);
   // El validador conoce todos los tipos que declara el catálogo.
   const kinds=new Set(agentTools.flatMap(t=>Object.values(t.parameters.properties)).flatMap(rule=>[rule.type,rule.items?.type]).filter(Boolean));
-  assert.deepEqual([...kinds].filter(kind=>!['string','integer','number','boolean','array'].includes(kind)),[]);
+  assert.deepEqual([...kinds].filter(kind=>!['string','integer','number','boolean','array','object'].includes(kind)),[]);
+  // Los pasos de un ensayo son elementos con campos: solo los declarados, todos y de su tipo; y todo cabe en el tope de argumentos.
+  const material=agentTools.find(t=>t.name==='crear_material');
+  const step={titulo:'Apertura',guion:'Saludo y cuento a qué vine.',segundos:60};
+  assert.ok(readArguments(material,JSON.stringify({tipo:'ensayo',tema:'Demo de 20 minutos',pasos:[step,{...step,titulo:'Cierre'}]})));
+  for (const bad of [{...step,segundos:5},{titulo:'x',guion:'y'},{...step,extra:1},{...step,guion:7},'paso']) {
+    assert.equal(readArguments(material,JSON.stringify({tipo:'ensayo',tema:'Demo',pasos:[bad]})),null,JSON.stringify(bad));
+  }
+  const full={tipo:'ensayo',tema:'x'.repeat(80),pasos:Array.from({length:8},()=>({titulo:'t'.repeat(60),guion:'g'.repeat(280),segundos:1800}))};
+  assert.ok(readArguments(material,JSON.stringify(full)),'el ensayo más largo permitido cabe en una llamada');
   // De punta a punta: el modelo pide la herramienta y el ciclo la ejecuta con el monto.
   const seen=[];
   const {fetchImpl,requests}=model(turn(call('preparar_resultado_cita',good)),turn(say('Revisa y guarda con el botón.')));
@@ -280,7 +289,7 @@ test('Gmail entrega extractos con referencias cortas y el hilo solo acepta refer
 });
 
 // --- Asistente del vendedor ---------------------------------------------------
-function seller({run,config={},body={},stored=null,midPlan=null,mailKind='',allow=true,live=true,consented=true,secrets=null,effect=null}={}) {
+function seller({run,config={},body={},stored=null,midPlan=null,mailKind='',allow=true,live=true,consented=true,secrets=null,effect=null,stopped=undefined}={}) {
   const saved=[], charged=[];
   const auth={user:{_id:owner,email:'A@example.invalid',name:'Agustín',accountType:'owner'},session:{tokenHash:'th',accessMode:'direct'}};
   const agent=createSellerAgent({
@@ -293,7 +302,7 @@ function seller({run,config={},body={},stored=null,midPlan=null,mailKind='',allo
     budget:{allow:async()=>allow,charge:async(o,m,u)=>{charged.push(u);}},
     consent:{accepted:async()=>consented ? new Date(NOW) : null},
     readSession:async()=>live ? auth : {...auth,session:{tokenHash:'otra',accessMode:'direct'}},switched:()=>false,run,now:()=>NOW,log:()=>{}});
-  const ask=(text,extra={})=>agent({req:{body:{coachPlanVersion:1,accountId:owner,coachTimeZone:ZONE,...body,...extra}},auth,sessionId:'conv',text});
+  const ask=(text,extra={})=>agent({req:{body:{coachPlanVersion:1,accountId:owner,coachTimeZone:ZONE,...body,...extra}},auth,sessionId:'conv',text,...(stopped && {stopped})});
   return {ask,saved,charged};
 }
 const done=(text,trace=[])=>({text,trace,steps:1,usage:{inputTokens:10,cachedInputTokens:0,outputTokens:5,requests:1}});
@@ -647,4 +656,35 @@ test('el Coach de consejos (sin herramientas) no puede dar por guardado lo que n
     ['¿qué le digo al cliente?','Puedes decirle: «ya lo anoté y te llamo el jueves».'],
     ['anota que Luz quiere la sartén','Te lo dejo listo para que lo confirmes con el botón.']
   ]) assert.equal(classicFalseDone(asked,reply),'',reply);
+});
+
+// Bloque 2 (Muse/TEC): botón «Parar».
+test('al tocar «Parar», el ciclo no hace otra consulta ni usa otra herramienta, y el asistente no registra nada',async()=>{
+  let calls=0, stop=false;
+  const fetchImpl=async()=>{calls++;return new Response(JSON.stringify({status:'completed',usage:{},output:[
+    {type:'function_call',call_id:'c1',name:'leer',arguments:'{}'}]}));};
+  const tools=[{name:'leer',description:'x',parameters:{type:'object',additionalProperties:false,properties:{},required:[]}}];
+  const executed=[];
+  await assert.rejects(runAgentLoop({model:'gpt-6-luna',instructions:'x',input:[],tools,fetchImpl,apiKey:'k',stopped:()=>stop,
+    execute:async name=>{executed.push(name);stop=true;return {estado:'ok'};}}),error=>error.stoppedByUser===true);
+  assert.equal(calls,1,'no hubo una segunda consulta al modelo');
+  assert.deepEqual(executed,['leer']);
+  // Detenido desde antes de empezar: ni una consulta.
+  calls=0;
+  await assert.rejects(runAgentLoop({model:'gpt-6-luna',instructions:'x',input:[],tools,fetchImpl,apiKey:'k',stopped:()=>true,execute:async()=>({})}),error=>error.stoppedByUser===true);
+  assert.equal(calls,0);
+
+  // El asistente del vendedor: la respuesta dice la verdad y no pasa el mensaje a otro flujo.
+  const {stoppedText}=await import('../src/coach-agent-seller.js');
+  assert.equal(stoppedText,'Lo detuve. No se guardó ni se envió nada.');
+  let halted=false;
+  // Lo detiene mientras el modelo trabaja: aunque el modelo conteste «te dejé lista la nota», el vendedor recibe la verdad.
+  const during=seller({stopped:()=>halted,run:async()=>{halted=true;return done('Te dejé lista la nota.',[{name:'preparar_nota',estado:'preparado'}]);}});
+  const first=await during.ask('anota que Ana no contestó');
+  assert.equal(first.respuesta,stoppedText);
+  assert.deepEqual(first.coachHelpActions,[]);
+  assert.deepEqual(during.saved,[],'no se guarda la conversación ni ninguna propuesta');
+  // El ciclo lanzó el aviso de «detenido»: tampoco se pasa a otro flujo (no devuelve null).
+  const thrown=seller({stopped:()=>true,run:async()=>{throw Object.assign(new Error('detenido'),{stoppedByUser:true});}});
+  assert.equal((await thrown.ask('anota que Ana no contestó')).respuesta,stoppedText);
 });

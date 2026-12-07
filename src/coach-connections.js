@@ -99,7 +99,7 @@ export function connectionConfig(env) {
 }
 
 export function registerCoachConnections(app, { requireActive, switched, config = connectionConfig(process.env), store = Store, gmail = gmailClient(config), drafts = createMailDrafts({key:config.key}),
-  calendarStore, calendarGoogle, contactsStore, contactsGoogle, contactsDependencies={}, routeDependencies={}, agentDependencies={}, agentConsent=createAgentConsent(), readSheetsSession, sheetsStore, sheetsGoogle, sheetsReader=createSheetsGoogle(), planDependencies={}, findLeads, syncLead, followups, waDrafts, waProfile = createWaProfile({ key: config.key }), waCloud = createWaCloud(waCloudConfig(process.env)),
+  calendarStore, calendarGoogle, contactsStore, contactsGoogle, contactsDependencies={}, routeDependencies={}, agentDependencies={}, deskDependencies={}, agentConsent=createAgentConsent(), readSheetsSession, sheetsStore, sheetsGoogle, sheetsReader=createSheetsGoogle(), planDependencies={}, findLeads, syncLead, followups, waDrafts, waProfile = createWaProfile({ key: config.key }), waCloud = createWaCloud(waCloudConfig(process.env)),
   // Sin consulta del webhook auténtico la ventana de 24 h se trata como cerrada (no hay texto libre).
   waWindowOpen = null, waTemplates = createWaCloudTemplate(waCloud?.config || {}),
   // Gmail time offers need the real Mongo stores unless a test injects its own.
@@ -364,11 +364,13 @@ export function registerCoachConnections(app, { requireActive, switched, config 
       return readCoachAgenda({calendar:calendar.service,owner:actor.owner,zone:actor.zone,current:actor.current,text});
     },
     sheetTools,readSales:createPostSaleReader({config,store,gmail}),channels:planChannels,
-    readSession:readSheetsSession,switched,...planDependencies});
+    readSession:readSheetsSession,switched,activity:agentDependencies.activity || null,...planDependencies});
   // Asistente con ciclo de herramientas. Solo actúa para COACH_AGENT_LOOP_EMAILS; para los demás devuelve null.
   const mailAad=(owner,session,grant)=>'draft-question:'+owner+':'+session+':'+grant;
   const agentBudget=createAgentBudget({limitMicros:config.loopMonthlyMicros});
   const bindAgentTools=createAgentTools({config,calendar:calendar.service,store,gmail,syncSales,sheets:sheets.service,sheetTools,contacts:contacts.service,channels:planChannels,routes:createTrafficRoutes(config),places:createPlaceSearch(config),flyers,myDay,
+      // El escritorio del vendedor (avisos, metas, «Mis materiales»), la lista de precios verificada y las lecciones de líderes.
+      ...deskDependencies,
       readConnections:agentConnectionReader({config,store,sheets:sheets.service,calendar:calendar.service})});
   const runLoop=createSellerAgent({config,plans:createPlanStore({key:config.key}),memory:createPlanStore({key:config.key}),
     bindTools:bindAgentTools,
@@ -438,13 +440,13 @@ export function registerCoachConnections(app, { requireActive, switched, config 
   // «Tu Coach trabajó por ti»: la revisión de la mañana usa solo las herramientas de lectura del asistente, con el
   // mismo permiso del vendedor y el mismo tope del mes. Sin permiso o sin presupuesto no revisa nada.
   const readOnlyTools = new Set(['leer_mi_dia', 'leer_agenda_hoja', 'buscar_referidos', 'priorizar_llamadas', 'consultar_agenda', 'leer_resumen', 'leads_por_zona']);
-  agent.proactiveScan = async ({ owner, email, name, zone, avoid, today }) => {
+  agent.proactiveScan = async ({ owner, email, name, zone, avoid, today, extra = [] }) => {
     if (!await agentConsent.accepted(owner) || !await agentBudget.allow(owner)) return { text: '{"hallazgos":[]}' };
     const execute = bindAgentTools({ owner, session: 'coach-trabajo', email, name, zone, current: async () => true, now: () => Date.now(), here: '' }, {}, {});
     let spent = null;
     try {
       const notes = await Promise.resolve().then(() => agentDependencies.memoryFor?.(owner) || '').catch(() => '');
-      return await runAgentLoop({ model: config.agentModel, instructions: [proactiveInstructions({ name, today, avoid }), notes].filter(Boolean).join('\n'),
+      return await runAgentLoop({ model: config.agentModel, instructions: [proactiveInstructions({ name, today, avoid, extra }), notes].filter(Boolean).join('\n'),
         input: [{ role: 'user', content: 'Revisa mis cuentas y dime qué me conviene hacer hoy.' }],
         tools: agentTools.filter(tool => readOnlyTools.has(tool.name)), execute, maxSteps: 6, deadlineMs: 90000, onUsage: value => { spent = value; } });
     } finally {

@@ -18866,17 +18866,33 @@ async function loadCoachAppPage() {
 
   let coachVoice = null;
   let coachChatBusy = false;
+  // Piloto: mientras el Coach trabaja hay un botón «Parar», y se le puede escribir otra pregunta, que espera su turno.
+  const coachStopButtons = me.museStylePilot ? chatSendButtons.map(sendButton => {
+    const stop = document.createElement("button");
+    stop.type = "button";
+    stop.className = "coach-stop-button";
+    stop.hidden = true;
+    stop.setAttribute("aria-label", "Parar la respuesta del Coach");
+    stop.textContent = "Parar";
+    stop.addEventListener("click", () => { sendCoachMessage.stop?.(); });
+    sendButton.before(stop);
+    return stop;
+  }) : [];
   const toggleCoachChatBusy = loading => {
     coachChatBusy = loading;
     coachVoice?.setChatBusy(loading);
     if (chatForm) chatForm.dataset.loading = loading ? "true" : "false";
-    chatInputs.forEach(input => {
-      input.disabled = loading;
-    });
+    // En el piloto el campo sigue abierto: lo que se escriba mientras tanto queda en la cola.
+    if (!me.museStylePilot) {
+      chatInputs.forEach(input => {
+        input.disabled = loading;
+      });
 
-    chatSendButtons.forEach(button => {
-      button.disabled = loading;
-    });
+      chatSendButtons.forEach(button => {
+        button.disabled = loading;
+      });
+    }
+    coachStopButtons.forEach(button => { button.hidden = !loading; });
 
     setCoachChatStatusText(loading ? "Pensando..." : "Listo");
   };
@@ -18898,7 +18914,8 @@ async function loadCoachAppPage() {
       body: JSON.stringify({
         ...payload,
         stream: true
-      })
+      }),
+      ...(handlers.signal ? { signal: handlers.signal } : {})
     });
 
     if (!response.ok) {
@@ -18978,15 +18995,40 @@ async function loadCoachAppPage() {
   const sendCoachMessage = async (rawText, options = {}) => {
     const text = String(rawText || "").trim();
 
-    if (!text || coachChatBusy) return { ok: false, reply: coachChatBusy ? "El Coach todavía está contestando otra pregunta." : "" };
+    if (!text) return { ok: false, reply: "" };
+    if (coachChatBusy) {
+      // Otra pregunta mientras el Coach trabaja: no se pierde el encargo en curso; esta espera su turno.
+      // Solo lo que el vendedor escribe espera en la cola; un botón de confirmar o una nota de voz, nunca.
+      const typed = !options.replyMode && !options.audioUrl && !options.displayText && !/^TEC[A-Z]+ /.test(text);
+      const waiting = sendCoachMessage.queue ||= [];
+      // Una pregunta que ya esperaba y encontró al Coach ocupado otra vez vuelve al frente de la cola.
+      if (options.queued) return new Promise(resolve => waiting.unshift({ text, options, session: getCoachChatSessionId(), resolve }));
+      if (!me.museStylePilot || !typed || waiting.length >= 3) {
+        return { ok: false, reply: me.museStylePilot && typed ? "Ya hay tres preguntas esperando. Deja que tu Coach termine o toca «Parar»." : "El Coach todavía está contestando otra pregunta." };
+      }
+      const queuedHandles = addCoachMessage(chatMessages, "user", options.displayText || text);
+      queuedHandles.forEach(handle => {
+        const note = document.createElement("small");
+        note.className = "coach-queued-note";
+        note.textContent = "En cola: te contesto en cuanto termine lo anterior.";
+        handle.card.appendChild(note);
+      });
+      clearCoachChatInputs();
+      return new Promise(resolve => waiting.push({ text, options: { ...options, queued: queuedHandles }, session: getCoachChatSessionId(), resolve }));
+    }
     window.TecCoachMuse?.rememberQuestion(text);
     coachVoice?.pausePlayback(null, options.replyMode === "audio");
-    const userHandles = addCoachMessage(chatMessages, "user", options.displayText || text);
+    const userHandles = options.queued || addCoachMessage(chatMessages, "user", options.displayText || text);
+    if (options.queued) options.queued.forEach(handle => handle.card.querySelector(".coach-queued-note")?.remove());
     if (options.audioUrl) coachVoice?.attachInput(userHandles, options.audioUrl, options.audioDuration);
-    clearCoachChatInputs();
+    if (!options.queued) clearCoachChatInputs();
     toggleCoachChatBusy(true);
     setCoachChatStatusText("Conectando...");
     let assistantMessageHandles = [];
+    let streamedReply = "";
+    const stopper = typeof AbortController === "function" ? new AbortController() : null;
+    let stoppedByUser = false;
+    sendCoachMessage.stop = stopper ? () => { stoppedByUser = true; stopper.abort(); } : null;
 
     try {
       const answeringSession = getCoachChatSessionId();
@@ -19043,7 +19085,6 @@ async function loadCoachAppPage() {
       const stillMyChat = () => requestBody.accountId === String(me.user.id) && requestBody.sessionId === getCoachChatSessionId();
       if (coachAgentContexts.attach(requestBody)) retireCoachOffers(offerRoots, [], { all: true });
       assistantMessageHandles = addCoachMessage(chatMessages, "assistant", "");
-      let streamedReply = "";
       // Piloto: el androide piensa mientras el Coach trabaja y habla mientras escribe la respuesta (en llamada lo mueve la llamada).
       const coachAvatar = state => { if (me.museStylePilot && options.replyMode !== "live") window.dispatchEvent(new CustomEvent("tec:coach-avatar", { detail: { state } })); };
       if (me.museStylePilot) { showCoachWorking(assistantMessageHandles, "Pensando…"); coachAvatar("pensando"); }
@@ -19052,6 +19093,7 @@ async function loadCoachAppPage() {
         if (here) requestBody.coachLocation = here;
       }
       const data = await streamCoachChatReply(requestBody, {
+        signal: stopper?.signal,
         onStatus: message => {
           if (message) {
             setCoachChatStatusText(message);
@@ -19131,6 +19173,13 @@ async function loadCoachAppPage() {
       }
       return { ok: true, reply: finalReply, hasActions: actions.some(action => action?.type === "workspace") };
     } catch (error) {
+      if (stoppedByUser) {
+        // «Parar»: se queda lo que alcanzó a escribir. Nada se guarda ni se envía sin el botón de confirmar.
+        const stoppedReply = streamedReply ? streamedReply + "\n\n(Lo detuviste aquí.)" : "Lo detuve. No se guardó ni se envió nada.";
+        if (assistantMessageHandles.length) updateCoachMessage(assistantMessageHandles, stoppedReply, { final: true });
+        else addCoachMessage(chatMessages, "assistant", stoppedReply);
+        return { ok: false, reply: stoppedReply, stopped: true };
+      }
       if (assistantMessageHandles.length) {
         updateCoachMessage(assistantMessageHandles, error.message || "No pude responder en este momento.");
       } else {
@@ -19138,7 +19187,14 @@ async function loadCoachAppPage() {
       }
       return { ok: false, reply: error.message || "No pude responder en este momento." };
     } finally {
+      sendCoachMessage.stop = null;
       toggleCoachChatBusy(false);
+      // La siguiente pregunta en cola, si sigue siendo de esta conversación.
+      const next = sendCoachMessage.queue?.shift();
+      if (next) {
+        if (next.session === getCoachChatSessionId()) Promise.resolve().then(() => sendCoachMessage(next.text, next.options)).then(next.resolve, () => next.resolve({ ok: false }));
+        else { sendCoachMessage.queue.splice(0).forEach(item => item.resolve({ ok: false })); next.resolve({ ok: false }); }
+      }
       if (me.museStylePilot && options.replyMode !== "live") window.setTimeout(() => window.dispatchEvent(new CustomEvent("tec:coach-avatar", { detail: { state: "esperando" } })), 1800);
 
       // En una llamada en vivo no se enfoca el campo de texto: abriría el teclado encima de la conversación.

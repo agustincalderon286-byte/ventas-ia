@@ -16,6 +16,8 @@ import {isGmailAddress} from './coach-mail-address.js';
 import {initialPlan} from './coach-conversation-plan.js';
 import {meansHere} from './coach-location.js';
 import {draftProblems,draftProblemNote} from './coach-draft-facts.js';
+import {departureBrief} from './coach-departure.js';
+import {MATERIAL_KINDS,rehearsalMaterial,warrantyMaterial,closingMaterial} from './coach-desk.js';
 
 const day = {type:'string',maxLength:10,description:'Fecha AAAA-MM-DD en la zona del vendedor.'};
 const fichaRef = {type:'string',maxLength:8,description:'Referencia «ref» de la ficha, tal como llegó en una búsqueda de la hoja.'};
@@ -98,6 +100,25 @@ export const agentTools = Object.freeze([
       contacto:{type:'string',maxLength:60,description:'Teléfono o contacto que el vendedor pidió poner en el flyer, o vacío.'},
       escena:{type:'string',maxLength:300,description:'La foto de fondo descrita en inglés, sin texto ni marcas: «a warm family kitchen with steaming stainless steel pots and fresh vegetables».'},
       publicacion:{type:'string',maxLength:700,description:'Texto para publicar junto con el flyer, en español, cálido y corto, con 3 a 5 hashtags. Sin precios ni promesas de salud.'}}),
+  tool('consultar_precio','catalog','Lee el precio de lista vigente de un producto en la lista de precios verificada de TEC. Úsala cuando el vendedor cuente que un cliente pidió el precio, o antes de poner un precio en una nota o un mensaje. Si devuelve varios modelos, pregúntale al vendedor cuál es antes de escribir un precio: no elijas tú.',
+    {producto:{type:'string',maxLength:80,description:'El producto como lo dijo el vendedor: «sartén de 10 pulgadas».'}}),
+  tool('antes_de_salir','departure','Junta lo que el vendedor necesita antes de salir a una cita de hoy: la cita de la Agenda de su Hoja TEC, si está en su calendario, la dirección, las notas del telemarketer, el último compromiso anotado en la ficha de esa persona y los avisos de lo que cambió o no coincide.',
+    {cliente:{type:'string',maxLength:80,description:'Nombre del cliente de la cita, o vacío para su próxima cita de hoy.'}}),
+  tool('guardar_revision','desk','Guarda en TEC (no en sus cuentas de Google) una petición del vendedor sobre sus avisos: «avisame» = algo que quiere que revises cada mañana («avísame si…»); «nunca» = algo de lo que no quiere avisos. Él la ve y la borra en Más → Avisos de tu Coach.',
+    {tipo:{type:'string',enum:['avisame','nunca']},texto:{type:'string',maxLength:160,description:'La petición en una frase, con sus palabras: «si un referido lleva más de 3 días sin llamada».'}}),
+  tool('guardar_meta','desk','Guarda en TEC una meta del vendedor para mostrarle su avance en «Tu día». Solo con lo que él dijo: si no dijo el número o la fecha, déjalos vacíos y pregúntaselos después.',
+    {meta:{type:'string',maxLength:120,description:'La meta con sus palabras: «4 ventas esta semana».'},objetivo:{type:'number',minimum:0,maximum:10000000,description:'El número a lograr, o 0 si no lo dijo.'},
+      unidad:{type:'string',maxLength:30,description:'ventas, demos, citas, referidos, dólares… o vacío.'},fechaLimite:{type:'string',maxLength:10,description:'Fecha AAAA-MM-DD, o vacío si no la dijo.'}}),
+  tool('anotar_avance_meta','desk','Anota en TEC cuánto lleva el vendedor en una de sus metas guardadas, con el número que él dijo.',
+    {meta:{type:'string',maxLength:120,description:'Palabras de la meta, o vacío si solo tiene una.'},llevo:{type:'number',minimum:0,maximum:10000000}}),
+  tool('crear_material','material','Crea y guarda en «Mis materiales» del vendedor (en TEC, no en sus cuentas de Google) una herramienta para tener a la mano. «garantia»: ficha de garantía de un producto con el texto oficial verificado y su enlace. «cierre»: tarjeta de cierre con lo que enseñan los líderes para una objeción o un momento. «ensayo»: ensayo con cronómetro, con los pasos, lo que va a decir en cada uno y los segundos de cada paso.',
+    {tipo:{type:'string',enum:['garantia','cierre','ensayo']},
+      tema:{type:'string',maxLength:80,description:'Garantía: el producto y su modelo. Cierre: la objeción o el momento («está caro»). Ensayo: el nombre del ensayo («Demo de 20 minutos»).'},
+      pasos:{type:'array',maxItems:8,description:'Solo para ensayo: hasta 8 pasos en orden. Vacío para garantía y cierre.',items:{type:'object',additionalProperties:false,required:['titulo','guion','segundos'],
+        properties:{titulo:{type:'string',maxLength:60},guion:{type:'string',maxLength:280,description:'Lo que el vendedor dice o hace en ese paso, en una o dos frases y con sus datos. Sin precios ni promesas que él no haya dicho.'},
+          segundos:{type:'integer',minimum:10,maximum:1800}}}}}),
+  tool('abrir_material','material','Busca por nombre en «Mis materiales» del vendedor y le pone el botón para abrirlo. Con nombre vacío le muestra los que tiene.',
+    {nombre:{type:'string',maxLength:80}}),
   tool('pasar_al_coach',null,'Entrega el mensaje al flujo existente del Coach cuando el vendedor pide consejo o entrenamiento de ventas, un correo, un WhatsApp, un cambio en sus Contactos de Google, varias altas a la vez o la captura de una hoja del 4 en 14, un trayecto entre visitas o la postventa enlazada a su hoja.',
     {motivo:{type:'string',enum:['consejo','gestion','trayecto','postventa','otro']}})
 ]);
@@ -143,7 +164,10 @@ const pendingNote = 'Quedó como propuesta: no se ha guardado, reservado ni envi
 // channels: el mismo preparador de citas que usa el plan de conversación. Los correos siguen en el flujo existente:
 // su redactor recibe la dirección del destinatario, y el asistente no entrega direcciones al modelo.
 // routes: minutos de manejo de Google Maps, dentro del cupo gratuito que administra coach-route-allowance.js.
-export function createAgentTools({config,calendar,store,gmail,syncSales,sheets,sheetTools,contacts,readConnections,channels,routes,places=null,flyers=null,myDay=null}) {
+// desk: el escritorio cifrado del vendedor (src/coach-desk.js). catalog.search: la biblioteca verificada de TEC.
+// leaders.lessons(tema): lecciones de Master Legacy Talk. proactiveOn(email): si tiene la revisión de las 7:30.
+export function createAgentTools({config,calendar,store,gmail,syncSales,sheets,sheetTools,contacts,readConnections,channels,routes,places=null,flyers=null,myDay=null,
+  desk=null,catalog=null,leaders=null,proactiveOn=()=>false}) {
   const inList = (list,email) => Boolean(list?.some(item=>item==='*' || item===email));
 
   // actor: {owner,session,email,name,zone,current,now}. refs conserva las referencias entre turnos.
@@ -228,6 +252,8 @@ export function createAgentTools({config,calendar,store,gmail,syncSales,sheets,s
     // del vendedor la guarda al terminar y muestra los botones. Una propuesta trata de una sola persona
     // de la hoja, y un alta va sola.
     const plan=()=>turn.plan ||= {draft:initialPlan(),changed:false};
+    // Lo que quedó guardado en el escritorio de TEC en este mensaje (avisos, metas, materiales), con su botón para verlo.
+    const deskSaved=(what,open)=>{ (turn.desk ||= []).push({what,...open}); };
     function enter(op,person) {
       const state=plan(), s=state.draft;
       const otherPerson=person && s.chosen && s.chosen.identityKey!==person.identityKey;
@@ -651,6 +677,134 @@ export function createAgentTools({config,calendar,store,gmail,syncSales,sheets,s
           nota:'Mi día está en la pestaña «Mi actividad» de la app: ahí elige atender citas, llamar (bloques de 5), prospectar o terminar. Termina tu respuesta preguntando si va a atender otra cita, llamar, prospectar o si ya terminó por hoy.'};
       },
 
+      async consultar_precio({producto}) {
+        const asked=clean(producto,80);
+        if (!asked) return invalid('Indica el producto.');
+        if (!catalog?.search) return {estado:'no_disponible',nota:'La lista de precios no está disponible en este momento. No inventes el precio.'};
+        const found=catalog.search('precio '+asked);
+        if (found?.status==='ambiguous_price') return {estado:'precio_en_conflicto',nota:'La lista tiene importes distintos para ese producto. No des un precio: dile que lo confirme con la oficina.'};
+        const prices=(found?.records || []).filter(record=>record.kind==='price').map(record=>{
+          let facts={};
+          try { facts=JSON.parse(record.text); } catch {}
+          return {producto:clean(record.title,120),codigo:clean(record.code,20),precio:Number(facts.Precio)};
+        }).filter(item=>item.precio>0);
+        const unique=[...new Map(prices.map(item=>[item.codigo || item.producto,item])).values()].slice(0,6);
+        if (!unique.length) return {estado:'sin_evidencia',nota:'Ese producto no aparece en la lista de precios verificada. No inventes el precio: pide el nombre o modelo exacto, o que lo confirme con la oficina.'};
+        return {estado:'ok',moneda:'USD',precios:unique.map(item=>({...item,precio:'$'+item.precio.toLocaleString('en-US')})),
+          nota:unique.length>1 ? 'Hay varios modelos que coinciden. Pregúntale al vendedor cuál es antes de anotar o enviar un precio; no elijas tú.'
+            : 'Es el precio de lista vigente en TEC, sin impuestos ni envío. Es el único precio que puedes escribir en una nota o en un mensaje.'};
+      },
+
+      async antes_de_salir({cliente}) {
+        const today=sheetsToday(now(),actor.zone);
+        const agenda=await handlers.leer_agenda_hoja({desde:today,hasta:today});
+        if (agenda.estado!=='ok') return agenda;
+        let events=null;
+        try {
+          const calendarDay=await handlers.consultar_agenda({desde:today,hasta:today});
+          if (calendarDay.estado==='ok' && Array.isArray(calendarDay.citasSeguimientosTEC)) events=calendarDay.citasSeguimientosTEC;
+        } catch { events=null; }
+        const clock=stamp(now()).slice(-5);
+        const brief=departureBrief({citas:agenda.citas,eventos:events,cliente,nowMinutes:Number(clock.slice(0,2))*60+Number(clock.slice(3))});
+        if (!brief.cita) {
+          return {estado:'ok',sinCita:true,...(brief.citasDeHoy && {citasDeHoy:brief.citasDeHoy}),
+            nota:brief.motivo==='sin_coincidencia' ? 'Hoy no hay una cita con ese nombre en la Agenda. Dile cuáles sí hay y pregunta a cuál va.'
+              : brief.motivo==='todas_con_resultado' ? 'Las citas de hoy en la Agenda ya tienen resultado. Dile eso; no inventes una cita.'
+              : 'La Agenda de su Hoja TEC no tiene citas para hoy. Dile eso; si la cita está solo en su calendario, ofrécele revisarlo.'};
+        }
+        // El último compromiso: lo que quedó anotado en la ficha de esa persona, si hay una sola ficha clara.
+        let ultimoCompromiso='sin ficha clara en la hoja';
+        try {
+          const found=await handlers.buscar_referidos({nombre:brief.cita.cliente,anfitrion:'',notas:'',seguimiento:'',tipo:'',pagina:1});
+          if (found.estado==='ok' && found.fichas.length===1 && !found.aproximado) {
+            const [one]=found.fichas;
+            ultimoCompromiso={...(one.estadoFicha && {estadoFicha:one.estadoFicha}),...(one.resultado && {resultado:one.resultado}),...(one.proximaFecha && {proximaFecha:one.proximaFecha}),
+              ...(one.seguimiento && {seguimiento:one.seguimiento}),historial:one.historial ? one.historial.slice(-320) : 'sin notas'};
+          }
+        } catch { ultimoCompromiso='no se pudo leer la ficha'; }
+        const {ref,...cita}=brief.cita;
+        return {estado:'ok',hoy:today,horaActual:clock,cita,ultimoCompromiso,avisos:brief.avisos,...(events===null && {calendario:'no se pudo leer su calendario'}),
+          nota:'Contesta corto y en este orden: 1) la cita (hora, cliente, quién la agendó y sus notas); 2) la dirección, copiando su marcador; 3) el último compromiso; 4) los avisos, tal cual, si hay. Si no hay avisos, di que todo coincide. El vendedor no confirma citas ni le escribe al cliente: si algo no coincide, lo confirma su telemarketing. '+markerNote};
+      },
+
+      async guardar_revision({tipo,texto}) {
+        if (!desk?.ready()) return {estado:'no_disponible',nota:'El escritorio de TEC no está disponible en este momento. No se guardó nada.'};
+        const never=tipo==='nunca';
+        const result=await (never ? desk.notices.addNever : desk.notices.addCheck)(actor.owner,texto);
+        if (result.problem==='lleno') return {estado:'no_guardado',nota:'Ya tiene 10 guardadas. Dile que borre una en Más → Avisos de tu Coach. No se guardó nada.'};
+        if (result.problem) return {estado:'no_guardado',nota:result.problem==='vacio' ? 'Falta decir qué quiere que revises. Pregúntaselo.' : 'No se pudo guardar. No se guardó nada.'};
+        deskSaved((never ? 'no avisarte de «' : 'revisar cada mañana «')+result.item.text+'»',{view:'avisos',label:'Ver mis avisos'});
+        return {estado:'guardado',...(result.repeated && {yaEstaba:true}),
+          nota:(never ? 'Quedó guardado en TEC: no se le avisará de eso.' : proactiveOn(email)
+            ? 'Quedó guardada en TEC: se revisa cada mañana a las 7:30 junto con sus cuentas y, si se cumple, le sale en «Tu día».'
+            : 'Quedó guardada en TEC, pero la revisión automática de las 7:30 todavía no está activada en su cuenta: díselo con claridad.')+
+            ' La ve y la borra en Más → Avisos de tu Coach. Díselo en una frase.'};
+      },
+
+      async guardar_meta({meta,objetivo,unidad,fechaLimite}) {
+        if (!desk?.ready()) return {estado:'no_disponible',nota:'El escritorio de TEC no está disponible en este momento. No se guardó nada.'};
+        const result=await desk.goals.save(actor.owner,{text:meta,target:objetivo,unit:unidad,due:fechaLimite});
+        if (result.problem==='lleno') return {estado:'no_guardado',nota:'Ya tiene 5 metas. Dile que borre una en Más → Mis metas. No se guardó nada.'};
+        if (result.problem) return {estado:'no_guardado',nota:result.problem==='vacio' ? 'Falta decir cuál es la meta. Pregúntasela.' : 'No se pudo guardar. No se guardó nada.'};
+        const {goal}=result;
+        deskSaved('meta «'+goal.text+'»',{view:'metas',label:'Ver mis metas'});
+        return {estado:'guardado',meta:{texto:goal.text,objetivo:goal.target || 'sin número',unidad:goal.unit,fechaLimite:goal.due || 'sin fecha',llevo:goal.value},falta:goal.missing,
+          nota:goal.missing.length ? 'Quedó guardada en TEC y sale en «Tu día». Para medirla falta: '+goal.missing.join('; ')+'. Pregúntaselo en una sola pregunta corta. Nunca prometas que la va a lograr.'
+            : 'Quedó guardada en TEC y sale en «Tu día» con su avance. Nunca prometas que la va a lograr.'};
+      },
+
+      async anotar_avance_meta({meta,llevo}) {
+        if (!desk?.ready()) return {estado:'no_disponible',nota:'El escritorio de TEC no está disponible en este momento. No se guardó nada.'};
+        const result=await desk.goals.progress(actor.owner,meta,llevo);
+        if (result.problem) {
+          const all=await desk.goals.list(actor.owner);
+          return {estado:'no_guardado',metas:all.map(goal=>goal.text),nota:all.length ? 'No quedó claro a cuál meta se refiere. Pregúntale cuál de estas es. No se guardó nada.' : 'No tiene metas guardadas. Ofrécele guardar una. No se guardó nada.'};
+        }
+        const {goal}=result;
+        deskSaved('avance de «'+goal.text+'»: '+goal.value+(goal.target ? ' de '+goal.target : ''),{view:'metas',label:'Ver mis metas'});
+        return {estado:'guardado',meta:{texto:goal.text,llevo:goal.value,objetivo:goal.target || 'sin número',faltan:goal.target ? Math.max(0,goal.target-goal.value) : 'sin número'},falta:goal.missing,
+          nota:'Quedó anotado en TEC. Dile cuánto lleva y cuánto le falta, con estos números y sin prometer resultados.'};
+      },
+
+      async crear_material({tipo,tema,pasos}) {
+        if (!desk?.ready()) return {estado:'no_disponible',nota:'«Mis materiales» no está disponible en este momento. No se creó nada.'};
+        let built;
+        if (tipo==='garantia') {
+          if (!catalog?.search) return {estado:'no_disponible',nota:'La garantía oficial no está disponible en este momento. No se creó la ficha ni inventes la garantía.'};
+          built=warrantyMaterial(tema,{search:catalog.search});
+          if (built.problem==='varias') return {estado:'falta_dato',opciones:built.options,nota:'Hay varias garantías que coinciden. Pregúntale de cuál producto la quiere; no elijas tú. No se creó nada.'};
+          if (built.problem) return {estado:'sin_evidencia',nota:'No encontré la garantía oficial de ese producto. No se creó la ficha ni inventes la garantía: pide el nombre o el modelo exacto.'};
+        } else if (tipo==='cierre') {
+          if (!leaders?.lessons) return {estado:'no_disponible',nota:'Las lecciones de los líderes no están disponibles en este momento. No se creó nada.'};
+          built=closingMaterial(tema,{lessons:leaders.lessons});
+          if (built.problem) return {estado:'sin_evidencia',nota:'No encontré lecciones de líderes para ese tema. No se creó la tarjeta: pregúntale la objeción o el momento exacto («está caro», «lo voy a pensar»).'};
+        } else {
+          const material=rehearsalMaterial({nombre:tema,pasos});
+          if (!material) return invalid('Un ensayo necesita su nombre y al menos dos pasos, cada uno con lo que va a decir y sus segundos.');
+          // El guion no puede llevar precios que él no dijo ni promesas de ingresos.
+          const invented=draftProblems(material.steps.map(step=>step.script).join('\n'),{said:turn.said || '',seen:[turn.heard,turn.seen].filter(Boolean).join('\n'),
+            channel:'llamada mensaje visita correo whatsapp',now:now(),zone:actor.zone}).filter(item=>['dinero','regla','promesa'].includes(item.dato));
+          if (invented.length) return {estado:'falta_dato',falta:invented.slice(0,6).map(item=>item.dato+': '+item.texto),nota:'El guion lleva un precio, un ofrecimiento o una promesa que el vendedor no dijo. No se creó nada: quítalo o pregúntale el dato.'};
+          built={material};
+        }
+        const kept=await desk.materials.save(actor.owner,built.material);
+        if (!kept) return {estado:'no_guardado',nota:'No se pudo guardar (el máximo son 40 materiales). No se creó nada.'};
+        deskSaved(MATERIAL_KINDS[kept.kind].toLowerCase()+' «'+kept.name+'»',{view:'material',id:kept.id,label:'Abrir · '+kept.name});
+        return {estado:'guardado',material:{tipo:MATERIAL_KINDS[kept.kind],nombre:kept.name},
+          ...(tipo==='garantia' && {fuente:'Página oficial de garantía de Royal Prestige',leidaPorTEC:built.material.readAt || 'fecha no registrada'}),
+          ...(tipo==='cierre' && {lecciones:built.material.lines.map(item=>item.title+' — '+item.author)}),
+          nota:'Quedó guardado en «Mis materiales» (Más → Mis materiales) y el botón para abrirlo sale debajo de tu respuesta. Dile en una o dos frases qué quedó; no copies el contenido.'};
+      },
+
+      async abrir_material({nombre}) {
+        if (!desk?.ready()) return {estado:'no_disponible',nota:'«Mis materiales» no está disponible en este momento.'};
+        const found=await desk.materials.find(actor.owner,nombre);
+        if (!found.length) return {estado:'sin_coincidencia',nota:'No tiene un material con ese nombre. Ofrécele crearlo (ficha de garantía, tarjeta de cierre o ensayo con cronómetro). No inventes su contenido.'};
+        for (const item of found.slice(0,3)) (turn.deskOpen ||= []).push({view:'material',id:item.id,label:'Abrir · '+item.name});
+        return {estado:'ok',materiales:found.map(item=>({tipo:MATERIAL_KINDS[item.kind],nombre:item.name})),
+          nota:'El botón para abrirlo sale debajo de tu respuesta. Dile cuál encontraste; no inventes su contenido.'};
+      },
+
       async pasar_al_coach({motivo}) { return {estado:'derivado',detener:motivo}; }
     };
 
@@ -658,7 +812,7 @@ export function createAgentTools({config,calendar,store,gmail,syncSales,sheets,s
       if (!Object.hasOwn(handlers,name)) return {estado:'herramienta_desconocida'};
       const source=agentTools.find(t=>t.name===name).source;
       const connection=({agenda:'calendar',slots:'calendar',appointment:'calendar',move:'calendar',cancel:'calendar',inbox:'gmail',thread:'gmail',sales:'gmail',
-        referrals:'sheets',distance:'sheets',calls:'sheets',note:'sheets',add:'sheets',sms:'sheets',tecagenda:'sheets',result:'sheets',summary:'sheets',contacts:'contacts'})[source];
+        referrals:'sheets',distance:'sheets',calls:'sheets',note:'sheets',add:'sheets',sms:'sheets',tecagenda:'sheets',result:'sheets',summary:'sheets',contacts:'contacts',departure:'sheets'})[source];
       // Una preparación que no terminó en «preparado» queda anotada con su motivo: sin propuesta no hay «te lo dejé listo».
       const track=result=>{
         if (preparing.includes(source) && result?.estado!=='preparado') (turn.failures ||= []).push({source,estado:String(result?.estado || 'fallo'),nota:clean(result?.motivo || result?.nota,240),

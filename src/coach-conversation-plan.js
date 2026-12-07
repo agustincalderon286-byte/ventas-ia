@@ -7,6 +7,7 @@ import {validTimeZone,readFollowup} from './coach-followup-input.js';
 import {salePeriod} from './coach-postsale.js';
 import {sheetsToday} from './coach-sheets-followup-input.js';
 import {makeReceipt,receiptLine,notDoneLabel} from './coach-receipts.js';
+import {approvalEntry} from './coach-desk.js';
 
 const labels={note:'Guardar nota',add:'Agregar prospecto',appointment:'Confirmar cita',move:'Mover cita',cancel:'Borrar cita',result:'Guardar resultado',email:'Enviar correo'};
 const titles={note:'Nota en Sheets',add:'Alta en Sheets',appointment:'Cita personal',move:'Cambio de cita',cancel:'Borrar cita',result:'Resultado en la Agenda',email:'Correo'};
@@ -20,6 +21,19 @@ const userError=e=>e.publicMessage || ([400,403,409,422].includes(e.status)?e.me
 const writable=Object.keys(labels);
 const canExecute=(s,k)=>['ready','retry'].includes(s.steps[k]?.status) && (k!=='email' || s.sendEmail);
 const command=/^TECPLAN ([a-f0-9]{24}) (apply|slot|contact|close|page) ([a-z0-9,]+)$/;
+
+// Después de confirmar varias cosas a la vez, el cierre en tres partes: qué quedó guardado (con su folio),
+// qué sigue esperando el botón y qué no se hizo. Con una sola acción, su propia línea ya lo dice.
+const confirmed='Resultado de tu confirmación';
+export function closingReport(s) {
+  const steps=s.ops.map(k=>[k,s.steps[k]]).filter(([,step])=>step);
+  if (steps.length<2) return '';
+  const saved=steps.filter(([,step])=>step.status==='saved').map(([k,step])=>titles[k]+(step.receipt?.folio ? ' ('+step.receipt.folio+')' : ''));
+  const waiting=steps.filter(([k,step])=>step.status==='ready' && (k!=='email' || s.sendEmail)).map(([k])=>titles[k]);
+  const failed=steps.filter(([,step])=>['blocked','retry'].includes(step.status)).map(([k,step])=>titles[k]+(step.status==='retry' ? ' (sin comprobante)' : ''));
+  return [saved.length && 'Guardado: '+saved.join(', ')+'.',waiting.length && 'Pendiente de tu botón: '+waiting.join(', ')+'.',
+    failed.length && 'No se hizo: '+failed.join(', ')+'. El motivo está arriba.'].filter(Boolean).join('\n');
+}
 
 function view(s,revision,prefix='') {
   const lines=prefix?[prefix]:[], buttons=[];
@@ -49,6 +63,7 @@ function view(s,revision,prefix='') {
     if (step?.status==='saved' && step.open) buttons.push(step.open);
   }
   lines.push(...Object.values(s.questions).filter(Boolean));
+  if (prefix===confirmed) lines.push(closingReport(s));
   for (const [i,label] of (s.slotLabels || []).entries()) button('slot',String(i+1),label);
   const selected=s.selection.filter(k=>canExecute(s,k));
   if (selected.length>1) button('apply',selected.join(','),'Confirmar únicamente: '+selected.map(k=>titles[k]).join(' + '));
@@ -79,7 +94,7 @@ function pick(s,c) {
 }
 
 export function createConversationPlan({config,plans,sheets,sheetTools,channels,readSession,switched,readSales,interpret=interpretCoachPlan,
-  pilotInterpret=interpretPilotPlan,readAgenda,readMail,readConnections,now=Date.now}) {
+  pilotInterpret=interpretPilotPlan,readAgenda,readMail,readConnections,now=Date.now,activity=null}) {
   return async args=>{
     const {req,auth,sessionId,text}=args, body=req.body||{};
     const cmd=command.exec(text), client=body.coachPlanPending;
@@ -139,6 +154,7 @@ export function createConversationPlan({config,plans,sheets,sheetTools,channels,
         for (const k of keys) {
           const step=s.steps[k];
           if (step.status==='saved') continue;
+          let person='';
           try {
             if (!await current()) throw Error();
             if (s.chosen?.identityKey && ['appointment','email'].includes(k)) await sheetTools.revalidate(await ctx(),s.chosen.identityKey);
@@ -147,6 +163,7 @@ export function createConversationPlan({config,plans,sheets,sheetTools,channels,
               move:()=>channels.confirmAppointment(actor,step.proposal),cancel:()=>channels.confirmAppointment(actor,step.proposal),
               result:async()=>sheetTools.confirmResult(await ctx(),step.proposal),email:()=>channels.confirmEmail(actor,step.proposal)};
             const result=await actions[k]();
+            person=result.contact || '';
             // «Guardado» solo con comprobante: identificador que devolvió el servicio, fecha y contacto.
             const receipt=result.status==='saved' ? makeReceipt({kind:k,contact:result.contact,proof:result.proof,where:result.where,at:now()}) : null;
             if (receipt) {
@@ -164,12 +181,15 @@ export function createConversationPlan({config,plans,sheets,sheetTools,channels,
             step.status=[400,403,409,422].includes(e.status)||e.publicMessage?'blocked':'retry';
             step.message=(step.status==='retry'?'Sin comprobante todavía. ':notDoneLabel(k)+' ')+userError(e);
           }
+          // «Lo que aprobaste»: cada botón queda en el registro con su comprobante, o con el motivo si no se hizo.
+          if (activity) await Promise.resolve().then(()=>activity.record(owner,approvalEntry({kind:k,status:step.status,receipt:step.receipt,
+            contact:person || s.chosen?.fullName || s.fields?.contact || '',message:step.message,zone}))).catch(()=>null);
           version=await plans.save(scope,version,s);
           if (!version) return reply('La confirmación cambió. Comprueba el resultado antes de repetirla.');
           if (step.status!=='saved') break;
         }
         s.running=null;s.selection=s.selection.filter(k=>s.steps[k]?.status!=='saved');
-        record={revision:version};return save('Resultado de tu confirmación');
+        record={revision:version};return save(confirmed);
       }
       if (cmd?.[2]==='close') {
         s=initial();const revision=await plans.save(scope,record.revision,s);

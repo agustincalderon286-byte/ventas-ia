@@ -54,6 +54,7 @@ const PRACTICE = /\bpracti(?:car|quemos|camos)\b|(?<!\b(?:la|las|una|de|buena|ma
 const END_PRACTICE = /\bevalua|\bcalifica|\bcomo (?:lo hice|me fue|estuve|voy)\b|\bque tal (?:lo hice|estuve)\b|\bterminamos\b|\bya termine\b|\bhasta aqui\b|\bfin (?:del|de la) (?:ensayo|practica)\b/;
 const LIVE = /\b(?:estoy|ando|sigo) (?:en|con) (?:la|una|el|un|mi) (?:demo|demostracion|cita|cliente|clienta|visita|presentacion)|\bme (?:acaba de decir|esta diciendo|dice|dijo|contesto|salio con)\b|\bahorita\b|\bque le (?:digo|contesto|respondo)\b/;
 const PRACTICE_TURNS = 3;
+const MATERIAL = /\bcronometro\b|\bmis materiales\b/;
 
 // En qué momento del ensayo va la conversación: null si no hay ensayo abierto.
 // history: los mensajes de la conversación ({role, content}); puede traer o no la pregunta actual al final.
@@ -62,7 +63,8 @@ export function practiceState(question, history = []) {
   const current = normalizeLeaderText(question);
   if (said.at(-1) !== current) said.push(current);
   let start = -1;
-  for (let i = said.length - 1; i >= 0; i--) if (PRACTICE.test(said[i]) && !END_PRACTICE.test(said[i])) { start = i; break; }
+  // «Hazme un ensayo con cronómetro» pide un material para guardar, no que el Coach haga de cliente.
+  for (let i = said.length - 1; i >= 0; i--) if (PRACTICE.test(said[i]) && !END_PRACTICE.test(said[i]) && !MATERIAL.test(said[i])) { start = i; break; }
   if (start < 0) return null;
   const answers = said.slice(start + 1);
   if (!answers.length) return { mode: 'practice', request: said[start] };
@@ -133,8 +135,14 @@ export function createLeadersGuide({ load = read } = {}) {
   const personLine = person => '- ' + person.nombre + ' — ' + [person.nivel, person.ciudad_pais, person.linea].filter(Boolean).join(' · ') + '. ' +
     person.perfil + ' Charlas: ' + (person.charlas || []).slice(0, 4).map(talk => talk.titulo + ' (' + talk.video + ')').join('; ');
 
+  // Las lecciones tal como están en los datos, para las tarjetas de cierre de «Mis materiales».
+  const lessons = question => {
+    const topics = topicsFor(question);
+    return pickLessons(question, { topics: topics.length ? topics : ['cierre', 'objeciones'], authors: [] });
+  };
   // El texto que se agrega al contexto del Coach, o '' si la pregunta no toca a los líderes ni sus temas.
-  return function leadersGuideFor(question, { history = [] } = {}) {
+  return Object.assign(leadersGuideFor, { lessons });
+  function leadersGuideFor(question, { history = [] } = {}) {
     // En un ensayo, el tema lo fijó el mensaje que lo pidió («practiquemos el está caro»); las respuestas del vendedor no lo cambian.
     const practice = practiceState(question, history);
     const subject = practice ? practice.request + ' ' + question : question;
@@ -155,5 +163,5 @@ export function createLeadersGuide({ load = read } = {}) {
     const use = practice ? (practice.mode === 'evaluate' ? LEADERS_EVALUATE : LEADERS_PRACTICE)
       : lessons.length ? LEADERS_USE + (LIVE.test(normalizeLeaderText(question)) ? '\n' + LEADERS_LIVE : '') : '';
     return '\n' + LEADERS_RULES + '\n' + blocks.join('\n') + (use ? '\n' + use : '');
-  };
+  }
 }
