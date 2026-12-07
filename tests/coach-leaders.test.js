@@ -43,7 +43,7 @@ test('por tema elige las mejores lecciones, no más de dos por líder, y marca l
 test('las reglas mandan sobre las charlas y la guía llega a todas las conversaciones del Coach', () => {
   assert.match(LEADERS_RULES, /no reglas oficiales[\s\S]*nunca una promesa[\s\S]*otro país[\s\S]*telemarketing llama y confirma/);
   const server = fs.readFileSync(new URL('../server.js', import.meta.url), 'utf8');
-  assert.match(server, /const guia = guiaVentasCoach\(pregunta\) \+ guiaLideresCoach\(pregunta, \{ history \}\);/);
+  assert.match(server, /const guia = guiaVentasCoach\(pregunta\) \+ guiaLideresCoach\(pregunta, \{ history, enhanced \}\);/);
   const real = JSON.parse(fs.readFileSync(new URL('../src/data/master_legacy_talk.json', import.meta.url), 'utf8'));
   assert.ok(real.lecciones.length > 1000 && real.personas.length > 50);
   for (const item of real.lecciones.slice(0, 300)) assert.match(item.enlace, /^https:\/\/www\.youtube\.com\/watch\?v=[\w-]{11}(&t=\d+s)?$/);
@@ -114,7 +114,7 @@ test('práctica: el Coach hace de cliente, el tema se conserva y a la tercera re
 
 test('durante un ensayo, las respuestas del vendedor no se van al asistente de sus cuentas', () => {
   const server = fs.readFileSync(new URL('../server.js', import.meta.url), 'utf8');
-  assert.match(server, /const ensayoAbierto = modoChat === "coach" && !\/\^TEC\[A-Z\]\+ \/\.test\(preguntaLimpia\) &&\s+Boolean\(practiceState\(preguntaLimpia, obtenerHistorialConversacionMemoria\(sessionId, 12\)\)\);/);
+  assert.match(server, /const ensayoAbierto = coachVistaPrevia && !\/\^TEC\[A-Z\]\+ \/\.test\(preguntaLimpia\) &&\s+Boolean\(practiceState\(preguntaLimpia, obtenerHistorialConversacionMemoria\(sessionId, 12\)\)\);/);
   assert.match(server, /if \(modoChat === "coach" && !ensayoAbierto\) \{/);
 });
 

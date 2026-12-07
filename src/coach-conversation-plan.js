@@ -35,7 +35,7 @@ export function closingReport(s) {
     failed.length && 'No se hizo: '+failed.join(', ')+'. El motivo está arriba.'].filter(Boolean).join('\n');
 }
 
-function view(s,revision,prefix='') {
+function view(s,revision,prefix='',{report=true}={}) {
   const lines=prefix?[prefix]:[], buttons=[];
   const button=(op,arg,label)=>buttons.push({type:'planAction',revision,op,arg,label});
   if (s.listTitle) lines.push(s.listTitle);
@@ -63,7 +63,7 @@ function view(s,revision,prefix='') {
     if (step?.status==='saved' && step.open) buttons.push(step.open);
   }
   lines.push(...Object.values(s.questions).filter(Boolean));
-  if (prefix===confirmed) lines.push(closingReport(s));
+  if (prefix===confirmed && report) lines.push(closingReport(s));
   for (const [i,label] of (s.slotLabels || []).entries()) button('slot',String(i+1),label);
   const selected=s.selection.filter(k=>canExecute(s,k));
   if (selected.length>1) button('apply',selected.join(','),'Confirmar únicamente: '+selected.map(k=>titles[k]).join(' + '));
@@ -101,6 +101,8 @@ export function createConversationPlan({config,plans,sheets,sheetTools,channels,
     if (body.coachPlanVersion!==1) return null;
     const email=String(auth?.user?.email || '').toLowerCase();
     const inPilot=list=>list?.some(x=>x==='*' || x===email);
+    // Vista previa: el reporte de cierre y «Lo que aprobaste» solo para las cuentas que la tienen.
+    const preview=Boolean(inPilot(config.previewPilot));
     const model=readConnections && sellerAgentModel(email,config.agentModel);
     const allowed=(model || inPilot(config.sheetsPilot)) && inPilot(config.planPilot ?? config.sheetsPilot);
     if (!allowed || !direct(auth) || !sessionId || switched(req) || body.accountId!==String(auth.user._id)) return cmd||client?reply('Abre tu sesión personal del piloto para continuar.'):null;
@@ -122,7 +124,7 @@ export function createConversationPlan({config,plans,sheets,sheetTools,channels,
     const save=async(prefix='')=>{
       if (!await current()) return reply('Tu sesión cambió. Abre de nuevo tu Coach.');
       const revision=await plans.save(scope,record?.revision,s);
-      return revision?view(s,revision,prefix):reply(stale);
+      return revision?view(s,revision,prefix,{report:preview}):reply(stale);
     };
     try {
       record=await plans.load(scope);
@@ -182,7 +184,7 @@ export function createConversationPlan({config,plans,sheets,sheetTools,channels,
             step.message=(step.status==='retry'?'Sin comprobante todavía. ':notDoneLabel(k)+' ')+userError(e);
           }
           // «Lo que aprobaste»: cada botón queda en el registro con su comprobante, o con el motivo si no se hizo.
-          if (activity) await Promise.resolve().then(()=>activity.record(owner,approvalEntry({kind:k,status:step.status,receipt:step.receipt,
+          if (activity && preview) await Promise.resolve().then(()=>activity.record(owner,approvalEntry({kind:k,status:step.status,receipt:step.receipt,
             contact:person || s.chosen?.fullName || s.fields?.contact || '',message:step.message,zone}))).catch(()=>null);
           version=await plans.save(scope,version,s);
           if (!version) return reply('La confirmación cambió. Comprueba el resultado antes de repetirla.');

@@ -76,5 +76,5 @@ test('la guía de ventas llega al Coach solo cuando la pregunta es de ventas, co
   assert.equal(guide('Dame una receta de pollo'), '');
   assert.equal(guide('¿Dónde hace el abono el cliente?'), '', '«abono» no es «bono»');
   assert.match(SALES_GUIDE_RULES, /no prometas ingresos[\s\S]*3 días hábiles[\s\S]*telemarketing/);
-  assert.match(server, /const guia = guiaVentasCoach\(pregunta\) \+ guiaLideresCoach\(pregunta, \{ history \}\);/);
+  assert.match(server, /const guia = guiaVentasCoach\(pregunta\) \+ guiaLideresCoach\(pregunta, \{ history, enhanced \}\);/);
 });

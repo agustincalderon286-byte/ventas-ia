@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { createProactive, parseFindings, proactiveInstructions, avoidKinds, localDay } from '../src/coach-proactive.js';
+import { createProactive, parseFindings, proactiveInstructions, avoidKinds, localDay, FOLLOWUP_TODAY } from '../src/coach-proactive.js';
 
 function stores() {
   const works = new Map(), feedback = new Map();
@@ -152,8 +152,16 @@ test('la revisión respeta «Avisos de tu Coach»: tipos apagados, lo que nunca,
   const fallback = createProactive({ works: plain.works, feedback: plain.feedback, now: () => time, log: () => {}, prefs: async () => { throw new Error('sin base'); },
     scan: async () => ({ text: answer }), notify: async owner => { sent.push(owner); return 1; } });
   assert.equal(await fallback.runFor(user), 'ready'); assert.deepEqual(sent, ['u1']);
-  const text = proactiveInstructions({ name: 'Ana', today: '2026-12-07', extra: chosen.lines });
+  const text = proactiveInstructions({ name: 'Ana', today: '2026-12-07', extra: [FOLLOWUP_TODAY, ...chosen.lines] });
   assert.match(text, /seguimiento_hoy.*Tráeme la ficha de \[nombre\] con su botón para llamar/);
+  // Vista previa: sin esas líneas, la revisión de la mañana pide lo mismo que antes.
+  assert.doesNotMatch(proactiveInstructions({ name: 'Ana', today: '2026-12-07' }), /Seguimientos acordados para hoy|REVISIONES QUE EL VENDEDOR/);
+  // A las preferencias y al registro les llega de quién es la cuenta, para decidir si tiene la vista previa.
+  const seen = [], third = stores();
+  const aware = createProactive({ works: third.works, feedback: third.feedback, now: () => time, log: () => {}, scan: async () => ({ text: answer }),
+    prefs: async (owner, who) => { seen.push(['prefs', owner, who?.email]); return null; }, record: async (owner, items, status, who) => { seen.push(['record', owner, who?.email]); return true; } });
+  await aware.runFor(user);
+  assert.deepEqual(seen, [['prefs', 'u1', user.email], ['record', 'u1', user.email]]);
   assert.match(text, /REVISIONES QUE EL VENDEDOR TE PIDIÓ: 1\. si Luz no tiene resultado/);
   assert.match(text, /tipo \(uno de: [^)]*seguimiento_hoy[^)]*revision_propia/);
 });

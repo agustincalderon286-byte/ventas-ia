@@ -486,5 +486,5 @@
     return Boolean(request && ownerId);
   }
 
-  window.TecCoachDesk = Object.freeze({ init, open, moreItems, today, cards, rehearsalClock, get can() { return { ...can }; } });
+  window.TecCoachDesk = Object.freeze({ init, open, moreItems, today, cards, rehearsalClock, get ready() { return Boolean(request && ownerId); }, get can() { return { ...can }; } });
 })();

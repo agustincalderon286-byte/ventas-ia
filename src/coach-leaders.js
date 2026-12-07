@@ -142,9 +142,10 @@ export function createLeadersGuide({ load = read } = {}) {
   };
   // El texto que se agrega al contexto del Coach, o '' si la pregunta no toca a los líderes ni sus temas.
   return Object.assign(leadersGuideFor, { lessons });
-  function leadersGuideFor(question, { history = [] } = {}) {
+  // enhanced: la forma nueva (frase lista, quién lo enseña, práctica con evaluación). Sin ella, las lecciones van como antes.
+  function leadersGuideFor(question, { history = [], enhanced = true } = {}) {
     // En un ensayo, el tema lo fijó el mensaje que lo pidió («practiquemos el está caro»); las respuestas del vendedor no lo cambian.
-    const practice = practiceState(question, history);
+    const practice = enhanced ? practiceState(question, history) : null;
     const subject = practice ? practice.request + ' ' + question : question;
     const found = findPeople(subject);
     const topics = topicsFor(subject);
@@ -161,7 +162,7 @@ export function createLeadersGuide({ load = read } = {}) {
     if (!blocks.length) return practice ? '\n' + (practice.mode === 'evaluate' ? LEADERS_EVALUATE : LEADERS_PRACTICE) : '';
     // La forma de usarlas va al final, pegada a las lecciones: es lo último que lee el Coach antes de contestar.
     const use = practice ? (practice.mode === 'evaluate' ? LEADERS_EVALUATE : LEADERS_PRACTICE)
-      : lessons.length ? LEADERS_USE + (LIVE.test(normalizeLeaderText(question)) ? '\n' + LEADERS_LIVE : '') : '';
+      : enhanced && lessons.length ? LEADERS_USE + (LIVE.test(normalizeLeaderText(question)) ? '\n' + LEADERS_LIVE : '') : '';
     return '\n' + LEADERS_RULES + '\n' + blocks.join('\n') + (use ? '\n' + use : '');
   }
 }

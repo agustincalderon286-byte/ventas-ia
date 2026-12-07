@@ -9,7 +9,7 @@ import {createAssistantLog} from './coach-chat-review.js';
 import {createPostSaleReader} from './coach-postsale.js';
 import {createConversationPlan} from './coach-conversation-plan.js';
 import {agentConnectionReader,sellerAgentModel} from './coach-agent-pilot.js';
-import {catalogOnly,createSellerAgent,loopSellers} from './coach-agent-seller.js';
+import {catalogOnly,createSellerAgent,loopSellers,previewSellers,inPreview} from './coach-agent-seller.js';
 import {chatConnectRequest,chatConnectReturn,sendChatConnectPage} from './coach-chat-connect.js';
 import {createAgentTools, agentTools} from './coach-agent-tools.js';
 import {runAgentLoop} from './coach-agent-loop.js';
@@ -95,7 +95,7 @@ export function connectionConfig(env) {
   const contactsList = env.COACH_CONTACTS_PILOT_EMAILS ? env.COACH_CONTACTS_PILOT_EMAILS.toLowerCase().split(',').map(v => v.trim()).filter(Boolean) : planPilot;
   const contactsPilot = [...new Set(contactsList)].filter(email => !demo.includes(email));
   const loopMicros=Number(env.COACH_AGENT_LOOP_MONTHLY_MICROS ?? 5_000_000);
-  return { key, origin, pilot, calendarPilot, planPilot, contactsPilot, loopPilot:loopSellers(env), loopMonthlyMicros:Number.isSafeInteger(loopMicros) && loopMicros>0 ? loopMicros : 0, agentModel:env.COACH_AGENT_PILOT_MODEL ?? 'gpt-6.2-sol', codeTool:codeSellers(env), webTool:codeSellers(env,'COACH_AGENT_WEB'), domains, mapsRoutesKey:env.COACH_MAPS_ROUTES_KEY || '', mapsFreeMonth:env.COACH_MAPS_FREE_MONTH, mapsFreeRequests:env.COACH_MAPS_FREE_REQUESTS, mapsPlacesFreeRequests:env.COACH_MAPS_PLACES_FREE_REQUESTS, marketingPilot:marketingPilot(env), zapier:zapierConfig(env), contactsReady:Boolean(clientId && secret && key.length===32), clientId, secret, sheetsPickerKey, sheetsAppId, sheetsPilot:[...new Set([...sheetsPilot, ...demo])], sheetsReady, calendarReady: Boolean(clientId && secret && key.length === 32), ready: Boolean(clientId && secret && key.length === 32 && domains.length) };
+  return { key, origin, pilot, calendarPilot, planPilot, contactsPilot, loopPilot:loopSellers(env), previewPilot:previewSellers(env), loopMonthlyMicros:Number.isSafeInteger(loopMicros) && loopMicros>0 ? loopMicros : 0, agentModel:env.COACH_AGENT_PILOT_MODEL ?? 'gpt-6.2-sol', codeTool:codeSellers(env), webTool:codeSellers(env,'COACH_AGENT_WEB'), domains, mapsRoutesKey:env.COACH_MAPS_ROUTES_KEY || '', mapsFreeMonth:env.COACH_MAPS_FREE_MONTH, mapsFreeRequests:env.COACH_MAPS_FREE_REQUESTS, mapsPlacesFreeRequests:env.COACH_MAPS_PLACES_FREE_REQUESTS, marketingPilot:marketingPilot(env), zapier:zapierConfig(env), contactsReady:Boolean(clientId && secret && key.length===32), clientId, secret, sheetsPickerKey, sheetsAppId, sheetsPilot:[...new Set([...sheetsPilot, ...demo])], sheetsReady, calendarReady: Boolean(clientId && secret && key.length === 32), ready: Boolean(clientId && secret && key.length === 32 && domains.length) };
 }
 
 export function registerCoachConnections(app, { requireActive, switched, config = connectionConfig(process.env), store = Store, gmail = gmailClient(config), drafts = createMailDrafts({key:config.key}),
@@ -396,7 +396,7 @@ export function registerCoachConnections(app, { requireActive, switched, config 
     }
     // Precios, productos y garantías sin otra acción: ningún asistente de conexiones los contesta (no tienen el
     // catálogo). Se devuelve null para que responda el Coach con el catálogo oficial.
-    if (!/^TEC(?:PLAN|PERSON|ROUTE) /.test(args.text || '') && catalogOnly(args.text)) return null;
+    if (!/^TEC(?:PLAN|PERSON|ROUTE) /.test(args.text || '') && catalogOnly(args.text,{desk:inPreview(config,args.auth?.user?.email)})) return null;
     const planFocused = body?.coachPlanVersion === 1 && body.coachPlanPending && body.coachQuestionFocus === 'plan';
     const direct = directDraftInput(body,args.text);
     if (direct && !(direct.literal && planFocused)) {

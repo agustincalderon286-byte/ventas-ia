@@ -578,7 +578,8 @@
     const talk = text => { openChat(); if (text) ask(text); };
     if (typeof callActiveFn === 'function') callActive = callActiveFn;
     resumeAfterConnect({ ask, openChat, addMessage, call: resumeCall, callLive });
-    window.TecCoachDesk?.init({ request, ownerId, talk });
+    // El escritorio (registro, avisos, metas, materiales) está en vista previa: solo para las cuentas que la tienen.
+    if (me?.previewPilot) window.TecCoachDesk?.init({ request, ownerId, talk });
     buildNav({ setWorkspace, openChat });
     const root = document.querySelector('[data-muse-feed]');
     if (!root) return null;

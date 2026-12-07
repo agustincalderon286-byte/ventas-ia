@@ -40,6 +40,8 @@ export function avoidKinds(feedback) {
   return PROACTIVE_KINDS.filter(kind => (dismissed[kind] || 0) >= 2 && !(used[kind] > 0));
 }
 
+// Los seguimientos acordados para hoy (vista previa): se suma a «extra» para las cuentas que la tienen.
+export const FOLLOWUP_TODAY = 'Seguimientos acordados para hoy: si una ficha tiene su seguimiento hoy (lo que el vendedor acordó con el cliente, por ejemplo «llamarle el jueves después de las 5»), ponla como hallazgo de tipo «seguimiento_hoy», con la hora acordada si está en sus notas, y con este pedido: «Tráeme la ficha de [nombre] con su botón para llamar y lo que acordamos». La llamada la hace su telemarketing o él, como él decida.';
 // extra: lo que el vendedor pidió en «Avisos de tu Coach» (qué nunca avisarle y sus revisiones «avísame si…»).
 export function proactiveInstructions({ name = '', today, avoid = [], extra = [] }) {
   return [
@@ -47,7 +49,6 @@ export function proactiveInstructions({ name = '', today, avoid = [], extra = []
     'Revisa con tus herramientas: leer_mi_dia; leer_agenda_hoja de ayer a dentro de 2 días; buscar_referidos con seguimiento «vencidos» y «hoy»; consultar_agenda de hoy. Si algo falta conectar, no lo menciones.',
     'Busca máximo 3 cosas que de verdad le ayuden HOY, como lo haría un buen gerente. Ejemplos: una cita de la Agenda que ya pasó y no tiene resultado; referidos o fichas con seguimiento vencido que nadie ha llamado (propón pasárselos a su telemarketing); cuánto le falta para su meta de leads de la semana y una idea concreta; una cita de hoy o mañana que conviene preparar.',
     'Cómo trabajan sus vendedores: nunca confirman citas, no les escriben a clientes por WhatsApp, casi no llaman (las llamadas las hace su telemarketing) y no dan seguimiento con mensajes de agradecimiento. No propongas nada de eso.',
-    'Seguimientos acordados para hoy: si una ficha tiene su seguimiento hoy (lo que el vendedor acordó con el cliente, por ejemplo «llamarle el jueves después de las 5»), ponla como hallazgo de tipo «seguimiento_hoy», con la hora acordada si está en sus notas, y con este pedido: «Tráeme la ficha de [nombre] con su botón para llamar y lo que acordamos». La llamada la hace su telemarketing o él, como él decida.',
     ...(avoid.length ? ['El vendedor ya dijo que no le sirven estos tipos de hallazgo; no los propongas: ' + avoid.join(', ') + '.'] : []),
     ...extra,
     'Si no hay nada que valga la pena, devuelve la lista vacía: es mejor no molestarlo. No inventes datos.',
@@ -97,7 +98,7 @@ export function createProactive({ scan, notify = async () => 0, works = WorkStor
       catch { return 'done'; }
     }
     try {
-      const chosen = await Promise.resolve().then(() => prefs(owner)).catch(() => null);
+      const chosen = await Promise.resolve().then(() => prefs(owner, user)).catch(() => null);
       const off = Array.isArray(chosen?.off) ? chosen.off.filter(kind => PROACTIVE_KINDS.includes(kind)) : [];
       const avoid = [...new Set([...avoidKinds(await feedback.findById(owner).lean()), ...off])];
       const result = await scan({ owner, email: String(user.email || '').toLowerCase(), name: String(user.name || '').trim().split(/\s+/)[0], zone, now: at, avoid, today: day,
@@ -106,11 +107,11 @@ export function createProactive({ scan, notify = async () => 0, works = WorkStor
       const items = parseFindings(result?.text)?.filter(item => !off.includes(item.kind));
       if (!items) {
         await works.updateOne({ _id }, { $set: { status: 'failed', readyAt: new Date(now()) } });
-        await Promise.resolve().then(() => record(owner, [], 'failed')).catch(() => false);
+        await Promise.resolve().then(() => record(owner, [], 'failed', user)).catch(() => false);
         return 'failed';
       }
       await works.updateOne({ _id }, { $set: { status: items.length ? 'ready' : 'empty', items, readyAt: new Date(now()) } });
-      await Promise.resolve().then(() => record(owner, items, items.length ? 'ready' : 'empty')).catch(() => false);
+      await Promise.resolve().then(() => record(owner, items, items.length ? 'ready' : 'empty', user)).catch(() => false);
       // El aviso al teléfono respeta su horario; la tarjeta en «Tu día» sale siempre.
       const quiet = typeof chosen?.phoneAllowed === 'function' && !chosen.phoneAllowed(localDay(now(), zone));
       if (items.length && !quiet) await notify(owner).catch(() => 0);
@@ -118,7 +119,7 @@ export function createProactive({ scan, notify = async () => 0, works = WorkStor
     } catch (error) {
       log('[coach-trabajo] La revisión no terminó:', String(error?.name || 'error').slice(0, 40));
       await works.updateOne({ _id }, { $set: { status: 'failed', readyAt: new Date(now()) } }).catch(() => {});
-      await Promise.resolve().then(() => record(owner, [], 'failed')).catch(() => false);
+      await Promise.resolve().then(() => record(owner, [], 'failed', user)).catch(() => false);
       return 'failed';
     }
   }

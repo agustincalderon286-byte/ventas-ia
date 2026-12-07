@@ -19,7 +19,7 @@ import { readCoachCardOrder, registerCoachCardOrder } from "./src/coach-card-ord
 import { COACH_REFERRAL_PHOTO_PATH, FOURTEEN_SHEET_MAX_REFERRALS, createCoachReferralPhotoHandler } from "./src/coach-referral-photo.js";
 import { createRaffleLeadModels, importRaffleLeads } from "./src/coach-raffle-leads.js";
 import { connectionConfig, registerCoachConnections } from "./src/coach-connections.js";
-import { classicFalseDone } from "./src/coach-agent-seller.js";
+import { classicFalseDone, inPreview as coachInPreview } from "./src/coach-agent-seller.js";
 import { createDemoCloseService, demoCloseText, inDemoClosePilot, registerDemoClose, validCloseVisit } from "./src/coach-demo-close.js";
 import { extractSellerCloseReply } from "./src/coach-demo-close-facts.js";
 import { createFollowupStore } from "./src/coach-followup-store.js";
@@ -48,7 +48,7 @@ import { museStyleAllowed } from "./src/coach-chat-connect.js";
 import { marketingPilot } from "./src/coach-flyers.js";
 import { registerConnectHandoff, HANDOFF_SESSION_MS } from "./src/coach-connect-handoff.js";
 import { PLANS, createPlanMeter, planForPrice, planSummary, voiceLimitMessage, demoLimitMessage, seatLimitMessage } from "./src/coach-plans.js";
-import { createProactive, registerProactive, localDay as coachLocalDay } from "./src/coach-proactive.js";
+import { createProactive, registerProactive, localDay as coachLocalDay, FOLLOWUP_TODAY as COACH_FOLLOWUP_TODAY } from "./src/coach-proactive.js";
 import { createSellerMemory, registerSellerMemory } from "./src/coach-memory.js";
 import { createDesk, registerDesk, reviewEntry as coachReviewEntry, noticeLines as coachNoticeLines, noticeAllowed as coachNoticeAllowed } from "./src/coach-desk.js";
 import { createSalesGuide } from "./src/coach-sales-guide.js";
@@ -2575,6 +2575,9 @@ const coachMetaWebhook = createCoachMetaWebhook({ store: createCoachMetaInboundM
 app.get(COACH_META_WEBHOOK_PATH, coachMetaWebhook.verify);
 app.post(COACH_META_WEBHOOK_PATH, coachMetaWebhook.rawBody, coachMetaWebhook.receive);
 const personalConnectionsConfig = connectionConfig(process.env);
+// Vista previa: lo nuevo de los bloques 2 a 5 (escritorio, parar, ensayo, «Antes de salir»…) sale solo para las cuentas de
+// COACH_PREVIEW_EMAILS (por ahora, la de Agustín) hasta que él decida abrirlo a los demás.
+const coachPreviewAllowed = email => coachInPreview(personalConnectionsConfig, normalizarEmail(email || ""));
 const waInboxConfigValues = waInboxConfig(process.env, personalConnectionsConfig.key);
 const waInboxModels = waInboxConfigValues.ready ? createWaInboxModels(mongoose) : {};
 const waInboxAudio = waInboxConfigValues.ready ? createWaInboxAudio({ model: waInboxModels.audio, key: waInboxConfigValues.key }) : null;
@@ -24526,11 +24529,12 @@ GUIA DE PRECIOS PARA CHEF:
   return contexto;
 }
 
-function construirContextoEstaticoCoach(pregunta, history = []) {
+// enhanced: la forma nueva de usar a los líderes (frase lista, quién lo enseña, ensayo con evaluación); solo en la vista previa.
+function construirContextoEstaticoCoach(pregunta, history = [], { enhanced = false } = {}) {
   let context = buildCoachKnowledgeContext(pregunta, { history });
   // Cierres, objeciones, plan de negocio, reclutamiento y citas: la guía del equipo (nunca va al chef público).
   // Y lo que enseñan los líderes de Master Legacy Talk (quién es quién y lecciones con el enlace al minuto).
-  const guia = guiaVentasCoach(pregunta) + guiaLideresCoach(pregunta, { history });
+  const guia = guiaVentasCoach(pregunta) + guiaLideresCoach(pregunta, { history, enhanced });
   if (guia) context = (context.includes("No se encontró evidencia suficiente") ? "" : context) + guia;
   // Product codes, sizes and model numbers are not monetary amounts.
   if (!classifyCoachQuestion(pregunta).price || !/^\s*\d+(?:\.\d+)?\s*$|\$\s*\d+|\bbase\s+(?:de\s+)?\d+/i.test(pregunta)) return context;
@@ -25904,6 +25908,8 @@ app.get("/api/coach/me", async (req, res) => {
       directVoicePilot: Boolean(process.env.OPENAI_API_KEY) && directVoiceAllowed(process.env, auth.user.email) &&
         !parsearCookies(req.headers.cookie || "")[COACH_RETURN_SESSION_COOKIE],
       museStylePilot: museStyleAllowed(process.env, auth.user.email) && !parsearCookies(req.headers.cookie || "")[COACH_RETURN_SESSION_COOKIE],
+      // Vista previa de lo nuevo (escritorio, parar, cola): solo dentro del estilo nuevo y para las cuentas de la lista.
+      previewPilot: museStyleAllowed(process.env, auth.user.email) && coachPreviewAllowed(auth.user.email) && !parsearCookies(req.headers.cookie || "")[COACH_RETURN_SESSION_COOKIE],
       // «Tu Coach trabajó por ti»: la tarjeta de la mañana en «Tu día».
       proactivePilot: coachProactiveAllowed(auth.user) && !parsearCookies(req.headers.cookie || "")[COACH_RETURN_SESSION_COOKIE],
       // Piloto de marketing: el chat manda la ubicación del teléfono solo en los mensajes de trayectos y lugares cercanos.
@@ -25956,6 +25962,7 @@ registerSellerMemory(app, { memory: coachMemory, requireActive: requireCoachActi
 // El escritorio del vendedor: «Lo que hizo tu Coach», «Lo que aprobaste», avisos, metas, ideas y «Mis materiales».
 const coachDesk = createDesk({ key: personalConnectionsConfig.key });
 registerDesk(app, { desk: coachDesk, requireActive: requireCoachActivo, search: searchCoachKnowledge,
+  allowed: auth => coachPreviewAllowed(auth.user?.email),
   switched: req => Boolean(parsearCookies(req.headers.cookie || "")[COACH_RETURN_SESSION_COOKIE]),
   // Qué le ofrece la pantalla a cada quien: el asistente con herramientas (metas, materiales, «Antes de salir») y la revisión de las 7:30.
   can: auth => {
@@ -25986,11 +25993,13 @@ const coachProactiveAllowed = user => { const list = coachProactiveEmails(); ret
 const coachProactive = createProactive({
   scan: args => runCoachConnectedAgent.proactiveScan(args),
   // Lo que el vendedor eligió en «Avisos de tu Coach»: qué no avisarle, sus revisiones «avísame si…» y su horario.
-  prefs: async owner => {
+  // Solo en la vista previa; para los demás la revisión de la mañana sigue como estaba.
+  prefs: async (owner, user) => {
+    if (!coachPreviewAllowed(user?.email)) return null;
     const chosen = await coachDesk.notices.read(owner);
-    return { off: chosen.off, lines: coachNoticeLines(chosen), phoneAllowed: at => coachNoticeAllowed(chosen, at) };
+    return { off: chosen.off, lines: [COACH_FOLLOWUP_TODAY, ...coachNoticeLines(chosen)], phoneAllowed: at => coachNoticeAllowed(chosen, at) };
   },
-  record: (owner, items, status) => coachDesk.activity.record(owner, coachReviewEntry(items, status)),
+  record: (owner, items, status, user) => coachPreviewAllowed(user?.email) ? coachDesk.activity.record(owner, coachReviewEntry(items, status)) : false,
   // Notificación de TEC siempre; y por WhatsApp solo si la ventana de 24 h está abierta (si no, no pasa nada).
   notify: async owner => {
     const sent = await coachDayPush.notifyNow(String(owner), "coach").catch(() => 0);
@@ -26052,7 +26061,7 @@ async function revisarTrabajoDelCoach() {
   const active = [];
   for (const user of users) if (await coachTieneAccesoOperativo(user)) active.push(user);
   await coachProactive.tick(active);
-  await repasoNocturnoDelCoach(active);
+  await repasoNocturnoDelCoach(active.filter(user => coachPreviewAllowed(user.email)));
 }
 // Repaso de cada noche (mismo piloto): después de las 9:30 p. m. de cada vendedor, el Coach ordena lo que sabe de él
 // (junta lo repetido y quita lo que un dato más nuevo corrigió) y lo deja anotado en «Lo que hizo tu Coach».
@@ -34863,6 +34872,8 @@ app.post("/chat", async (req, res) => {
 
   // Botón «Parar» (o se cerró la app a media respuesta): el asistente deja de consultar y no registra propuestas.
   let chatClienteCerro = false;
+  // Vista previa de lo nuevo (ver coachPreviewAllowed): se decide al saber de quién es la cuenta.
+  let coachVistaPrevia = false;
   res.on?.("close", () => { if (!res.writableEnded) chatClienteCerro = true; });
   const sendChatStreamEvent = (type, payload = {}) => {
     if (!shouldStreamResponse) {
@@ -34888,7 +34899,7 @@ app.post("/chat", async (req, res) => {
       void coachMemory.learn({ owner: String(coachAuth.user._id), message: preguntaLimpia,
         reply: payload.coachMailAgent || payload.coachAgentLoop ? "" : payload.respuesta }).catch(() => {});
       // Ideas: se cuenta de qué tema pregunta más, para proponerle una herramienta cuando una duda se repite.
-      if (typeof coachDesk === "object") void coachDesk.ideas.note(String(coachAuth.user._id), preguntaLimpia).catch(() => {});
+      if (typeof coachDesk === "object" && typeof coachPreviewAllowed === "function" && coachPreviewAllowed(coachAuth.user.email)) void coachDesk.ideas.note(String(coachAuth.user._id), preguntaLimpia).catch(() => {});
     }
     if (!shouldStreamResponse) {
       return res.json(payload);
@@ -34995,12 +35006,13 @@ app.post("/chat", async (req, res) => {
     }
     // Ensayo abierto (el vendedor pidió practicar y el Coach hace de cliente): sus respuestas son parte del ensayo,
     // no encargos para el asistente de sus cuentas. Los botones (TECPLAN…) siguen su camino normal.
-    const ensayoAbierto = modoChat === "coach" && !/^TEC[A-Z]+ /.test(preguntaLimpia) &&
+    coachVistaPrevia = modoChat === "coach" && typeof coachPreviewAllowed === "function" && coachPreviewAllowed(coachAuth?.user?.email);
+    const ensayoAbierto = coachVistaPrevia && !/^TEC[A-Z]+ /.test(preguntaLimpia) &&
       Boolean(practiceState(preguntaLimpia, obtenerHistorialConversacionMemoria(sessionId, 12)));
     if (modoChat === "coach" && !ensayoAbierto) {
       // Cada herramienta que usa el asistente se muestra al vendedor («Revisando tu calendario…») para que no espere en silencio.
       const privateReply = await runCoachConnectedAgent({ req, auth: coachAuth, sessionId, text: preguntaLimpia,
-        onStatus: message => sendChatStreamEvent("status", { message }), stopped: () => chatClienteCerro });
+        onStatus: message => sendChatStreamEvent("status", { message }), stopped: () => coachVistaPrevia && chatClienteCerro });
       if (privateReply) {
         // Count the interaction without copying mail or appointment details into chat history.
         await guardarMensajeRaw({ visitorId: visitorIdLimpio, sessionId, role: "user",
@@ -35445,6 +35457,7 @@ CONSULTA DEL COACH:
       profilePrompt: perfilPrompt,
       history: cacheHistory,
       extra: {
+        coachVistaPrevia,
         preferFastCoachContext,
         voiceReply,
         activeLeadContext,
@@ -35468,10 +35481,10 @@ CONSULTA DEL COACH:
       };
       cacheHit = true;
     } else {
-      if (modoChat === "coach") sendChatStreamEvent("status", { message: estadoTrabajoCoachClasico(preguntaLimpia, cacheHistory) });
+      if (coachVistaPrevia) sendChatStreamEvent("status", { message: estadoTrabajoCoachClasico(preguntaLimpia, cacheHistory) });
       const contextoPromise =
         modoChat === "coach"
-          ? Promise.resolve(construirContextoEstaticoCoach(preguntaLimpia, cacheHistory))
+          ? Promise.resolve(construirContextoEstaticoCoach(preguntaLimpia, cacheHistory, { enhanced: coachVistaPrevia }))
           : construirContexto(preguntaLimpia, modoChat);
       const historialPromptPromise = obtenerHistorialConversacionPrompt(sessionId, historyLimit, {
         preferMemory: modoChat === "coach"

@@ -17,7 +17,7 @@ const resolve={
   'Cámbialo al jueves a las seis de la tarde':{kind:'revise',operations:[],schedule:'jueves a las seis de la tarde'},
   '¿Cómo vendo mejor?':{kind:'none'}
 };
-function fixture({activity=null}={}) {
+function fixture({activity=null,preview=['a@example.com','r@example.com']}={}) {
   const docs=new Map(),writes=[], prepared=[],checks=[],grants={a:'sa',r:'sr'};
   const now=Date.parse('2026-11-21T15:00:00Z');
   let seq=0,expired=false,conflict=false,failOnce=false,noProof=false;
@@ -28,7 +28,7 @@ function fixture({activity=null}={}) {
   };
   const contacts=(owner)=>Array.from({length:14},(_,i)=>({fullName:i===0?'Luisa':i===1?'María':'Persona '+i,
     host:'Rosa',key:owner+i,email:'ficticio'+i+'@example.com',identityKey:owner+i,sheetTitle:'4 en 14',row:4+i,reason:'Se venció el seguimiento.'}));
-  const runner=createConversationPlan({config:{sheetsPilot:['a@example.com','r@example.com']},plans,now:()=>now,activity,
+  const runner=createConversationPlan({config:{sheetsPilot:['a@example.com','r@example.com'],previewPilot:preview},plans,now:()=>now,activity,
     readSession:async req=>req.auth,switched:req=>req.switched,interpret:async t=>resolve[t] || {kind:'none'},
     sheets:{access:async owner=>({token:'t',grant:grants[owner],spreadsheetId:'w'+owner}),current:async (owner,g)=>g===grants[owner]},
     sheetTools:{
@@ -162,6 +162,16 @@ test('cada botón que el vendedor confirma queda en «Lo que aprobaste»: con co
   const broken=fixture({activity:{record:async()=>{throw new Error('sin base');}}});
   const r2=await review(broken),s2=await broken.ask('a',choose,r2.coachPlanPending);
   assert.match((await broken.click('a',button(s2,'apply','note,appointment'))).respuesta,/Comprobante TEC-/);
+});
+test('vista previa: para una cuenta que no la tiene, el plan confirma igual pero sin registro ni cierre en tres partes',async()=>{
+  const log=[];
+  const f=fixture({preview:[],activity:{record:async(owner,entry)=>{log.push([owner,entry]);return true;}}});
+  f.fail();
+  const r=await review(f),s=await f.ask('a',choose,r.coachPlanPending);
+  const partial=await f.click('a',button(s,'apply','note,appointment'));
+  assert.match(partial.respuesta,/Comprobante TEC-/,'la confirmación sigue funcionando');
+  assert.doesNotMatch(partial.respuesta,/Guardado: |No se hizo: Cita personal/);
+  assert.deepEqual(log,[]);
 });
 test('el cierre en tres partes solo aparece cuando hay más de una acción',()=>{
   const receipt={folio:'TEC-ABC123'};

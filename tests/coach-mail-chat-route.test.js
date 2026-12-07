@@ -21,7 +21,7 @@ const streaming = section('function prepararRespuestaStreamingChat(', 'async fun
 const user = { _id:'test-seller', email:'vendedor@example.invalid' };
 const base = { accountId:user._id, sessionId:'session-mail-123', mode:'coach', pregunta:'Revisa mis correos' };
 
-function harness(extraConnections = {}, memory = []) {
+function harness(extraConnections = {}, memory = [], preview = true) {
   const key = randomBytes(32);
   const config = { ...connectionConfig({COACH_CONNECTIONS_PILOT_EMAILS:user.email}), key, ready:true, calendarReady:true };
   const doc = { _id:user._id, mailbox:'piloto@example.invalid', grant:'test-grant',
@@ -56,7 +56,7 @@ function harness(extraConnections = {}, memory = []) {
   const normalChat = new Error('Entered normal chat');
   const inert = () => null;
   const context = {
-    app, requireCoachActivo, scopeCoachChat, practiceState, obtenerHistorialConversacionMemoria:()=>memory,
+    app, requireCoachActivo, scopeCoachChat, practiceState, obtenerHistorialConversacionMemoria:()=>memory, coachPreviewAllowed:()=>preview,
     limpiarCoachHealthSurveyActiveContext:inert, limpiarCoachProgram414ActiveContext:inert,
     limpiarCoachDecisionContext:inert, limpiarCoachOrderCalcContext:inert, limpiarCoachDemoOutcomeContext:inert,
     asegurarSesionRedisCargada:inert, obtenerCoachContextoSesion:inert, validarLimiteUsoCoach:async()=>({allowed:true}),
@@ -179,6 +179,10 @@ test('con un ensayo abierto, la respuesta del vendedor va al Coach que hace de c
   const plain=harness();
   await plain.request({...base,pregunta:'Entiendo, ¿le llamo el jueves para revisarlo con su esposo?'});
   assert.equal(plain.recorded.scopes.length,1);
+  // Vista previa: para una cuenta que no la tiene, el ensayo no existe y todo sigue como antes.
+  const other=harness({},memory,false);
+  await other.request({...base,pregunta:'Entiendo, ¿le llamo el jueves para revisarlo con su esposo?'});
+  assert.equal(other.recorded.scopes.length,1);
 });
 
 test('un WhatsApp desde /chat no consulta el Gmail previo ni publica el destino o texto en historial',async()=>{

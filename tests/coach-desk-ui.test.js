@@ -364,7 +364,7 @@ test('«Tu día»: la idea del Coach solo sale con el asistente; «Sí, házmelo
 });
 
 // «Tu día» completo: coach-desk.js y coach-muse.js en la misma página.
-function museFixture({ assistant, agenda = [{ time: '10:00', client: 'Familia Prueba', address: 'Calle 1' }] }) {
+function museFixture({ assistant, preview = true, agenda = [{ time: '10:00', client: 'Familia Prueba', address: 'Calle 1' }] }) {
   const html = new Element('html'), body = new Element('body'), feed = new Element('section'); html.append(body); body.append(feed);
   const lists = { '[data-muse-feed]': [feed] };
   const document = { hidden: false, documentElement: html, body, createElement: tag => new Element(tag), createElementNS: (ns, tag) => new Element(tag),
@@ -377,16 +377,17 @@ function museFixture({ assistant, agenda = [{ time: '10:00', client: 'Familia Pr
   vm.runInContext(deskSource, context);
   vm.runInContext(museSource, context);
   window.TecCoachMuse.prepare();
-  const asked = [];
-  window.TecCoachMuse.init({ me: { user: { id: 'acct-1', name: 'Ana Prueba' } }, ask: text => asked.push(text), openChat() {}, addMessage: () => [], setWorkspace() {}, call: null,
+  const asked = [], urls = [];
+  window.TecCoachMuse.init({ me: { user: { id: 'acct-1', name: 'Ana Prueba' }, previewPilot: preview }, ask: text => asked.push(text), openChat() {}, addMessage: () => [], setWorkspace() {}, call: null,
     request: async url => {
+      urls.push(url);
       if (url === '/api/coach/conexiones/resumen') throw Object.assign(new Error('sin red'), { status: 503 });
       if (url === '/api/coach/escritorio/hoy') return { idea: null, goals: [goal()], can: { assistant, proactive: false } };
       if (url.startsWith('/api/coach/mi-dia')) return { citas: { agenda } };
       return {};
     } });
   const buttons = () => feed.all().filter(node => node.tagName === 'BUTTON');
-  return { feed, html, body, asked, buttons };
+  return { feed, html, body, asked, buttons, urls, desk: window.TecCoachDesk };
 }
 
 test('en «Tu día» salen tus metas, y «Antes de salir» aparece en la cita solo si tienes el asistente', async () => {
@@ -416,6 +417,24 @@ test('sin citas pero con una meta a la vista, «Tu día» no dice «Todo al día
   await settle(); await settle();
   assert.match(f.feed.textContent, /Tu meta/);
   assert.doesNotMatch(f.feed.textContent, /Todo al día/);
+});
+
+test('vista previa: una cuenta que no la tiene no ve el escritorio, ni lo pide al servidor', async () => {
+  const f = museFixture({ assistant: true, preview: false });
+  await settle(); await settle();
+  assert.match(f.feed.textContent, /Cita a las 10:00/, '«Tu día» sigue igual');
+  assert.doesNotMatch(f.feed.textContent, /Tu meta|Una idea de tu Coach/);
+  assert.equal(f.buttons().some(node => node.textContent === 'Antes de salir'), false);
+  assert.equal(f.urls.some(url => url.startsWith('/api/coach/escritorio')), false);
+  f.html.all().find(node => node.dataset.museNav === 'mas').click();
+  const more = f.body.children.find(node => node.classList.contains('muse-more'));
+  const labels = more.all().filter(node => /muse-more-item/.test(node.className)).map(node => node.textContent);
+  for (const label of ['Lo que hizo tu Coach', 'Lo que aprobaste', 'Avisos de tu Coach', 'Mis metas', 'Mis materiales']) assert.ok(!labels.includes(label), label);
+  assert.equal(f.desk.ready, false);
+  assert.equal(f.desk.open('materiales'), false);
+  const app = read('public/coach/app.js');
+  assert.match(app, /action\?\.type === "deskOpen" && globalThis\.window\?\.TecCoachDesk\?\.ready &&/);
+  assert.match(app, /const coachStopButtons = me\.previewPilot \? /);
 });
 
 test('el chat pinta el botón «Abrir» de lo que el Coach guardó, y la app carga el escritorio antes que «Tu día»', () => {

@@ -14,7 +14,7 @@ function fixture({ pilot = true } = {}) {
   const source = helpers + app.slice(app.indexOf('  const sendCoachMessage = async'), app.indexOf('  coachVoice = window.TecCoachVoice?.init'));
   let session = 's1';
   const context = { String, Number, Array, Promise, AbortController, CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init?.detail; } },
-    chatMessages: null, floatingChatMessages: null, me: { user: { id: 'alice' }, museStylePilot: pilot },
+    chatMessages: null, floatingChatMessages: null, me: { user: { id: 'alice' }, museStylePilot: true, previewPilot: pilot },
     document: { createElement: () => ({}) },
     window: { sessionStorage: { getItem: () => 'cierre' }, dispatchEvent() {}, setTimeout() {} }, COACH_WORKSPACE_TAB_KEY: 'workspace', coachChatBusy: false, coachVoice: null,
     addCoachMessage: (container, role, text) => { const m = { role, text, card: card() }; messages.push(m); return [m]; },
@@ -94,7 +94,7 @@ test('fuera del piloto todo sigue igual: sin cola y con el aviso de siempre', as
 
 test('el servidor deja de trabajar cuando el vendedor toca «Parar» y avisa qué está revisando el Coach de consejos', () => {
   assert.match(server, /res\.on\?\.\("close", \(\) => \{ if \(!res\.writableEnded\) chatClienteCerro = true; \}\)/);
-  assert.match(server, /stopped: \(\) => chatClienteCerro/);
+  assert.match(server, /stopped: \(\) => coachVistaPrevia && chatClienteCerro/);
   const status = vm.runInNewContext(server.slice(server.indexOf('function estadoTrabajoCoachClasico'), server.indexOf('\n}\n', server.indexOf('function estadoTrabajoCoachClasico')) + 3) + ';estadoTrabajoCoachClasico',
     { practiceState: q => /practicar/.test(q) ? { mode: 'practice' } : null, guiaLideresCoach: q => /objeción/.test(q) ? 'lecciones' : '',
       guiaVentasCoach: q => /cita/.test(q) ? 'guía' : '', classifyCoachQuestion: q => ({ price: /cuesta/.test(q), warranty: /garantía/.test(q) }) });

@@ -9713,7 +9713,7 @@ function renderCoachMessageActions(card, actions = []) {
       // Piloto de marketing: el flyer se arma aquí cuando la foto está lista.
       actionsWrap.appendChild(globalThis.window.TecCoachFlyer.card(action.id, apiRequest));
       return;
-    } else if (action?.type === "deskOpen" && globalThis.window?.TecCoachDesk && ["avisos", "metas", "materiales", "material"].includes(action.view) &&
+    } else if (action?.type === "deskOpen" && globalThis.window?.TecCoachDesk?.ready && ["avisos", "metas", "materiales", "material"].includes(action.view) &&
         (action.view !== "material" || /^[a-f0-9]{10}$/.test(String(action.id || "")))) {
       // Lo que el Coach guardó en tu escritorio de TEC (avisos, metas, materiales) se abre desde aquí.
       element = document.createElement("button");
@@ -18875,7 +18875,8 @@ async function loadCoachAppPage() {
   let coachVoice = null;
   let coachChatBusy = false;
   // Piloto: mientras el Coach trabaja hay un botón «Parar», y se le puede escribir otra pregunta, que espera su turno.
-  const coachStopButtons = me.museStylePilot ? chatSendButtons.map(sendButton => {
+  // «Parar» y la cola de preguntas: vista previa (me.previewPilot), dentro del estilo nuevo.
+  const coachStopButtons = me.previewPilot ? chatSendButtons.map(sendButton => {
     const stop = document.createElement("button");
     stop.type = "button";
     stop.className = "coach-stop-button";
@@ -18891,7 +18892,7 @@ async function loadCoachAppPage() {
     coachVoice?.setChatBusy(loading);
     if (chatForm) chatForm.dataset.loading = loading ? "true" : "false";
     // En el piloto el campo sigue abierto: lo que se escriba mientras tanto queda en la cola.
-    if (!me.museStylePilot) {
+    if (!me.previewPilot) {
       chatInputs.forEach(input => {
         input.disabled = loading;
       });
@@ -19011,8 +19012,8 @@ async function loadCoachAppPage() {
       const waiting = sendCoachMessage.queue ||= [];
       // Una pregunta que ya esperaba y encontró al Coach ocupado otra vez vuelve al frente de la cola.
       if (options.queued) return new Promise(resolve => waiting.unshift({ text, options, session: getCoachChatSessionId(), resolve }));
-      if (!me.museStylePilot || !typed || waiting.length >= 3) {
-        return { ok: false, reply: me.museStylePilot && typed ? "Ya hay tres preguntas esperando. Deja que tu Coach termine o toca «Parar»." : "El Coach todavía está contestando otra pregunta." };
+      if (!me.previewPilot || !typed || waiting.length >= 3) {
+        return { ok: false, reply: me.previewPilot && typed ? "Ya hay tres preguntas esperando. Deja que tu Coach termine o toca «Parar»." : "El Coach todavía está contestando otra pregunta." };
       }
       const queuedHandles = addCoachMessage(chatMessages, "user", options.displayText || text);
       queuedHandles.forEach(handle => {

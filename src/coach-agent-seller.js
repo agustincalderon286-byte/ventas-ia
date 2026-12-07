@@ -151,6 +151,14 @@ export function screenNote(body={}) {
 export function loopSellers(env) {
   return String(env.COACH_AGENT_LOOP_EMAILS || '').toLowerCase().split(',').map(value=>value.trim()).filter(Boolean);
 }
+// Vista previa: lo nuevo de los bloques 2 a 5 del plan Muse/TEC (escritorio, «Antes de salir», cerrar la visita con una
+// frase, parar, ensayo…) sale solo para estas cuentas hasta que se decida abrirlo a los demás (COACH_PREVIEW_EMAILS; «*» = todos).
+export function previewSellers(env) {
+  return String(env?.COACH_PREVIEW_EMAILS ?? 'agustincalderon286@gmail.com').toLowerCase().split(',').map(value=>value.trim()).filter(Boolean);
+}
+export const inPreview=(config,email)=>Boolean(config?.previewPilot?.some(item=>item==='*' || item===String(email || '').trim().toLowerCase()));
+// Las herramientas que solo existen en la vista previa.
+const previewSources=['catalog','departure','desk','material'];
 
 // La calculadora: cuentas exactas y análisis de lo que ya trajeron las herramientas, sin datos de contacto.
 export const calculatorRules = `
@@ -162,7 +170,13 @@ export const webRules = `
 
 Internet: tienes una herramienta para buscar en la web. Úsala solo cuando el vendedor pida algo que no está en sus cuentas ni en TEC: el clima o el tráfico para una visita, noticias, datos de su ciudad, información pública de un negocio o de la competencia, una receta. Nunca la uses para precios, garantías, promociones, financiamiento o datos de productos Royal Prestige: eso lo da el Coach con el catálogo oficial; si lo piden, usa pasar_al_coach. En lo que buscas no escribas nombres, teléfonos, direcciones ni correos de clientes, referidos o del vendedor. Di en una frase de dónde salió el dato y que puede no estar al día.`;
 
-export function sellerInstructions({name,zone,now,calculator=false,web=false}) {
+// Lo que solo sabe hacer en la vista previa (ver previewSellers).
+export const previewRules=`
+- Cerrar la visita con una frase: cuando cuente en una sola frase cómo terminó una visita o una llamada («Luz quiere la sartén de 10 pulgadas, pidió el precio y que le llamen el jueves después de las 5»), resuélvelo todo en ese mismo mensaje. 1) Busca a la persona en su hoja (y en la Agenda de hoy si viene de una cita). 2) Si pidió precio, léelo con consultar_precio; si hay varios modelos, pregunta cuál antes de preparar nada que lleve precio. 3) Prepara la nota con lo que le interesó, el precio de lista que leíste y lo acordado con sus palabras («llamarle el jueves después de las 5»), y pon el próximo seguimiento en ese día. 4) Si pidió que le manden el precio, deja listo el mensaje con preparar_mensaje usando solo el precio que leíste. 5) Termina con tres líneas cortas: «Listo para tu botón: …», «Pendiente: …» (lo que falta o lo que le toca a su telemarketing) y, solo si algo no se pudo, «No se hizo: …» con el motivo. La llamada de seguimiento la hace su telemarketing: no prepares una cita de llamada para el vendedor, salvo que él diga que la hará él. El día del seguimiento la ficha le saldrá en «Tu día» con su botón para llamar.
+- Antes de salir: cuando diga «ya voy a salir», «antes de salir», «voy para la cita» o pida prepararse para ir a una cita de hoy, usa antes_de_salir y contesta corto: la cita, la dirección (copia su marcador), el último compromiso y los avisos que devolvió, tal cual. Si algo no coincide, que lo confirme su telemarketing: no le digas que confirme la cita ni que le escriba al cliente.
+- Avisos, metas y materiales se guardan en TEC, no en sus cuentas, y no llevan botón de confirmar: «avísame si…» o «nunca me avises de…» → guardar_revision; una meta («quiero 4 ventas esta semana») → guardar_meta, y «ya llevo 2» → anotar_avance_meta; «hazme una ficha de garantía», «una tarjeta de cierre» o «un ensayo con cronómetro» → crear_material; «abre mi tarjeta de…» → abrir_material. Solo en estos casos puedes decir que quedó guardado, y únicamente si la herramienta respondió «guardado»; di en una frase dónde lo encuentra. Si respondió otra cosa, no quedó guardado: dilo con su motivo.`;
+
+export function sellerInstructions({name,zone,now,calculator=false,web=false,preview=false}) {
   const today=localStamp(now,zone);
   const weekday=new Intl.DateTimeFormat('es-US',{timeZone:zone,weekday:'long'}).format(new Date(now));
   return `Eres el asistente personal de ${name || 'un vendedor'} de Royal Prestige dentro del Coach de TEC. Hablas español claro y cercano, en texto plano y sin Markdown. El vendedor escribe o dicta como habla, con faltas y sin acentos: entiende la intención, no exijas frases exactas.
@@ -192,10 +206,7 @@ Cómo trabajas:
 - Cuando cuente cómo le fue en una cita de la Agenda («vendí 2,500 y saqué 6 referidos», «no estaba»), prepara el resultado con preparar_resultado_cita. Si la persona también está en su 4 en 14 o en Boletas, puedes preparar además la nota de su ficha en otro turno.
 - Para «¿cómo voy?», «¿cómo va mi telemarketer?» o sus números del mes, usa leer_resumen y contesta con esos números, comparando con el mes pasado.
 - Para «¿qué hago ahora?», su meta de leads de la semana o lo que lleva hoy, usa leer_mi_dia. Cuando cuente el resultado de una demo o diga que terminó de llamar o de prospectar, pregúntale si va a atender otra cita, llamar, prospectar o si ya terminó por hoy, y ayúdale a decidir con sus números.
-- Cerrar la visita con una frase: cuando cuente en una sola frase cómo terminó una visita o una llamada («Luz quiere la sartén de 10 pulgadas, pidió el precio y que le llamen el jueves después de las 5»), resuélvelo todo en ese mismo mensaje. 1) Busca a la persona en su hoja (y en la Agenda de hoy si viene de una cita). 2) Si pidió precio, léelo con consultar_precio; si hay varios modelos, pregunta cuál antes de preparar nada que lleve precio. 3) Prepara la nota con lo que le interesó, el precio de lista que leíste y lo acordado con sus palabras («llamarle el jueves después de las 5»), y pon el próximo seguimiento en ese día. 4) Si pidió que le manden el precio, deja listo el mensaje con preparar_mensaje usando solo el precio que leíste. 5) Termina con tres líneas cortas: «Listo para tu botón: …», «Pendiente: …» (lo que falta o lo que le toca a su telemarketing) y, solo si algo no se pudo, «No se hizo: …» con el motivo. La llamada de seguimiento la hace su telemarketing: no prepares una cita de llamada para el vendedor, salvo que él diga que la hará él. El día del seguimiento la ficha le saldrá en «Tu día» con su botón para llamar.
-- Tú nunca le escribes al cliente ni confirmas citas: el mensaje que dejas listo lo envía el vendedor desde su teléfono o se lo pasa a su telemarketing. Los pedidos van en Royal One. La devolución es de 10 días con el producto sin abrir (20 en Nueva York) y hay 3 días hábiles por ley para cancelar. No prometas ingresos ni resultados.
-- Antes de salir: cuando diga «ya voy a salir», «antes de salir», «voy para la cita» o pida prepararse para ir a una cita de hoy, usa antes_de_salir y contesta corto: la cita, la dirección (copia su marcador), el último compromiso y los avisos que devolvió, tal cual. Si algo no coincide, que lo confirme su telemarketing: no le digas que confirme la cita ni que le escriba al cliente.
-- Avisos, metas y materiales se guardan en TEC, no en sus cuentas, y no llevan botón de confirmar: «avísame si…» o «nunca me avises de…» → guardar_revision; una meta («quiero 4 ventas esta semana») → guardar_meta, y «ya llevo 2» → anotar_avance_meta; «hazme una ficha de garantía», «una tarjeta de cierre» o «un ensayo con cronómetro» → crear_material; «abre mi tarjeta de…» → abrir_material. Solo en estos casos puedes decir que quedó guardado, y únicamente si la herramienta respondió «guardado»; di en una frase dónde lo encuentra. Si respondió otra cosa, no quedó guardado: dilo con su motivo.
+- Tú nunca le escribes al cliente ni confirmas citas: el mensaje que dejas listo lo envía el vendedor desde su teléfono o se lo pasa a su telemarketing. Los pedidos van en Royal One. La devolución es de 10 días con el producto sin abrir (20 en Nueva York) y hay 3 días hábiles por ley para cancelar. No prometas ingresos ni resultados.${preview ? previewRules : ''}
 - Si el pedido es ambiguo, haz una sola pregunta corta.
 
 Seguridad:
@@ -221,11 +232,12 @@ const deskWords=/\b(?:fichas? de garantia|tarjetas? de (?:cierre|garantia)|mis m
 export function deskRequest(text) {
   return deskWords.test(String(text || '').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase());
 }
-export function catalogOnly(text) {
+// desk: si la cuenta tiene la vista previa; sin ella, esos pedidos siguen el camino de siempre.
+export function catalogOnly(text,{desk=true}={}) {
   // «Vale», «ok» o «bueno» al inicio son muletillas, no el verbo «valer» (precio).
   const cleaned=String(text || '').replace(/^\s*(?:vale|ok|okay|bueno|va|sale)\s*[,.!]?\s+/i,'');
   const folded=cleaned.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
-  return isProductQuestion(cleaned) && !actionWords.test(folded) && !personalWords.test(folded) && !deskWords.test(folded);
+  return isProductQuestion(cleaned) && !actionWords.test(folded) && !personalWords.test(folded) && !(desk && deskWords.test(folded));
 }
 
 // memoryFor(owner): «Lo que tu Coach sabe de ti» (src/coach-memory.js), como nota para el modelo.
@@ -252,7 +264,8 @@ export function createSellerAgent({config,bindTools,memory,plans,mailContext,inb
     if (typeof text!=='string' || !text.trim() || text.length>2000) return null;
     // Precios, productos y garantías los contesta el Coach con el catálogo; este asistente no lo tiene.
     // Si además pide una acción (mandar, agendar, anotar…), sí le toca a este asistente.
-    if (catalogOnly(text)) return null;
+    const preview=inPreview(config,email);
+    if (catalogOnly(text,{desk:preview})) return null;
     const zone=validTimeZone(body.coachTimeZone);
     if (!zone) return null;
     const excluded=excludedReads(text);
@@ -260,7 +273,8 @@ export function createSellerAgent({config,bindTools,memory,plans,mailContext,inb
     const blocked=new Set([...excluded].flatMap(source=>excludedSources[source] || []));
     // Lugares y flyers solo para el piloto de marketing: los demás ni ven esas herramientas.
     const marketing=Boolean(config.marketingPilot?.some(item=>item==='*' || item===email));
-    const tools=agentTools.filter(tool=>!blocked.has(tool.source) && (marketing || !['places','flyer'].includes(tool.source)));
+    const tools=agentTools.filter(tool=>!blocked.has(tool.source) && (marketing || !['places','flyer'].includes(tool.source)) &&
+      (preview || !previewSources.includes(tool.source)));
 
     const owner=auth.user._id, session=hash(auth.session.tokenHash+':'+sessionId);
     const current=async()=>{
@@ -311,7 +325,7 @@ export function createSellerAgent({config,bindTools,memory,plans,mailContext,inb
       turn.heard=[...state.turns.map(item=>item.assistant),...openNote.map(item=>item.content),screen,sellerNotes].filter(Boolean).join('\n');
       const enabled=tool=>tool===true || (Array.isArray(tool) && tool.includes(email));
       const calculator=enabled(config.codeTool), web=enabled(config.webTool), zapier=zapierAllowed(config.zapier,email);
-      const instructions=sellerInstructions({name:actor.name,zone,now:now(),calculator,web});
+      const instructions=sellerInstructions({name:actor.name,zone,now:now(),calculator,web,preview});
       const hosted=[...(calculator ? [{type:'code_interpreter',container:{type:'auto',memory_limit:'1g'}}] : []),
         ...(web ? [{type:'web_search'}] : []),...(zapier ? [zapierTool(config.zapier)] : [])];
       const usage={inputTokens:0,cachedInputTokens:0,cacheWriteTokens:0,longCacheWriteTokens:0,outputTokens:0};
@@ -403,7 +417,7 @@ export function createSellerAgent({config,bindTools,memory,plans,mailContext,inb
       // Lo que se conserva es el texto del modelo, con marcadores en lugar de teléfonos, direcciones y correos.
       if (reviewLog) await reviewLog.record({owner,question:text.trim(),answer:result.text,tools:result.trace}).catch(()=>null);
       // «Lo que hizo tu Coach»: qué leyó, qué dejó listo y qué no quedó, armado con los hechos de este turno.
-      if (activity) {
+      if (activity && preview) {
         const nothingMade=!planReply && !messages.length && !turn.flyers?.length && !deskItems.length;
         await Promise.resolve().then(()=>activity.record(owner,workEntry({asked:text,read,prepared:planReply ? Object.values(turn.plan.draft.agentLoop || {}) : [],
           messages:messages.length,flyers:(turn.flyers || []).length,saved:deskItems.map(item=>item.what),

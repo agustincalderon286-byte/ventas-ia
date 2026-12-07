@@ -403,7 +403,7 @@ export function createDesk({ key, store = Store, now = Date.now } = {}) {
 }
 
 // ---------- Rutas (solo el propio vendedor) ----------
-export function registerDesk(app, { desk, requireActive, switched = () => false, search = null, can = () => ({}) }) {
+export function registerDesk(app, { desk, requireActive, switched = () => false, search = null, can = () => ({}), allowed = () => true }) {
   const own = handler => async (req, res) => {
     res.set('Cache-Control', 'private, no-store');
     const auth = await requireActive(req, res);
@@ -411,6 +411,8 @@ export function registerDesk(app, { desk, requireActive, switched = () => false,
     if (switched(req) || auth.session?.accessMode === 'team_visit' || req.get('X-TEC-Account-ID') !== String(auth.user._id)) {
       return res.status(403).json({ error: 'Solo tú puedes ver tu escritorio del Coach.' });
     }
+    // Vista previa: mientras no se abra a todos, solo las cuentas de la lista tienen escritorio.
+    if (!allowed(auth)) return res.status(403).json({ error: 'El escritorio del Coach todavía no está activado en tu cuenta.' });
     try { await handler(req, res, String(auth.user._id), auth); } catch { res.status(500).json({ error: 'No pude leer tu escritorio en este momento. Intenta en un momento.' }); }
   };
   const id = req => { const value = String(req.body?.id || ''); return idPattern.test(value) ? value : ''; };

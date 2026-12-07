@@ -176,9 +176,9 @@ test('«Mis materiales» desde el chat: garantía oficial, tarjeta de cierre y e
 
 // ---------- El asistente del vendedor ----------
 const usage = { inputTokens: 10, cachedInputTokens: 0, outputTokens: 5, requests: 1 };
-function seller({ effect, run, activity = null }) {
+function seller({ effect, run, activity = null, preview = ['a@example.invalid'] }) {
   const auth = { user: { _id: owner, email: 'A@example.invalid', name: 'Agustín', accountType: 'owner' }, session: { tokenHash: 'th', accessMode: 'direct' } };
-  const agent = createSellerAgent({ config: { loopPilot: ['a@example.invalid'], agentModel: 'gpt-6.2-sol' }, activity,
+  const agent = createSellerAgent({ config: { loopPilot: ['a@example.invalid'], previewPilot: preview, agentModel: 'gpt-6.2-sol' }, activity,
     bindTools: (actor, refs, turn) => async (name, args) => effect(name, turn, args),
     memory: { load: async () => null, save: async () => 'rev2' }, plans: { load: async () => null, save: async () => 'a'.repeat(24) },
     mailContext: async () => '', inboxToken: () => '', budget: { allow: async () => true, charge: async () => {} }, consent: { accepted: async () => new Date(NOW) },
@@ -220,7 +220,7 @@ test('los pedidos del escritorio llegan al asistente, y «ensayo con cronómetro
   assert.equal(practiceState('Ármame un ensayo con cronómetro de mi demo', []), null);
   assert.equal(practiceState('Guarda un ensayo en mis materiales', []), null);
   assert.equal(practiceState('Quiero practicar el cierre', []).mode, 'practice');
-  const instructions = sellerInstructions({ name: 'Agustín', zone: ZONE, now: NOW });
+  const instructions = sellerInstructions({ name: 'Agustín', zone: ZONE, now: NOW, preview: true });
   for (const part of [/Cerrar la visita con una frase/, /consultar_precio; si hay varios modelos, pregunta cuál/, /«Listo para tu botón: …», «Pendiente: …»/, /La llamada de seguimiento la hace su telemarketing/,
     /Tú nunca le escribes al cliente ni confirmas citas/, /10 días con el producto sin abrir \(20 en Nueva York\)/, /3 días hábiles por ley/, /Los pedidos van en Royal One/, /No prometas ingresos/,
     /Antes de salir:.*usa antes_de_salir/, /guardar_revision.*guardar_meta.*anotar_avance_meta.*crear_material.*abrir_material/, /únicamente si la herramienta respondió «guardado»/]) assert.match(instructions, part);
