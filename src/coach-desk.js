@@ -403,7 +403,7 @@ export function createDesk({ key, store = Store, now = Date.now } = {}) {
 }
 
 // ---------- Rutas (solo el propio vendedor) ----------
-export function registerDesk(app, { desk, requireActive, switched = () => false, search = null }) {
+export function registerDesk(app, { desk, requireActive, switched = () => false, search = null, can = () => ({}) }) {
   const own = handler => async (req, res) => {
     res.set('Cache-Control', 'private, no-store');
     const auth = await requireActive(req, res);
@@ -411,7 +411,7 @@ export function registerDesk(app, { desk, requireActive, switched = () => false,
     if (switched(req) || auth.session?.accessMode === 'team_visit' || req.get('X-TEC-Account-ID') !== String(auth.user._id)) {
       return res.status(403).json({ error: 'Solo tú puedes ver tu escritorio del Coach.' });
     }
-    try { await handler(req, res, String(auth.user._id)); } catch { res.status(500).json({ error: 'No pude leer tu escritorio en este momento. Intenta en un momento.' }); }
+    try { await handler(req, res, String(auth.user._id), auth); } catch { res.status(500).json({ error: 'No pude leer tu escritorio en este momento. Intenta en un momento.' }); }
   };
   const id = req => { const value = String(req.body?.id || ''); return idPattern.test(value) ? value : ''; };
   const shown = item => ({ id: item.id, at: item.at, status: item.status, title: item.title, summary: item.summary, ...(item.folio && { folio: item.folio }) });
@@ -445,7 +445,11 @@ export function registerDesk(app, { desk, requireActive, switched = () => false,
   }));
 
   // «Tu día»: la idea que toca y las metas, en una sola lectura.
-  app.get(DESK_PATH + '/hoy', own(async (req, res, owner) => res.json({ idea: await desk.ideas.current(owner), goals: await desk.goals.list(owner) })));
+  // «can» le dice a la pantalla qué puede ofrecer: el asistente con herramientas y la revisión de cada mañana son pilotos.
+  app.get(DESK_PATH + '/hoy', own(async (req, res, owner, auth) => {
+    const allowed = can(auth) || {};
+    res.json({ idea: await desk.ideas.current(owner), goals: await desk.goals.list(owner), can: { assistant: allowed.assistant === true, proactive: allowed.proactive === true } });
+  }));
   app.post(DESK_PATH + '/ideas/marcar', own(async (req, res, owner) => res.status(await desk.ideas.mark(owner, String(req.body?.id || '')) ? 204 : 404).end()));
   app.post(DESK_PATH + '/metas/borrar', own(async (req, res, owner) => res.status(id(req) && await desk.goals.remove(owner, id(req)) ? 204 : 404).end()));
   app.post(DESK_PATH + '/metas/avance', own(async (req, res, owner) => {

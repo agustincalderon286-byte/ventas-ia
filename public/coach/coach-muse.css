@@ -194,3 +194,67 @@ html[data-tec-muse-style] .coach-app-body.tec-compact-page{padding-top:env(safe-
 .coach-stop-button:hover,.coach-stop-button:focus-visible{background:#fdecea}
 .coach-stop-button[hidden]{display:none}
 .coach-queued-note{display:block;margin-top:4px;color:#5b6b7a;font-size:.78rem;font-weight:600}
+
+/* El escritorio del vendedor (coach-desk.js): registro, avisos, metas y materiales. */
+.muse-desk{box-sizing:border-box;width:min(520px,calc(100vw - 16px));max-height:calc(100dvh - 24px);padding:16px;border:0;border-radius:22px;color:#102b4e;overflow-y:auto}
+.muse-desk::backdrop{background:#071f3b80}
+.muse-desk-head{display:grid;gap:6px;margin:0 0 10px}
+.muse-desk-head h2{margin:0;font-size:1.2rem;line-height:1.25}
+.muse-desk-back{justify-self:start;min-height:40px;padding:4px 12px 4px 8px;border:1px solid #d5e0ed;border-radius:12px;background:#f6f9fc;color:#18374f;font:inherit;font-size:.86rem;font-weight:700;cursor:pointer}
+.muse-desk-body,.muse-desk-list,.muse-desk-card,.muse-desk-rehearsal{display:grid;gap:10px;align-content:start}
+.muse-desk-note{margin:0;color:#5d7287;font-size:.82rem;line-height:1.45}
+.muse-desk-empty{margin:0;padding:14px;border:1px dashed #c9d4df;border-radius:14px;background:#f6f9fc;color:#3f5a73;font-size:.9rem;line-height:1.45}
+.muse-desk-error{margin:0;padding:10px 12px;border-radius:12px;background:#fdecee;color:#8f1a2c;font-size:.86rem;font-weight:700}
+.muse-desk-day{margin:8px 0 0;font-size:.82rem;font-weight:700;color:#5d7287}
+.muse-desk-day::first-letter{text-transform:uppercase}
+.muse-desk-tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:4px;border-radius:14px;background:#eef3f8}
+.muse-desk-tab{min-height:44px;padding:4px 8px;border:0;border-radius:11px;background:transparent;color:#3f5a73;font:inherit;font-size:.84rem;font-weight:700;line-height:1.2;cursor:pointer}
+.muse-desk-tab.is-active{background:#fff;color:#102b4e;box-shadow:0 1px 3px #071f3b26}
+.muse-desk-entry{display:grid;gap:4px;padding:10px 12px;border:1px solid #d5e0ed;border-left:5px solid #1d7a4f;border-radius:14px;background:#fff}
+.muse-desk-entry.is-pendiente{border-left-color:#e0a21b}
+.muse-desk-entry.is-no{border-left-color:#bf253d}
+.muse-desk-entry strong{line-height:1.3}
+.muse-desk-entry p{margin:0;color:#4a6075;font-size:.86rem;line-height:1.4;white-space:pre-line}
+.muse-desk-entry-top{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:.76rem;color:#5d7287}
+.muse-desk-chip{padding:2px 9px;border-radius:10px;background:#e3f3ea;color:#135c3b;font-weight:700}
+.muse-desk-entry.is-pendiente .muse-desk-chip{background:#fbf0d3;color:#7a5606}
+.muse-desk-entry.is-no .muse-desk-chip{background:#fdecee;color:#8f1a2c}
+.muse-desk-entry .muse-desk-folio{color:#135c3b;font-size:.8rem;font-weight:700}
+.muse-desk-switch{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:12px;min-height:48px;padding:6px 12px;border:1px solid #d5e0ed;border-radius:14px;background:#fff;font-size:.92rem;line-height:1.3;cursor:pointer}
+.muse-desk-switch input{width:22px;height:22px;margin:0;accent-color:#18374f}
+.muse-desk-hours{display:grid;grid-template-columns:1fr 1fr;gap:10px;font-size:.84rem;color:#3f5a73}
+.muse-desk-hour{display:grid;gap:4px;min-width:0}
+.muse-desk-hour input{width:100%;min-width:0}
+.muse-desk-hours input,.muse-desk-add input{box-sizing:border-box;min-height:44px;padding:6px 10px;border:1px solid #c9d4df;border-radius:12px;background:#fff;color:#102b4e;font:inherit;font-size:1rem}
+.muse-desk-add{display:grid;grid-template-columns:1fr auto;gap:8px}
+.muse-desk-add input{width:100%;min-width:0}
+.muse-desk-goal{display:grid;gap:8px;padding:12px 14px;border:1px solid #d5e0ed;border-left:5px solid #e0a21b;border-radius:16px;background:#fff}
+.muse-desk-goal.is-reached{border-left-color:#1d7a4f}
+.muse-desk-goal p{margin:0;color:#3f5a73;font-size:.9rem;line-height:1.4}
+.muse-desk-missing{margin:0;padding:8px 10px;border-radius:10px;background:#fbf0d3;color:#6b4b05;font-size:.84rem;line-height:1.4}
+.muse-desk-material{display:grid;gap:2px;min-height:56px;padding:10px 14px;border:1px solid #d5e0ed;border-radius:14px;background:#f6f9fc;color:#18374f;font:inherit;text-align:left;cursor:pointer}
+.muse-desk-material span{color:#5d7287;font-size:.8rem}
+.muse-desk-kind{margin:0;font-size:.74rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#2c6e9e}
+.muse-desk-text{margin:0;color:#1d3349;font-size:.92rem;line-height:1.5;white-space:pre-line}
+.muse-desk-warn{display:grid;gap:8px;padding:12px;border-radius:14px;background:#fdecee;color:#8f1a2c;font-size:.9rem;font-weight:700;line-height:1.4}
+.muse-desk-warn p{margin:0}
+.muse-desk-line{display:grid;gap:6px;padding:12px 14px;border:1px solid #d5e0ed;border-radius:16px;background:#fff}
+.muse-desk-line p{margin:0;color:#3f5a73;font-size:.9rem;line-height:1.45}
+.muse-desk-phrase{margin:0;padding:10px 12px;border-left:4px solid #2c6e9e;border-radius:0 12px 12px 0;background:#eef5fb;color:#102b4e;font-size:1.02rem;font-weight:700;line-height:1.4}
+.muse-desk-line .muse-desk-author{color:#5d7287;font-size:.82rem}
+.muse-desk-line .muse-feed-action,.muse-desk-card>.muse-feed-action{justify-self:start}
+.muse-desk-step-count{margin:0;font-size:.8rem;font-weight:700;color:#5d7287}
+.muse-desk-step-title{margin:0;font-size:1.12rem;line-height:1.3}
+.muse-desk-script{margin:0;padding:12px 14px;border-radius:14px;background:#f6f9fc;color:#102b4e;font-size:1.02rem;line-height:1.5;white-space:pre-line}
+.muse-desk-clock{margin:4px 0 0;font-size:3rem;font-weight:700;font-variant-numeric:tabular-nums;line-height:1;text-align:center;color:#135c3b}
+.muse-desk-clock.is-over{color:#bf253d}
+.muse-desk-target{margin:0;text-align:center;color:#5d7287;font-size:.88rem}
+.muse-desk-rehearsal .muse-feed-actions{justify-content:center}
+.muse-desk-result{display:grid;gap:6px}
+.muse-desk-result-row{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:baseline;padding:8px 12px;border-radius:12px;background:#f2f9f5;font-size:.9rem}
+.muse-desk-result-row.is-over{background:#fdecee}
+.muse-desk-result-row strong{font-variant-numeric:tabular-nums}
+.muse-desk button:focus-visible,.muse-desk a:focus-visible,.muse-desk input:focus-visible{outline:3px solid #45e0a0;outline-offset:2px}
+.muse-desk-list>.muse-feed-action{justify-content:center}
+.muse-desk [hidden]{display:none!important}
+.muse-feed-card .muse-desk-missing{margin-top:2px}

@@ -239,9 +239,9 @@ test('ensayo con cronómetro y «Mis materiales»: se guardan, se abren por nomb
   assert.equal((await d.materials.list('u1')).length, 1);
 });
 
-async function server(t, d, { user = 'u1', switched = false, visit = false } = {}) {
+async function server(t, d, { user = 'u1', switched = false, visit = false, can = undefined } = {}) {
   const app = express(); app.use(express.json());
-  registerDesk(app, { desk: d, search: searchCoachKnowledge, switched: () => switched,
+  registerDesk(app, { desk: d, search: searchCoachKnowledge, switched: () => switched, ...(can && { can }),
     requireActive: async () => ({ user: { _id: user }, session: { accessMode: visit ? 'team_visit' : 'direct' } }) });
   const listener = app.listen(0); t.after(() => listener.close());
   const base = 'http://127.0.0.1:' + listener.address().port + DESK_PATH;
@@ -289,7 +289,10 @@ test('avisos, ideas, metas y materiales por sus rutas', async t => {
   assert.equal((await call('/ideas/marcar', { method: 'POST', body: { id: 'objecion_precio' } })).status, 204);
   assert.equal((await call('/metas/borrar', { method: 'POST', body: { id: goal.id } })).status, 204);
   today = await (await call('/hoy')).json();
-  assert.deepEqual(today, { idea: null, goals: [] });
+  assert.deepEqual(today, { idea: null, goals: [], can: { assistant: false, proactive: false } });
+  // La pantalla sabe qué ofrecer: solo «true» exacto enciende el asistente o la revisión de la mañana.
+  const pilot = await server(t, d, { can: auth => ({ assistant: auth.user._id === 'u1', proactive: 'sí' }) });
+  assert.deepEqual((await (await pilot('/hoy')).json()).can, { assistant: true, proactive: false });
 
   const card = await d.materials.save('u1', warrantyMaterial('olla de presión', { search: searchCoachKnowledge }).material);
   assert.deepEqual((await (await call('/materiales')).json()).items.map(item => item.name), [card.name]);

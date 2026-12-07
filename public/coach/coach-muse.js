@@ -218,13 +218,15 @@
 
   const mapsLink = address => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(address);
 
-  function buildCards(state, { talk, setWorkspace, visitPending, connections = null }) {
+  function buildCards(state, { talk, setWorkspace, visitPending, connections = null, desk = null }) {
     const cards = [];
     const citas = state?.citas || {};
     for (const row of (citas.agenda || []).slice(0, 6)) {
       cards.push({ kind: 'cita', tone: 'urgent', title: (row.time ? 'Cita a las ' + row.time : 'Cita de hoy') + (row.client ? ' con ' + row.client : ''),
         text: row.origin ? 'La agendó el telemarketing · ' + row.origin : 'La agendó el telemarketing.', rows: [['Dirección', row.address]],
         actions: [...(row.address ? [{ label: 'Cómo llegar', href: mapsLink(row.address) }] : []),
+          // «Antes de salir»: el Coach junta la cita, tu calendario y lo que cambió (solo con el asistente con herramientas).
+          ...(desk?.can?.assistant ? [{ label: 'Antes de salir', run: () => talk('Antes de salir a mi cita de hoy' + (row.client ? ' con ' + row.client : '') + ': ¿qué debo saber?') }] : []),
           { label: 'Prepárame la demo', primary: true, run: () => talk('Prepárame para la demo de hoy' + (row.time ? ' a las ' + row.time : '') + (row.client ? ' con ' + row.client : '') + '.') }] });
     }
     const events = (citas.events || []).filter(event => event.at > Date.now() - 60 * 60 * 1000).slice(0, 5);
@@ -299,7 +301,7 @@
     return card;
   }
 
-  function renderFeed(root, { state, loading = false, error = '', retry = null, name, talk, setWorkspace, visitPending, call, connections = null, work = null, workHandlers = null }) {
+  function renderFeed(root, { state, loading = false, error = '', retry = null, name, talk, setWorkspace, visitPending, call, connections = null, work = null, workHandlers = null, desk = null }) {
     root.replaceChildren();
     root.setAttribute('aria-busy', String(loading));
     const head = el('header', 'muse-feed-head');
@@ -314,6 +316,9 @@
     head.append(quick);
     root.append(head);
     if (workHandlers) root.append(workCard(work, { talk, ...workHandlers }));
+    // La idea del Coach y tus metas (coach-desk.js): salen aunque el resto del día todavía esté cargando.
+    const deskCards = desk && window.TecCoachDesk ? window.TecCoachDesk.cards(desk) : [];
+    root.append(...deskCards);
     // Mientras carga no se dice «Todo al día»: todavía no sabemos.
     if (loading && !state) {
       const wait = el('div', 'muse-feed-loading');
@@ -331,8 +336,10 @@
     }
     // Con error y sin datos no hay tarjetas: no se puede decir que todo está al día.
     if (!state) return;
-    const cards = buildCards(state, { talk, setWorkspace, visitPending, connections });
+    const cards = buildCards(state, { talk, setWorkspace, visitPending, connections, desk });
     if (!cards.length) {
+      // Con una idea o una meta a la vista no se dice «Todo al día».
+      if (deskCards.length) return;
       root.append(feedCard({ kind: 'al-dia', tone: 'done', title: 'Todo al día', text: 'No hay nada pendiente por ahora. Pídele al Coach un plan para prospectar.',
         actions: [{ label: 'Hablar con el Coach', primary: true, run: () => talk('¿Qué me recomiendas hacer ahora?') }] }));
       return;
@@ -445,6 +452,8 @@
         const memoryItem = el('button', 'muse-more-item', 'Lo que tu Coach sabe de ti'); memoryItem.type = 'button';
         memoryItem.addEventListener('click', () => { memoryItem.replaceWith(memoryView()); });
         list.append(memoryItem);
+        // El escritorio: lo que hizo tu Coach, lo que aprobaste, avisos, metas y materiales.
+        for (const item of window.TecCoachDesk?.moreItems(() => sheet.close()) || []) list.append(item);
       }
       const newClient = document.querySelector('[data-coach-new-client]');
       if (newClient && !newClient.hidden) {
@@ -569,12 +578,14 @@
     const talk = text => { openChat(); if (text) ask(text); };
     if (typeof callActiveFn === 'function') callActive = callActiveFn;
     resumeAfterConnect({ ask, openChat, addMessage, call: resumeCall, callLive });
+    window.TecCoachDesk?.init({ request, ownerId, talk });
     buildNav({ setWorkspace, openChat });
     const root = document.querySelector('[data-muse-feed]');
     if (!root) return null;
     const name = String(me?.user?.name || '').trim().split(/\s+/)[0] || '';
     const accountId = String(me?.user?.id || '');
-    let loading = false, loadedAt = 0, lastState = null, failures = 0, retryTimer = 0, retryDue = false, connections = null, work = null;
+    let loading = false, loadedAt = 0, lastState = null, failures = 0, retryTimer = 0, retryDue = false, connections = null, work = null, desk = null;
+    const readDesk = () => window.TecCoachDesk ? window.TecCoachDesk.today().then(data => { desk = data; }, () => {}) : Promise.resolve();
     const zoneNow = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Chicago'; } catch { return 'America/Chicago'; } };
     const WORK_PATH = '/api/coach/trabajo-del-coach';
     const workHeaders = { 'X-TEC-Account-ID': accountId };
@@ -589,7 +600,7 @@
       }
     } : null;
     const visible = () => !document.hidden && !root.hidden;
-    const draw = extra => renderFeed(root, { state: lastState, name, talk, setWorkspace, visitPending: hasVisitPending(), call, connections, work, workHandlers, ...extra });
+    const draw = extra => renderFeed(root, { state: lastState, name, talk, setWorkspace, visitPending: hasVisitPending(), call, connections, work, workHandlers, desk, ...extra });
     // Si no se pudo leer, se vuelve a intentar solo: a los 30 s y luego cada 2 min mientras «Tu día» esté a la vista.
     function scheduleRetry() {
       window.clearTimeout(retryTimer);
@@ -601,7 +612,7 @@
       window.clearTimeout(retryTimer);
       if (!lastState) draw({ loading: true });
       // Las conexiones se leen junto con el día; si fallan, «Tu día» sale igual, sin esa tarjeta.
-      const linked = Promise.all([readSummary().then(items => { connections = items; }, () => {}), readWork()]);
+      const linked = Promise.all([readSummary().then(items => { connections = items; }, () => {}), readWork(), readDesk()]);
       let error = '', retry = true;
       try {
         const zone = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Chicago'; } catch { return 'America/Chicago'; } })();

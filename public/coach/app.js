@@ -9713,6 +9713,14 @@ function renderCoachMessageActions(card, actions = []) {
       // Piloto de marketing: el flyer se arma aquí cuando la foto está lista.
       actionsWrap.appendChild(globalThis.window.TecCoachFlyer.card(action.id, apiRequest));
       return;
+    } else if (action?.type === "deskOpen" && globalThis.window?.TecCoachDesk && ["avisos", "metas", "materiales", "material"].includes(action.view) &&
+        (action.view !== "material" || /^[a-f0-9]{10}$/.test(String(action.id || "")))) {
+      // Lo que el Coach guardó en tu escritorio de TEC (avisos, metas, materiales) se abre desde aquí.
+      element = document.createElement("button");
+      element.type = "button";
+      element.dataset.coachDeskOpen = action.view;
+      element.textContent = String(action.label || "Abrir").slice(0,140);
+      element.addEventListener("click", () => globalThis.window.TecCoachDesk.open(action.view, action.id));
     } else if (action?.type === "connections" && globalThis.window?.TecCoachMuse?.enabled && (action.overview === true || (Array.isArray(action.services) && action.services.length))) {
       // Piloto: la conexión que falta se conecta desde aquí mismo y se regresa a este chat.
       const cards = globalThis.window.TecCoachMuse.connectionCards(action);

@@ -25956,7 +25956,13 @@ registerSellerMemory(app, { memory: coachMemory, requireActive: requireCoachActi
 // El escritorio del vendedor: «Lo que hizo tu Coach», «Lo que aprobaste», avisos, metas, ideas y «Mis materiales».
 const coachDesk = createDesk({ key: personalConnectionsConfig.key });
 registerDesk(app, { desk: coachDesk, requireActive: requireCoachActivo, search: searchCoachKnowledge,
-  switched: req => Boolean(parsearCookies(req.headers.cookie || "")[COACH_RETURN_SESSION_COOKIE]) });
+  switched: req => Boolean(parsearCookies(req.headers.cookie || "")[COACH_RETURN_SESSION_COOKIE]),
+  // Qué le ofrece la pantalla a cada quien: el asistente con herramientas (metas, materiales, «Antes de salir») y la revisión de las 7:30.
+  can: auth => {
+    const email = normalizarEmail(auth.user?.email || "");
+    const direct = auth.session?.accessMode === "direct" || (!auth.session?.accessMode && auth.user?.accountType !== "seat");
+    return { assistant: direct && Boolean(personalConnectionsConfig.loopPilot?.some(item => item === "*" || item === email)), proactive: coachProactiveAllowed(auth.user) };
+  } });
 const runCoachConnectedAgent = registerCoachConnections(app, {
   agentDependencies: { memoryFor: owner => coachMemory.promptFor(owner), activity: coachDesk.activity },
   deskDependencies: { desk: coachDesk, catalog: { search: searchCoachKnowledge }, leaders: { lessons: tema => guiaLideresCoach.lessons(tema) },
