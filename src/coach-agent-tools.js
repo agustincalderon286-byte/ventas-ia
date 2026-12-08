@@ -100,8 +100,8 @@ export const agentTools = Object.freeze([
       contacto:{type:'string',maxLength:60,description:'Teléfono o contacto que el vendedor pidió poner en el flyer, o vacío.'},
       escena:{type:'string',maxLength:300,description:'La foto de fondo descrita en inglés, sin texto ni marcas: «a warm family kitchen with steaming stainless steel pots and fresh vegetables».'},
       publicacion:{type:'string',maxLength:700,description:'Texto para publicar junto con el flyer, en español, cálido y corto, con 3 a 5 hashtags. Sin precios ni promesas de salud.'}}),
-  tool('consultar_precio','catalog','Lee el precio de lista vigente de un producto en la lista de precios verificada de TEC. Úsala cuando el vendedor cuente que un cliente pidió el precio, o antes de poner un precio en una nota o un mensaje. Si devuelve varios modelos, pregúntale al vendedor cuál es antes de escribir un precio: no elijas tú.',
-    {producto:{type:'string',maxLength:80,description:'El producto como lo dijo el vendedor: «sartén de 10 pulgadas».'}}),
+  tool('consultar_precio','catalog','Lee el precio de lista vigente de un producto, o de varios a la vez («olla de presión de 10 litros, chocolatera, extractor de jugo»), en la lista de precios verificada de TEC. Úsala cuando el vendedor cuente que un cliente pidió el precio, o antes de poner un precio en una nota o un mensaje. Si devuelve varios modelos, pregúntale al vendedor cuál es antes de escribir un precio: no elijas tú.',
+    {producto:{type:'string',maxLength:200,description:'El producto como lo dijo el vendedor: «sartén de 10 pulgadas». Varios productos, separados por comas.'}}),
   tool('antes_de_salir','departure','Junta lo que el vendedor necesita antes de salir a una cita de hoy: la cita de la Agenda de su Hoja TEC, si está en su calendario, la dirección, las notas del telemarketer, el último compromiso anotado en la ficha de esa persona y los avisos de lo que cambió o no coincide.',
     {cliente:{type:'string',maxLength:80,description:'Nombre del cliente de la cita, o vacío para su próxima cita de hoy.'}}),
   tool('guardar_revision','desk','Guarda en TEC (no en sus cuentas de Google) una petición del vendedor sobre sus avisos: «avisame» = algo que quiere que revises cada mañana («avísame si…»); «nunca» = algo de lo que no quiere avisos. Él la ve y la borra en Más → Avisos de tu Coach.',
@@ -678,7 +678,7 @@ export function createAgentTools({config,calendar,store,gmail,syncSales,sheets,s
       },
 
       async consultar_precio({producto}) {
-        const asked=clean(producto,80);
+        const asked=clean(producto,200);
         if (!asked) return invalid('Indica el producto.');
         if (!catalog?.search) return {estado:'no_disponible',nota:'La lista de precios no está disponible en este momento. No inventes el precio.'};
         const found=catalog.search('precio '+asked);
@@ -690,8 +690,10 @@ export function createAgentTools({config,calendar,store,gmail,syncSales,sheets,s
         }).filter(item=>item.precio>0);
         const unique=[...new Map(prices.map(item=>[item.codigo || item.producto,item])).values()].slice(0,6);
         if (!unique.length) return {estado:'sin_evidencia',nota:'Ese producto no aparece en la lista de precios verificada. No inventes el precio: pide el nombre o modelo exacto, o que lo confirme con la oficina.'};
+        // Una lista («la olla de 10 litros, la chocolatera y el extractor»): es un precio por producto, no modelos para elegir.
         return {estado:'ok',moneda:'USD',precios:unique.map(item=>({...item,precio:'$'+item.precio.toLocaleString('en-US')})),
-          nota:unique.length>1 ? 'Hay varios modelos que coinciden. Pregúntale al vendedor cuál es antes de anotar o enviar un precio; no elijas tú.'
+          nota:unique.length>1 && found.productList ? 'Es el precio de lista vigente de cada producto que pidió, sin impuestos ni envío. Puedes sumarlos para el paquete y escribirlos en una nota o un mensaje.'
+            : unique.length>1 ? 'Hay varios modelos que coinciden. Pregúntale al vendedor cuál es antes de anotar o enviar un precio; no elijas tú.'
             : 'Es el precio de lista vigente en TEC, sin impuestos ni envío. Es el único precio que puedes escribir en una nota o en un mensaje.'};
       },
 

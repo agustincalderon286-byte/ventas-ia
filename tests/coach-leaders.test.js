@@ -127,7 +127,7 @@ test('la regla de respuestas cortas no apaga a los líderes ni al ensayo', async
   assert.ok(LEADERS_PRACTICE.startsWith('MODO PRÁCTICA'));
   assert.ok(LEADERS_EVALUATE.startsWith('EVALUACIÓN DE LA PRÁCTICA'));
   // Versión nueva: las respuestas genéricas guardadas antes no se reutilizan.
-  assert.equal(COACH_PROMPT_VERSION, 'tec-consultation-v12-leaders-use');
+  assert.equal(COACH_PROMPT_VERSION, 'tec-consultation-v13-price-list');
 });
 
 // «¿Qué sabes de Master Legacy?» o «¿quiénes son los líderes?»: antes no llegaba nada sin nombre ni tema (7-dic-2026).

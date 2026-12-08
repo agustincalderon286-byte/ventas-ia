@@ -86,3 +86,12 @@ test('una pregunta de precio con varios productos encuentra el precio de cada un
   // Una sola pieza sigue igual.
   assert.deepEqual(searchCoachKnowledge('¿Cuánto cuesta la chocolatera?').records.filter(r => r.kind === 'price').map(r => r.code.trim()), ['CO0101']);
 });
+
+test('una lista con «olla» no deja fuera la chocolatera ni el extractor, y «¿cuánto me sale…?» también es precio (7-dic-2026)', () => {
+  const codes = q => searchCoachKnowledge(q).records.filter(r => r.kind === 'price').map(r => r.code.trim()).sort();
+  assert.deepEqual(codes('Dame el precio de la olla de presión de 10 litros, el extractor de jugo y la chocolatera.'), ['CO0101', 'CO1258', 'JU0038']);
+  assert.deepEqual(codes('Hola, quería ver si me podías dar los precios de un paquete, sería la olla de presión de 10 litros, la chocolatera y el extractor de jugo.'), ['CO0101', 'CO1258', 'JU0038']);
+  assert.deepEqual(codes('¿Cuánto me sale el paquete con la olla de presión de 10 litros y la chocolatera?'), ['CO0101', 'CO1258']);
+  assert.equal(searchCoachKnowledge('precio olla de presion 10 litros, chocolatera, extractor de jugo').productList, true);
+  assert.deepEqual(codes('¿Cuánto cuesta la olla de presión de 10 litros?'), ['CO1258'], 'un solo producto sigue igual');
+});

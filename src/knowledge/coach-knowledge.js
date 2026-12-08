@@ -18,7 +18,7 @@ const sources = [
   ['royalprestige_pagos_site.json', 'metodos_pago', 'payment'],
   ['codigos_productos_internos_2026.json', '', 'part']
 ];
-export const COACH_PROMPT_VERSION = 'tec-consultation-v12-leaders-use';
+export const COACH_PROMPT_VERSION = 'tec-consultation-v13-price-list';
 const sourceLabels = {
   product: 'Información de productos Royal Prestige',
   catalog: 'Catálogo de productos Royal Prestige',
@@ -175,7 +175,7 @@ export function classifyCoachQuestion(question) {
     payment: /western|moneygram|money gram|hycite|hy cite|pago automatico|autopago|(forma|formas|metodo|metodos|opciones|donde|como) (de )?(pago|pagar|abono|abonar)|pagar (mi|su|la) (cuenta|mensualidad|factura)/.test(q),
     recipe: /receta|cocinar|cocino|preparar|preparo|ingrediente|cuanto.*(tarda|tiempo)|minutos/.test(q),
     care: /limpi|lavar|lavavajillas|mancha|cuidado|rayad|quema|horno|temperatura/.test(q),
-    price: /precio|cuesta|cuestan|costo|cotiz|mensual|pago|cuanto.*vale|^\d+(\.\d+)?$/.test(q)
+    price: /precio|cuesta|cuestan|costo|cotiz|mensual|pago|cuanto.*vale|cuanto (?:me |le |nos |te |les )?(?:sale|salen|saldria|saldrian|queda|quedan)\b|^\d+(\.\d+)?$/.test(q)
   };
 }
 const modelOrdinals = new Map([
@@ -287,7 +287,8 @@ export function isCoachKnowledgeQuestion(question, { history = [] } = {}) {
 
 // Los productos de una pregunta de precio con varios («la licuadora, la chocolatera y el extractor»): uno por pedazo.
 function priceListItems(text) {
-  const pieces = String(text || '').split(/,|;|\s+y\s+|\s+e\s+|\s+mas\s+|\s+más\s+|\+|\s+con\s+/i).map(piece => piece.trim()).filter(piece => piece.length >= 4);
+  // Sin signos al final («el extractor de jugo.»): un punto o una interrogación impedía reconocer el producto.
+  const pieces = String(text || '').split(/,|;|\s+y\s+|\s+e\s+|\s+mas\s+|\s+más\s+|\+|\s+con\s+/i).map(piece => piece.replace(/[¿?¡!.:]+/g, ' ').trim()).filter(piece => piece.length >= 4);
   if (pieces.length < 2) return [];
   const found = new Map();
   for (const piece of pieces.slice(0, 8)) {
@@ -351,7 +352,8 @@ export function searchCoachKnowledge(question, { history = [], maxChars = 22000 
     .filter(r => !expandIdentity || !candidates.length || !['price','product'].includes(r.kind) || candidates.some(c=>c.code===r.code.trim()))
     .filter(r => !expandIdentity || !candidates.length || !['catalog','care'].includes(r.kind) || (r.kind==='catalog' && candidates.some(c=>r.searchTitle.includes(normalizeKnowledge(c.name)))))
     .filter(r => !partIntent || knownCare || intent.warranty || intent.care || intent.returns || intent.recipe || (['part','price','product'].includes(r.kind) && candidates.some(c=>c.code===r.code.trim())))
-    .filter(r => !['price','product'].includes(r.kind) || !intent.price || exactCodes.length || !categories.length || categories.some(([,pattern])=>pattern.test(r.searchTitle)))
+    // Con una lista de productos («la olla de 10 litros, la chocolatera y el extractor») no se filtra por la categoría de uno solo.
+    .filter(r => !['price','product'].includes(r.kind) || !intent.price || exactCodes.length || multiPrice.length > 1 || !categories.length || categories.some(([,pattern])=>pattern.test(r.searchTitle)))
     .filter(r => !intent.warranty || !families.length || ['price','returns'].includes(r.kind) || families.some(([,pattern])=>pattern.test(r.searchTitle)))
     .filter(r => {
       if (warrantyBlenders.size !== 1) return true;
@@ -389,7 +391,7 @@ export function searchCoachKnowledge(question, { history = [], maxChars = 22000 
   }).map(({searchTitle,titleTokens,terms,...r})=>r);
   const checkCodes = exactCodes.length ? exactCodes : records.filter(r=>r.kind==='price').slice(0,1).map(r=>normalizeKnowledge(r.code));
   const priceConflicts = intent.price ? checkCodes.filter(code => code && new Set(index.filter(r=>r.kind==='price' && normalizeKnowledge(r.code)===code).map(r=>r.text)).size>1) : [];
-  return { records, intent, choice, knownParts: Boolean(matchingParts?.length), identify: expandIdentity, candidates: candidates.map(r=>({code:r.code,name:r.name,match:r.matchType})), partIntent, status: priceConflicts.length ? 'ambiguous_price' : records.length ? 'matched' : 'no_evidence', version: COACH_KNOWLEDGE_VERSION };
+  return { records, intent, choice, productList: multiPrice.length > 1, knownParts: Boolean(matchingParts?.length), identify: expandIdentity, candidates: candidates.map(r=>({code:r.code,name:r.name,match:r.matchType})), partIntent, status: priceConflicts.length ? 'ambiguous_price' : records.length ? 'matched' : 'no_evidence', version: COACH_KNOWLEDGE_VERSION };
 }
 
 export function buildCoachKnowledgeContext(question, options) {
