@@ -93,6 +93,7 @@ import { createTecMailer, createAudioAccountMailer } from "./src/tec-mail.js";
 import { createPublicChefModels, registerPublicChef } from "./src/tec-chef-public.js";
 import { CHEF_PRIVATE_PILOT, createChefModels, registerTecChef } from "./src/tec-chef.js";
 import { TEC_CHAT_MODEL, chatModelFor } from "./src/tec-chat-model.js";
+import { runCoachSearchAgent } from "./src/coach-search-agent.js";
 import { productSearch, retailProducts, retailIndex } from "./src/knowledge/product-catalog.js";
 import { COACH_CONSULTATION_PROMPT, applyCoachResponseStyle, buildCoachKnowledgeContext, classifyCoachQuestion, isCoachKnowledgeQuestion, searchCoachKnowledge, coachKnowledgeCacheKey, warmCoachKnowledge, getCoachKnowledgeDirectReply, applyLiveCoachSources, currentCoachSourceDocument } from "./src/knowledge/coach-knowledge.js";
 import {
@@ -35477,6 +35478,8 @@ CONSULTA DEL COACH:
       : obtenerHistorialConversacionMemoria(sessionId, Math.min(historyLimit, 6));
     // Prueba de Terra: solo las cuentas de COACH_TERRA_EMAILS; el resto sigue con Luna.
     const modeloChat = modoChat === "coach" ? chatModelFor(coachAuth?.user?.email) : TEC_CHAT_MODEL;
+    // El Coach que busca por su cuenta en la biblioteca (vista previa, 7-dic-2026). COACH_SEARCH_AGENT=off lo apaga.
+    const buscadorCoach = modoChat === "coach" && coachVistaPrevia && !teamChatContext && String(process.env.COACH_SEARCH_AGENT || "").toLowerCase() !== "off";
     const aiCacheOptions = {
       mode: modoChat,
       scope:
@@ -35502,6 +35505,8 @@ CONSULTA DEL COACH:
         activeOrderCalcContext,
         activeDecisionContext,
         activeDemoOutcomeContext,
+        // Las respuestas del Coach que busca solo se guardan aparte de las de siempre.
+        ...(buscadorCoach ? { buscadorCoach: 1 } : {}),
         // Cada modelo guarda sus propias respuestas: con Terra nunca sale una respuesta guardada de Luna.
         ...(modeloChat !== TEC_CHAT_MODEL ? { modeloChat } : {})
       }
@@ -35550,6 +35555,22 @@ CONSULTA DEL COACH:
         openAiPayload.max_completion_tokens = Math.max(1800, COACH_TURBO_MAX_COMPLETION_TOKENS);
       }
 
+      // Primero intenta el Coach que busca solo; si algo falla o un precio no tiene fuente, contesta el de siempre.
+      if (buscadorCoach) {
+        const busqueda = await runCoachSearchAgent({
+          payload: openAiPayload, asked: preguntaLimpia,
+          search: consulta => buildCoachKnowledgeContext(consulta, { maxChars: 9000 }),
+          guide: consulta => guiaVentasCoach(consulta) + guiaLideresCoach(consulta, { enhanced: true }),
+          onSearch: (tool, consulta) => sendChatStreamEvent("status", { message: (tool === "buscar_guia_y_lideres" ? "Revisando la guía: " : "Buscando: ") + consulta + "…" })
+        });
+        if (busqueda?.content) {
+          respuestaIA = { role: "assistant", content: busqueda.content };
+          console.info("[buscador] contestó con " + busqueda.searches.length + " búsqueda(s) propia(s)");
+          if (shouldStreamResponse) sendChatStreamEvent("delta", { content: busqueda.content });
+        }
+      }
+
+      if (!respuestaIA) {
       if (shouldStreamResponse) {
         openAiPayload.stream = true;
       }
@@ -35619,6 +35640,7 @@ CONSULTA DEL COACH:
         }
 
         respuestaIA = data.choices[0].message;
+      }
       }
 
       if (!teamChatContext) programarPersistenciaRedis(
