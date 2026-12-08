@@ -24,6 +24,7 @@ export const SEARCH_RULES = [
   'Si lo que te piden no está completo en los documentos (por ejemplo, piden tres precios y solo ves uno), búscalo tú con buscar_en_tec: un producto por búsqueda, y si no aparece prueba otra palabra, un sinónimo o el código antes de rendirte.',
   'Nunca digas que no tienes un precio, una garantía o un dato sin haberlo buscado al menos dos veces con palabras distintas.',
   'Los precios solo pueden salir de lo que leíste en los documentos o en tus búsquedas. Puedes sumarlos para un paquete y calcular el estimado (base + 10% de impuesto + 5% de envío; mensualidad = 5% del total), diciendo que es estimado.',
+  'Para objeciones, cierres, referidos, reclutamiento o un líder (Adrián Olmedo, Alex Dey…), busca con buscar_guia_y_lideres antes de contestar y usa lo que enseñan: la frase lista para decir, quién la enseña y, si hay, el enlace al minuto. Nada de consejos genéricos.',
   'No le cuentes al vendedor cómo buscaste: contesta directo con lo que encontraste.'
 ].join('\n');
 
@@ -116,7 +117,7 @@ export async function runCoachSearchAgent({ payload, search, guide, apiKey = pro
           try {
             result = call.function?.name === 'buscar_guia_y_lideres' ? String(await guide(query) || '') : String(await search(query) || '');
           } catch { result = ''; }
-          result = result.trim() ? result.slice(0, 9000) : 'No encontré nada con «' + query + '». Prueba con otra palabra, un sinónimo o el código.';
+          result = result.trim() ? result.slice(0, call.function?.name === 'buscar_guia_y_lideres' ? 40000 : 9000) : 'No encontré nada con «' + query + '». Prueba con otra palabra, un sinónimo o el código.';
           evidence += '\n' + result;
         }
         messages.push({ role: 'tool', tool_call_id: call.id, content: result });

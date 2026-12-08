@@ -127,11 +127,15 @@ export function topicOf(question) {
   if (text.length < 8 || /^tec[a-z]+ /.test(text)) return '';
   return TOPICS.find(([, pattern]) => pattern.test(text))?.[0] || '';
 }
-export function ideaFor(topic, count) {
+// product: el producto por el que más preguntó en ese tema («Power Blender Max»), para que «Sí, házmelo» no tenga que preguntar cuál.
+export function ideaFor(topic, count, product = '') {
   const found = TOPICS.find(([id]) => id === topic);
   if (!found) return null;
-  const [id, , label, kind, subject] = found;
-  const tool = kind === 'garantia' ? ['una ficha de garantía del producto que más vendes', 'Hazme una ficha de garantía y guárdala en mis materiales.']
+  const [id, , baseLabel, kind, subject] = found;
+  const item = scrub(product, 80);
+  const label = kind === 'garantia' && item ? baseLabel + ' de ' + item : baseLabel;
+  const tool = kind === 'garantia' ? (item ? ['una ficha de garantía de ' + item, 'Hazme una ficha de garantía de ' + item + ' y guárdala en mis materiales.']
+      : ['una ficha de garantía del producto que más vendes', 'Hazme una ficha de garantía y guárdala en mis materiales.'])
     : kind === 'ensayo' ? ['un ensayo con cronómetro de tu demostración', 'Ármame un ensayo con cronómetro de ' + subject + ' y guárdalo en mis materiales.']
     : ['una tarjeta de cierre para tenerla a la mano', 'Hazme una tarjeta de cierre para ' + subject + ' y guárdala en mis materiales.'];
   return { id, kind, title: 'Me has preguntado ' + count + ' veces por ' + label, why: '¿Te hago ' + tool[0] + '? Queda en «Más → Mis materiales».', ask: tool[1] };
@@ -209,7 +213,8 @@ export function closingMaterial(topic, { lessons }) {
 }
 
 // ---------- Almacén ----------
-export function createDesk({ key, store = Store, now = Date.now } = {}) {
+// productOf(pregunta): el producto que menciona («Power Blender Max») o ''. Solo se guarda el nombre del catálogo.
+export function createDesk({ key, store = Store, now = Date.now, productOf = () => '' } = {}) {
   const ready = () => key?.length === 32;
   const docId = (owner, drawer) => String(owner) + ':' + drawer;
   const aad = (owner, drawer) => 'coach-desk:' + drawer + ':' + String(owner);
@@ -300,7 +305,15 @@ export function createDesk({ key, store = Store, now = Date.now } = {}) {
       const topic = topicOf(question);
       if (!topic) return '';
       const at = now();
-      await write(owner, 'ideas', emptyIdeas, raw => ({ asked: { ...(raw.asked || {}), [topic]: [...(raw.asked?.[topic] || []).filter(time => at - time < IDEA_WINDOW), at].slice(-12) }, rest: raw.rest || {} }));
+      let product = '';
+      try { product = scrub(await productOf(question), 80); } catch {}
+      await write(owner, 'ideas', emptyIdeas, raw => {
+        const counts = { ...(raw.products?.[topic] || {}) };
+        if (product) counts[product] = (Number(counts[product]) || 0) + 1;
+        const kept = Object.fromEntries(Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 6));
+        return { asked: { ...(raw.asked || {}), [topic]: [...(raw.asked?.[topic] || []).filter(time => at - time < IDEA_WINDOW), at].slice(-12) }, rest: raw.rest || {},
+          products: { ...(raw.products || {}), [topic]: kept } };
+      });
       return topic;
     },
     // La idea que toca proponer ahora, o null. Una a la vez: la del tema con más dudas.
@@ -309,12 +322,15 @@ export function createDesk({ key, store = Store, now = Date.now } = {}) {
       const at = now();
       const ranked = Object.entries(data.asked || {}).map(([topic, times]) => [topic, (Array.isArray(times) ? times : []).filter(time => at - time < IDEA_WINDOW).length])
         .filter(([topic, count]) => count >= IDEA_MIN && !(at - (data.rest?.[topic] || 0) < IDEA_REST)).sort((a, b) => b[1] - a[1]);
-      return ranked.length ? ideaFor(ranked[0][0], ranked[0][1]) : null;
+      if (!ranked.length) return null;
+      const top = Object.entries(data.products?.[ranked[0][0]] || {}).sort((a, b) => b[1] - a[1])[0]?.[0] || '';
+      return ideaFor(ranked[0][0], ranked[0][1], top);
     },
     // «Hazlo» o «No me sirve»: ese tema descansa 30 días.
     async mark(owner, topic) {
       if (!TOPICS.some(([id]) => id === topic)) return false;
-      return Boolean(await write(owner, 'ideas', emptyIdeas, raw => ({ asked: { ...(raw.asked || {}), [topic]: [] }, rest: { ...(raw.rest || {}), [topic]: now() } })));
+      return Boolean(await write(owner, 'ideas', emptyIdeas, raw => ({ asked: { ...(raw.asked || {}), [topic]: [] }, rest: { ...(raw.rest || {}), [topic]: now() },
+        products: { ...(raw.products || {}), [topic]: {} } })));
     }
   };
 

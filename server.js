@@ -25962,7 +25962,11 @@ const coachMemory = createSellerMemory({ key: personalConnectionsConfig.key });
 registerSellerMemory(app, { memory: coachMemory, requireActive: requireCoachActivo,
   switched: req => Boolean(parsearCookies(req.headers.cookie || "")[COACH_RETURN_SESSION_COOKIE]) });
 // El escritorio del vendedor: «Lo que hizo tu Coach», «Lo que aprobaste», avisos, metas, ideas y «Mis materiales».
-const coachDesk = createDesk({ key: personalConnectionsConfig.key });
+// productOf: el producto de la pregunta («la garantía de la Power Blender Max»), para que la idea de «Tu día» ya diga cuál.
+const coachDesk = createDesk({ key: personalConnectionsConfig.key, productOf: pregunta => {
+  const encontrados = searchCoachKnowledge(pregunta).candidates || [];
+  return encontrados.length === 1 ? String(encontrados[0].name || "").toLowerCase().replace(/(^|\s)(\p{L})/gu, (_, espacio, letra) => espacio + letra.toUpperCase()) : "";
+} });
 registerDesk(app, { desk: coachDesk, requireActive: requireCoachActivo, search: searchCoachKnowledge,
   allowed: auth => coachPreviewAllowed(auth.user?.email),
   switched: req => Boolean(parsearCookies(req.headers.cookie || "")[COACH_RETURN_SESSION_COOKIE]),
@@ -25980,7 +25984,10 @@ registerLeadCards(app, { cards: coachLeadCards, requireActive: requireCoachActiv
   ownerOf: user => String(user?._id || "") });
 const runCoachConnectedAgent = registerCoachConnections(app, {
   agentDependencies: { memoryFor: owner => coachMemory.promptFor(owner), activity: coachDesk.activity },
-  deskDependencies: { desk: coachDesk, catalog: { search: searchCoachKnowledge }, leaders: { lessons: tema => guiaLideresCoach.lessons(tema), asks: texto => guiaLideresCoach.asks(texto) },
+  // context y guide: lo que el asistente busca por su cuenta (vista previa) en la biblioteca, la guía y los líderes.
+  deskDependencies: { desk: coachDesk, catalog: { search: searchCoachKnowledge, context: consulta => buildCoachKnowledgeContext(consulta, { maxChars: 9000 }) },
+    leaders: { lessons: tema => guiaLideresCoach.lessons(tema), asks: texto => guiaLideresCoach.asks(texto),
+      guide: consulta => guiaVentasCoach(consulta) + guiaLideresCoach(consulta, { enhanced: true }) },
     // «Dame la info de Luz Pérez»: la ficha llega como tarjeta, sin pasar por el asistente.
     leadCards: { lookup: async (user, texto) => { const name = leadLookupName(texto); return name ? leadCardsReply(name, await coachLeadCards.search(user, name)) : null; },
       // Con la ficha abierta: lo que cuenta se propone para ESA ficha y un «sí» claro la guarda (también en la llamada).

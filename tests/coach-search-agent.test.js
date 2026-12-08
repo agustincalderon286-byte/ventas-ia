@@ -60,3 +60,21 @@ test('está conectado solo para la vista previa, con su propia caché y un inter
   assert.match(server, /if \(buscadorCoach\) \{\n\s+const busqueda = await runCoachSearchAgent\(/);
   assert.match(server, /if \(!respuestaIA\) \{\n\s+if \(shouldStreamResponse\) \{\n\s+openAiPayload\.stream = true;/);
 });
+
+test('la guía dice quién enseña cada cosa (Alex Dey, Adrián Olmedo) y el asistente la puede buscar', async () => {
+  const { createSalesGuide } = await import('../src/coach-sales-guide.js');
+  const guide = createSalesGuide();
+  const caro = guide('El cliente dice que está caro');
+  assert.match(caro, /Fuente: 12 Cierres de Ventas Más Poderosos — Alex Dey\. Cuando lo uses, di que lo enseña Alex Dey\./);
+  assert.match(caro, /Fuente: Puntos Finos de Venta — Adrián Olmedo/, 'los puntos finos de Olmedo también salen con «está caro»');
+  assert.match(guide('los cierres de Alex Day'), /Alex Dey/, 'aunque el dictado lo escriba «Day»');
+  assert.match(guide('¿Qué enseña Olmedo?'), /Adrián Olmedo/);
+  assert.ok(caro.length > 30000, 'los 12 cierres caben completos');
+  const tools = fs.readFileSync(new URL('../src/coach-agent-tools.js', import.meta.url), 'utf8');
+  assert.match(tools, /tool\('buscar_guia_y_lideres','library',/);
+  assert.match(tools, /tool\('buscar_en_tec','library',/);
+  const seller = fs.readFileSync(new URL('../src/coach-agent-seller.js', import.meta.url), 'utf8');
+  assert.match(seller, /const previewSources=\['catalog','departure','desk','material','library'\];/, 'solo en la vista previa');
+  const server = fs.readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  assert.match(server, /guide: consulta => guiaVentasCoach\(consulta\) \+ guiaLideresCoach\(consulta, \{ enhanced: true \}\) \}/);
+});

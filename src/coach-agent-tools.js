@@ -102,6 +102,11 @@ export const agentTools = Object.freeze([
       publicacion:{type:'string',maxLength:700,description:'Texto para publicar junto con el flyer, en español, cálido y corto, con 3 a 5 hashtags. Sin precios ni promesas de salud.'}}),
   tool('consultar_precio','catalog','Lee el precio de lista vigente de un producto, o de varios a la vez («olla de presión de 10 litros, chocolatera, extractor de jugo»), en la lista de precios verificada de TEC. Úsala cuando el vendedor cuente que un cliente pidió el precio, o antes de poner un precio en una nota o un mensaje. Si devuelve varios modelos, pregúntale al vendedor cuál es antes de escribir un precio: no elijas tú.',
     {producto:{type:'string',maxLength:200,description:'El producto como lo dijo el vendedor: «sartén de 10 pulgadas». Varios productos, separados por comas.'}}),
+  // El Coach que busca solo (vista previa, 7-dic-2026): la biblioteca de TEC y lo que enseñan los líderes, con sus propias palabras.
+  tool('buscar_en_tec','library','Busca en la biblioteca oficial de TEC: precios, fichas de producto, garantías, devoluciones, cancelación, formas de pago, cuidado y recetas. Puedes llamarla varias veces con otras palabras, un sinónimo o el código.',
+    {consulta:{type:'string',maxLength:160,description:'Qué buscar en pocas palabras: «garantía Power Blender Max».'}}),
+  tool('buscar_guia_y_lideres','library','Busca en la guía de ventas del equipo (objeciones, cierres, citas, referidos, reclutamiento, plan de negocio) y en lo que enseñan los líderes de Master Legacy Talk: quién es cada líder (Adrián Olmedo, Alex Day…) y sus lecciones con el enlace al minuto.',
+    {consulta:{type:'string',maxLength:160,description:'El tema o el nombre: «objeción está caro», «Adrián Olmedo», «cómo pedir referidos».'}}),
   tool('antes_de_salir','departure','Junta lo que el vendedor necesita antes de salir a una cita de hoy: la cita de la Agenda de su Hoja TEC, si está en su calendario, la dirección, las notas del telemarketer, el último compromiso anotado en la ficha de esa persona y los avisos de lo que cambió o no coincide.',
     {cliente:{type:'string',maxLength:80,description:'Nombre del cliente de la cita, o vacío para su próxima cita de hoy.'}}),
   tool('guardar_revision','desk','Guarda en TEC (no en sus cuentas de Google) una petición del vendedor sobre sus avisos: «avisame» = algo que quiere que revises cada mañana («avísame si…»); «nunca» = algo de lo que no quiere avisos. Él la ve y la borra en Más → Avisos de tu Coach.',
@@ -695,6 +700,24 @@ export function createAgentTools({config,calendar,store,gmail,syncSales,sheets,s
           nota:unique.length>1 && found.productList ? 'Es el precio de lista vigente de cada producto que pidió, sin impuestos ni envío. Puedes sumarlos para el paquete y escribirlos en una nota o un mensaje.'
             : unique.length>1 ? 'Hay varios modelos que coinciden. Pregúntale al vendedor cuál es antes de anotar o enviar un precio; no elijas tú.'
             : 'Es el precio de lista vigente en TEC, sin impuestos ni envío. Es el único precio que puedes escribir en una nota o en un mensaje.'};
+      },
+
+      async buscar_en_tec({consulta}) {
+        const asked=clean(consulta,160);
+        if (!asked) return invalid('Indica qué buscar.');
+        if (!catalog?.context) return {estado:'no_disponible',nota:'La biblioteca no está disponible en este momento. No inventes el dato.'};
+        const text=String(catalog.context(asked) || '');
+        if (/No se encontró evidencia suficiente/.test(text)) return {estado:'sin_resultados',nota:'No encontré nada con «'+asked+'». Prueba con otra palabra, un sinónimo o el código antes de decir que no lo tienes.'};
+        return {estado:'ok',biblioteca:text.slice(0,9000),nota:'Datos oficiales de TEC. Los precios y garantías solo pueden salir de aquí; cita el producto y su código.'};
+      },
+
+      async buscar_guia_y_lideres({consulta}) {
+        const asked=clean(consulta,160);
+        if (!asked) return invalid('Indica qué buscar.');
+        if (!leaders?.guide) return {estado:'no_disponible',nota:'La guía de ventas no está disponible en este momento.'};
+        const text=String(leaders.guide(asked) || '').trim();
+        if (!text) return {estado:'sin_resultados',nota:'No encontré nada con «'+asked+'». Prueba con el nombre completo del líder, la objeción («está caro», «lo voy a pensar») o el tema (cierre, referidos, reclutar).'};
+        return {estado:'ok',guia:text.slice(0,40000),nota:'Contesta con lo que enseñan: la técnica o la frase lista para decir, quién la enseña y el enlace al minuto. No inventes lecciones, nombres ni enlaces.'};
       },
 
       async antes_de_salir({cliente}) {

@@ -305,9 +305,9 @@ test('avisos, ideas, metas y materiales por sus rutas', async t => {
 
 test('el servidor conecta el escritorio: rutas, asistente, revisión de las 7:30, repaso de la noche e ideas', () => {
   const source = fs.readFileSync(new URL('../server.js', import.meta.url), 'utf8');
-  assert.match(source, /const coachDesk = createDesk\(\{ key: personalConnectionsConfig\.key \}\);/);
+  assert.match(source, /const coachDesk = createDesk\(\{ key: personalConnectionsConfig\.key, productOf: pregunta => \{/);
   assert.match(source, /registerDesk\(app, \{ desk: coachDesk, requireActive: requireCoachActivo, search: searchCoachKnowledge,/);
-  assert.match(source, /deskDependencies: \{ desk: coachDesk, catalog: \{ search: searchCoachKnowledge \}, leaders: \{ lessons: tema => guiaLideresCoach\.lessons\(tema\), asks: texto => guiaLideresCoach\.asks\(texto\) \},/);
+  assert.match(source, /deskDependencies: \{ desk: coachDesk, catalog: \{ search: searchCoachKnowledge, context: [^\n]+\n\s+leaders: \{ lessons: tema => guiaLideresCoach\.lessons\(tema\), asks: texto => guiaLideresCoach\.asks\(texto\),/);
   assert.match(source, /record: \(owner, items, status, user\) => coachPreviewAllowed\(user\?\.email\) \? coachDesk\.activity\.record\(owner, coachReviewEntry\(items, status\)\) : false,/);
   assert.match(source, /phoneAllowed: at => coachNoticeAllowed\(chosen, at\)/);
   assert.match(source, /await coachProactive\.tick\(active\);\n  await repasoNocturnoDelCoach\(active\.filter\(user => coachPreviewAllowed\(user\.email\)\)\);/);
@@ -315,4 +315,14 @@ test('el servidor conecta el escritorio: rutas, asistente, revisión de las 7:30
   const connections = fs.readFileSync(new URL('../src/coach-connections.js', import.meta.url), 'utf8');
   assert.match(connections, /\.\.\.deskDependencies,/);
   assert.match(connections, /activity:agentDependencies\.activity \|\| null,\.\.\.planDependencies/);
+});
+
+test('la idea de la garantía ya dice de qué producto: «Sí, házmelo» no tiene que preguntar cuál (7-dic-2026)', async () => {
+  const store = deskStore();
+  const d = createDesk({ key, store, now: () => Date.parse('2026-12-07T18:00:00Z'), productOf: q => /power blender/i.test(q) ? 'Power Blender Max' : '' });
+  for (const q of ['¿Qué garantía tiene la Power Blender?', 'la garantía de la power blender cubre el motor?', '¿Y la garantía en general?']) await d.ideas.note('u1', q);
+  const idea = await d.ideas.current('u1');
+  assert.equal(idea.title, 'Me has preguntado 3 veces por la garantía de Power Blender Max');
+  assert.equal(idea.ask, 'Hazme una ficha de garantía de Power Blender Max y guárdala en mis materiales.');
+  assert.equal(ideaFor('garantia', 3).ask, 'Hazme una ficha de garantía y guárdala en mis materiales.', 'sin producto, como antes');
 });

@@ -61,7 +61,7 @@ test('las instrucciones de siempre no cambian sin la vista previa, y con ella so
   const plain = sellerInstructions(base), full = sellerInstructions({ ...base, preview: true });
   assert.equal(full.replace(previewRules, ''), plain);
   assert.equal(previewRules.trim().split('\n').length, 5);
-  assert.match(previewRules, /^\n- Cerrar la visita con una frase:[^\n]+\n- Antes de salir:[^\n]+\n- Avisos, metas y materiales se guardan en TEC[^\n]+\n- Confirmar con un «sí»: [^\n]+\n- Líderes: [^\n]+pasar_al_coach[^\n]+$/);
+  assert.match(previewRules, /^\n- Cerrar la visita con una frase:[^\n]+\n- Antes de salir:[^\n]+\n- Avisos, metas y materiales se guardan en TEC[^\n]+\n- Confirmar con un «sí»: [^\n]+\n- Líderes y consejo de ventas: [^\n]+buscar_guia_y_lideres[^\n]+pasar_al_coach[^\n]+$/);
 });
 
 test('sin vista previa, «ficha de garantía» o «antes de salir» siguen el camino de siempre', () => {

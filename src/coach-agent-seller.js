@@ -28,7 +28,7 @@ const reply = (respuesta,actions=[],pending,plan,links=[]) => ({mode:'coach',coa
 const legacyQuestions = ['calendar','whatsapp','sheets','contacts','route'];
 const sourceLabels = {agenda:'Google Calendar',slots:'Google Calendar',inbox:'Gmail',thread:'Gmail',sales:'Gmail',
   referrals:'Google Sheets',calls:'Google Sheets',tecagenda:'Google Sheets',summary:'Google Sheets',distance:'Google Maps',places:'Google Maps',contacts:'Contactos de Google',myday:'Mi día',
-  catalog:'Lista de precios de TEC',departure:'tu Agenda y tu calendario'};
+  catalog:'Lista de precios de TEC',library:'Biblioteca y guía de TEC',departure:'tu Agenda y tu calendario'};
 const excludedSources = {agenda:['agenda','slots','appointment','move','cancel'],inbox:['inbox','thread'],sales:['sales'],sheet:['referrals','calls','distance','note','add','sms','tecagenda','result','summary','departure']};
 const proposalSources = ['note','appointment','move','cancel','result','add','sms'];
 // Lo que el vendedor ve mientras el Coach trabaja. Nunca lleva datos personales: solo qué tipo de cosa revisa.
@@ -37,7 +37,7 @@ const workingLabels = {agenda:'Revisando tu calendario',slots:'Buscando horarios
   contacts:'Buscando en tus contactos',connections:'Revisando tus conexiones',note:'Preparando la nota',appointment:'Preparando la cita',
   move:'Preparando el cambio de cita',cancel:'Preparando el borrado de la cita',tecagenda:'Leyendo la agenda de tu hoja',
   result:'Preparando el resultado de la cita',summary:'Leyendo tu resumen',myday:'Revisando tu día',add:'Preparando el alta',sms:'Preparando el mensaje',
-  places:'Buscando lugares en Google Maps',flyer:'Creando tu flyer',catalog:'Buscando el precio en la lista de TEC',
+  places:'Buscando lugares en Google Maps',flyer:'Creando tu flyer',catalog:'Buscando el precio en la lista de TEC',library:'Buscando en la biblioteca y la guía de TEC',
   departure:'Revisando tu cita antes de salir',desk:'Guardando en tu escritorio de TEC',material:'Preparando tu material'};
 export function workingStatus(names) {
   const labels=[...new Set((names || []).map(name=>workingLabels[agentTools.find(tool=>tool.name===name)?.source]).filter(Boolean))];
@@ -158,7 +158,7 @@ export function previewSellers(env) {
 }
 export const inPreview=(config,email)=>Boolean(config?.previewPilot?.some(item=>item==='*' || item===String(email || '').trim().toLowerCase()));
 // Las herramientas que solo existen en la vista previa.
-const previewSources=['catalog','departure','desk','material'];
+const previewSources=['catalog','departure','desk','material','library'];
 
 // La calculadora: cuentas exactas y análisis de lo que ya trajeron las herramientas, sin datos de contacto.
 export const calculatorRules = `
@@ -176,7 +176,7 @@ export const previewRules=`
 - Antes de salir: cuando diga «ya voy a salir», «antes de salir», «voy para la cita» o pida prepararse para ir a una cita de hoy, usa antes_de_salir y contesta corto: la cita, la dirección (copia su marcador), el último compromiso y los avisos que devolvió, tal cual. Si algo no coincide, que lo confirme su telemarketing: no le digas que confirme la cita ni que le escriba al cliente.
 - Avisos, metas y materiales se guardan en TEC, no en sus cuentas, y no llevan botón de confirmar: «avísame si…» o «nunca me avises de…» → guardar_revision; una meta («quiero 4 ventas esta semana») → guardar_meta, y «ya llevo 2» → anotar_avance_meta; «hazme una ficha de garantía», «una tarjeta de cierre» o «un ensayo con cronómetro» → crear_material; «abre mi tarjeta de…» → abrir_material. Solo en estos casos puedes decir que quedó guardado, y únicamente si la herramienta respondió «guardado»; di en una frase dónde lo encuentra. Si respondió otra cosa, no quedó guardado: dilo con su motivo.
 - Confirmar con un «sí»: además del botón, un «sí» claro del vendedor («sí», «confírmalo», «guárdala») confirma la última propuesta; eso lo hace TEC por su cuenta, no tú. Cuando dejes una propuesta lista, termina con «¿La confirmo? Dime «sí» o toca el botón». Nunca le digas que solo el botón sirve ni que abra la app. Si dice «sí, pero…» o cambia un dato, es una corrección: vuelve a preparar esa parte.
-- Líderes: si pregunta quién es un líder de Royal Prestige o de Master Legacy Talk, qué enseña o por sus charlas, no lo busques en sus contactos ni le preguntes dónde escuchó el nombre: usa pasar_al_coach con motivo consejo; el Coach tiene las fichas de los líderes.`;
+- Líderes y consejo de ventas: si pregunta por un líder de Royal Prestige o de Master Legacy Talk (Adrián Olmedo, Alex Day…), o pide ayuda con una objeción («está caro», «lo voy a pensar»), un cierre, referidos o reclutar, búscalo tú con buscar_guia_y_lideres (varias veces si hace falta, con otras palabras) y contesta con lo que enseñan: la frase o técnica lista para decir, quién la enseña y el enlace al minuto; nada de consejos genéricos. Si busca a alguien por nombre y no está en sus contactos ni en su hoja, búscalo también ahí: puede ser un líder. Para precios, garantías y productos usa buscar_en_tec. Esto reemplaza la regla de pasar el consejo al Coach de inmediato. Solo si no encuentras nada, usa pasar_al_coach con motivo consejo.`;
 
 export function sellerInstructions({name,zone,now,calculator=false,web=false,preview=false}) {
   const today=localStamp(now,zone);
