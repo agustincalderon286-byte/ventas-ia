@@ -19,6 +19,7 @@ import {createAgentBudget} from './coach-agent-budget.js';
 import {createAgentConsent} from './coach-agent-consent.js';
 import {readCoachAgenda} from './coach-agenda.js';
 import {createPlanStore} from './coach-plan-store.js';
+import {createCoachNuevo} from './coach-nuevo.js';
 import {createPlanChannels} from './coach-plan-channels.js';
 import {createCoachSheetTools} from './coach-sheets-tools.js';
 import {createMyDay} from './coach-my-day.js';
@@ -458,6 +459,10 @@ export function registerCoachConnections(app, { requireActive, switched, config 
   };
   // El servidor principal usa myDay para el texto de los avisos al teléfono.
   agent.myDay = myDay;
+  // El Coach nuevo (vista previa, 7-dic-2026): un solo agente con todas las herramientas de lectura, sin filtros por delante.
+  agent.coachNuevo = createCoachNuevo({ run: runAgentLoop, bindTools: bindAgentTools, tools: agentTools, memory: createPlanStore({ key: config.key }),
+    budget: agentBudget, consent: agentConsent, clients: deskDependencies.leadCards || null,
+    memoryFor: owner => agentDependencies.memoryFor?.(owner) || '' });
   // «Tu Coach trabajó por ti»: la revisión de la mañana usa solo las herramientas de lectura del asistente, con el
   // mismo permiso del vendedor y el mismo tope del mes. Sin permiso o sin presupuesto no revisa nada.
   const readOnlyTools = new Set(['leer_mi_dia', 'leer_agenda_hoja', 'buscar_referidos', 'priorizar_llamadas', 'consultar_agenda', 'leer_resumen', 'leads_por_zona']);

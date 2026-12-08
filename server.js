@@ -94,6 +94,7 @@ import { createPublicChefModels, registerPublicChef } from "./src/tec-chef-publi
 import { CHEF_PRIVATE_PILOT, createChefModels, registerTecChef } from "./src/tec-chef.js";
 import { TEC_CHAT_MODEL, chatModelFor } from "./src/tec-chat-model.js";
 import { runCoachSearchAgent } from "./src/coach-search-agent.js";
+import { registerCoachNuevo } from "./src/coach-nuevo.js";
 import { productSearch, retailProducts, retailIndex } from "./src/knowledge/product-catalog.js";
 import { COACH_CONSULTATION_PROMPT, applyCoachResponseStyle, buildCoachKnowledgeContext, classifyCoachQuestion, isCoachKnowledgeQuestion, searchCoachKnowledge, coachKnowledgeCacheKey, warmCoachKnowledge, getCoachKnowledgeDirectReply, applyLiveCoachSources, currentCoachSourceDocument } from "./src/knowledge/coach-knowledge.js";
 import {
@@ -25989,7 +25990,8 @@ const runCoachConnectedAgent = registerCoachConnections(app, {
     leaders: { lessons: tema => guiaLideresCoach.lessons(tema), asks: texto => guiaLideresCoach.asks(texto),
       guide: consulta => guiaVentasCoach(consulta) + guiaLideresCoach(consulta, { enhanced: true }) },
     // «Dame la info de Luz Pérez»: la ficha llega como tarjeta, sin pasar por el asistente.
-    leadCards: { lookup: async (user, texto) => { const name = leadLookupName(texto); return name ? leadCardsReply(name, await coachLeadCards.search(user, name)) : null; },
+    leadCards: { search: (user, nombre) => coachLeadCards.search(user, nombre),
+      lookup: async (user, texto) => { const name = leadLookupName(texto); return name ? leadCardsReply(name, await coachLeadCards.search(user, name)) : null; },
       // Con la ficha abierta: lo que cuenta se propone para ESA ficha y un «sí» claro la guarda (también en la llamada).
       turn: (user, texto, body) => leadTurn({ cards: coachLeadCards, user, owner: String(user?._id || ""), text: texto, body: body || {} }) },
     proactiveOn: email => coachProactiveAllowed({ email }) },
@@ -26004,6 +26006,10 @@ const runCoachConnectedAgent = registerCoachConnections(app, {
   waWindowOpen: coachMetaWebhook.isWindowOpen
 });
 registerCoachClosingSupervisor(app, { requireActive: requireCoachActivo, users: CoachUser });
+// El Coach nuevo (7-dic-2026, vista previa): un solo agente que busca por su cuenta, en /coach/nuevo. Solo lee.
+registerCoachNuevo(app, { requireActive: requireCoachActivo, allowed: user => coachPreviewAllowed(user?.email), turn: () => runCoachConnectedAgent.coachNuevo,
+  page: path.join(PRIVATE_DIR, "coach-nuevo.html"), validZone: validTimeZone,
+  switched: req => Boolean(parsearCookies(req.headers.cookie || "")[COACH_RETURN_SESSION_COOKIE]) });
 
 // «Tu Coach trabajó por ti» (piloto COACH_PROACTIVE_EMAILS): a las 7:30 de cada vendedor el Coach revisa solo sus
 // cuentas y le deja hasta 3 hallazgos en «Tu día», con aviso al teléfono. Solo lee; el vendedor decide qué hacer.

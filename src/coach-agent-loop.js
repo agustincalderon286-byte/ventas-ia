@@ -43,15 +43,17 @@ function addUsage(total, usage) {
   total.outputTokens+=count(usage?.output_tokens);
 }
 
-function serialize(result) {
+// max: una herramienta puede pedir más espacio (maxResult), por ejemplo la guía de ventas completa (los 12 cierres).
+function serialize(result, max=MAX_RESULT) {
   const text=JSON.stringify(result);
-  return text.length<=MAX_RESULT ? text : JSON.stringify({estado:'recortado',nota:'El resultado era demasiado largo. Pide un filtro más preciso.',inicio:text.slice(0,MAX_RESULT-200)});
+  return text.length<=max ? text : JSON.stringify({estado:'recortado',nota:'El resultado era demasiado largo. Pide un filtro más preciso.',inicio:text.slice(0,max-200)});
 }
 
 // tools: [{name, description, parameters}]. execute(name,args) devuelve un objeto con `estado`.
 // Devuelve {text, trace, steps, usage}. Lanza AgentUnavailable si el modelo no completa el turno.
 // hosted: herramientas que corre OpenAI (p. ej. {type:'code_interpreter'}); usage.containers cuenta las sesiones de cálculo.
-export async function runAgentLoop({model='gpt-6.2-sol', instructions, input, tools, execute, hosted=[], maxSteps=6, deadlineMs=40000,
+// maxCallsPerStep y requestTimeoutMs: el Coach nuevo busca más cosas a la vez y lee más (la guía completa).
+export async function runAgentLoop({model='gpt-6.2-sol', instructions, input, tools, execute, hosted=[], maxSteps=6, deadlineMs=40000, maxCallsPerStep=MAX_CALLS_PER_STEP, requestTimeoutMs=20000,
   fetchImpl=globalThis.fetch, apiKey=process.env.OPENAI_API_KEY, now=Date.now, onUsage=()=>{}, onTools=()=>{}, stopped=()=>false}) {
   if (!modelIds.has(model) || !apiKey) throw unavailable('Modelo no disponible');
   const started=now();
@@ -69,7 +71,7 @@ export async function runAgentLoop({model='gpt-6.2-sol', instructions, input, to
     let response;
     try {
       response=await fetchImpl('https://api.openai.com/v1/responses',{
-        method:'POST',redirect:'error',signal:AbortSignal.timeout(Math.min(remaining,20000)),
+        method:'POST',redirect:'error',signal:AbortSignal.timeout(Math.min(remaining,requestTimeoutMs)),
         headers:{Authorization:'Bearer '+apiKey,'Content-Type':'application/json'},
         body:JSON.stringify({model,store:false,reasoning:{effort:'low'},include:['reasoning.encrypted_content'],max_output_tokens:2000,
           instructions,input:items,tools:[...definitions,...hosted],tool_choice:last?'none':'auto',parallel_tool_calls:true})
@@ -108,7 +110,7 @@ export async function runAgentLoop({model='gpt-6.2-sol', instructions, input, to
       if (sources.length && !sources.every(url=>text.includes(url))) text+='\n\nFuentes: '+sources.join(' · ');
       return {text,trace,steps:step,usage};
     }
-    if (last || calls.length>MAX_CALLS_PER_STEP) throw unavailable('El modelo pidió demasiadas herramientas');
+    if (last || calls.length>maxCallsPerStep) throw unavailable('El modelo pidió demasiadas herramientas');
     items.push(...body.output);
     // Avisa qué herramientas se van a usar para que el vendedor vea lo que hace el Coach. Un fallo del aviso no detiene el turno.
     try { onTools(calls.map(call=>String(call.name || ''))); } catch {}
@@ -124,7 +126,7 @@ export async function runAgentLoop({model='gpt-6.2-sol', instructions, input, to
     for (const {call,tool,args,result} of results) {
       trace.push({name:tool?.name || 'desconocida',args:args || null,estado:result?.estado || 'ok'});
       if (result?.detener) return {handoff:result.detener,trace,steps:step,usage};
-      items.push({type:'function_call_output',call_id:String(call.call_id),output:serialize(result)});
+      items.push({type:'function_call_output',call_id:String(call.call_id),output:serialize(result,tool?.maxResult || MAX_RESULT)});
     }
   }
   throw unavailable('El modelo no terminó el turno');
