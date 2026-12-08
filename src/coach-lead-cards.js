@@ -6,6 +6,7 @@
 // Regla del equipo: el telemarketing hace cerca del 90% de las llamadas, pero el vendedor también llama, por eso hay botón.
 import { makeReceipt, receiptLine } from './coach-receipts.js';
 import { approvalEntry } from './coach-desk.js';
+import { explicitYes, explicitNo } from './coach-voice-confirm.js';
 import { dialNumber } from './coach-postsale.js';
 
 export const LEAD_CARDS_PATH = '/api/coach/fichas';
@@ -199,7 +200,7 @@ export function createLeadCards({ records, activities, viewerQuery, statusLabel,
   }
 
   // Guardar solo con el botón «Confirmar». Sin prueba de que quedó, se dice que no quedó.
-  async function confirm(user, owner, id, changes = {}, zone = 'America/Chicago') {
+  async function confirm(user, owner, id, changes = {}, zone = 'America/Chicago', via = '') {
     const current = await card(user, id);
     if (!current) return { status: 404, error: 'No encontré esa ficha entre tus clientes.' };
     const body = updatesFromChanges(changes, now());
@@ -208,7 +209,7 @@ export function createLeadCards({ records, activities, viewerQuery, statusLabel,
     if (result?.error) return { status: result.status || 400, error: result.error };
     const proof = result?.activityDoc?._id ? String(result.activityDoc._id) : '';
     const receipt = proof ? makeReceipt({ kind: 'crm', contact: current.name, proof, where: 'Ficha de TEC', at: now() }) : null;
-    const entry = approvalEntry({ kind: 'crm', status: receipt ? 'saved' : 'retry', receipt, contact: current.name, zone });
+    const entry = approvalEntry({ kind: 'crm', status: receipt ? 'saved' : 'retry', receipt, contact: current.name, zone, via });
     if (desk?.activity && owner) await desk.activity.record(owner, entry).catch(() => null);
     const fresh = await card(user, id);
     return receipt
@@ -238,10 +239,82 @@ export function registerLeadCards(app, { cards, requireActive, allowed, ownerOf,
   app.post(LEAD_CARDS_PATH + '/:id/guardar', guard(async (req, res, auth) => send(res, await cards.confirm(auth.user, ownerOf(auth.user), req.params.id, req.body?.cambios || {}, zoneOf(auth.user)))));
 }
 
+const shortWhen = (iso, zone = 'America/Chicago') => {
+  if (!iso) return '';
+  try { return new Intl.DateTimeFormat('es-US', { weekday: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: zone }).format(new Date(iso)); }
+  catch { return ''; }
+};
+// Lo que el Coach dice de la tarjeta, para que se entienda también en la llamada, sin mirar la pantalla.
+export function spokenCard(card, zone) {
+  const tail = card.phone ? 'teléfono terminación ' + card.phone.slice(-4) : 'sin teléfono';
+  const day = shortWhen(card.nextActionAt, zone);
+  const next = [card.nextAction, day ? 'el ' + day : ''].filter(Boolean).join(' ');
+  const state = card.statusLabel || card.status;
+  return card.name + ': ' + tail + (state ? ', estado ' + state : '') + (next ? ', siguiente paso ' + next : '') + (card.notes ? '. Nota: ' + card.notes : '') + '.';
+}
+// Lo que el Coach va a guardar, dicho en una frase para confirmar con «sí».
+export function spokenProposal(card, p, zone) {
+  const parts = [];
+  if (p.resultado && p.resultado !== 'sin_cambio') parts.push((p.resultadoLabel || p.resultado).toLowerCase() + (p.monto ? ' de $' + Number(p.monto).toLocaleString('en-US') : ''));
+  else if (p.monto) parts.push('venta de $' + Number(p.monto).toLocaleString('en-US'));
+  if (p.nota) parts.push('nota: ' + p.nota.replace(/\.$/, ''));
+  const day = shortWhen(p.cuando, zone);
+  const when = day ? 'el ' + day : clean(p.cuandoTexto, 120);
+  if (p.siguiente || when) parts.push('siguiente paso: ' + [p.siguiente, when].filter(Boolean).join(' '));
+  return parts.length ? 'Voy a guardar en la ficha de ' + card.name + ': ' + parts.join('; ') + '.' : '';
+}
+
 // La respuesta del chat cuando el vendedor pide la información de un cliente.
-export function leadCardsReply(name, cards) {
-  if (!cards.length) return { mode: 'coach', coachMailAgent: true, respuesta: 'No encontré a «' + clean(name, 60) + '» en tus fichas de TEC. Revisa cómo está escrito el nombre o búscalo en tu hoja.' };
-  const text = cards.length === 1 ? 'Aquí está la ficha de ' + cards[0].name + '. Toca el micrófono para contarme cómo te fue y lo guardo en su ficha.'
-    : 'Encontré ' + cards.length + ' fichas con ese nombre. Usa la del cliente correcto.';
-  return { mode: 'coach', coachMailAgent: true, respuesta: text, coachHelpActions: cards.map(card => ({ type: 'leadCard', card })) };
+export function leadCardsReply(name, cards, zone, now = Date.now()) {
+  if (!cards.length) return { mode: 'coach', coachMailAgent: true, coachLeadAgent: true, coachLeadActive: null, respuesta: 'No encontré a «' + clean(name, 60) + '» en tus fichas de TEC. Revisa cómo está escrito el nombre o búscalo en tu hoja.' };
+  if (cards.length === 1) return { mode: 'coach', coachMailAgent: true, coachLeadAgent: true, coachLeadActive: { id: cards[0].id, name: cards[0].name, at: now },
+    respuesta: 'Encontré a ' + spokenCard(cards[0], zone) + ' ¿Es este cliente? Cuéntame cómo te fue y lo guardo en su ficha.', coachHelpActions: [{ type: 'leadCard', card: cards[0] }] };
+  return { mode: 'coach', coachMailAgent: true, coachLeadAgent: true, coachLeadActive: null,
+    respuesta: 'Encontré ' + cards.length + ' fichas con ese nombre: ' + cards.map(card => card.name + ' (terminación ' + (card.phone ? card.phone.slice(-4) : 'sin teléfono') + ')').join(', ') + '. Dime cuál, con el apellido o el teléfono.',
+    coachHelpActions: cards.map(card => ({ type: 'leadCard', card })) };
+}
+
+// «Salí con venta de 1,899…»: lo que cuenta el vendedor sobre el cliente que tiene abierto.
+const REPORT = /\b(?:vend[ií]|vendimos|compr[oó]|compraron|no compr|no quis|no le interes|sal[ií]|salimos|qued[oó]|quedamos|seguimiento|llamar(?:le)?|ll[aá]mal[oa]|cita|demo|no estaba|no abri[oó]|no contest|cancel[oó]|reagend|enganche|dep[oó]sito|interesad|le gust[oó]|quiere|quieren|pidi[oó]|apunta|anota)/i;
+const pendingFresh = (pending, now) => pending && /^[a-f0-9]{24}$/.test(String(pending.id || '')) && pending.cambios && typeof pending.cambios === 'object' &&
+  Number.isFinite(Number(pending.at)) && now - Number(pending.at) < 15 * 60000;
+
+// Un turno de la conversación con la ficha abierta: confirmar con «sí», descartar con «no», o proponer lo que contó.
+// Devuelve la respuesta del chat, o null si el mensaje no es para la ficha.
+export async function leadTurn({ cards, user, owner, text, body = {}, zone = 'America/Chicago', now = Date.now() }) {
+  const pending = pendingFresh(body.coachLeadPending, now) ? body.coachLeadPending : null;
+  // La ficha abierta dura 30 minutos desde la última vez que se habló de ella; después hay que volver a pedirla.
+  const opened = body.coachLeadActive;
+  const active = opened && /^[a-f0-9]{24}$/.test(String(opened.id || '')) && Number.isFinite(Number(opened.at)) && now - Number(opened.at) < 30 * 60000
+    ? { id: String(opened.id), name: clean(opened.name, 110), at: Number(opened.at) } : null;
+  const base = { mode: 'coach', coachMailAgent: true, coachLeadAgent: true, coachLeadActive: active };
+  // Si además hay una propuesta del Coach (cita, nota…), un «sí» a secas no adivina cuál: pregunta.
+  const planWaiting = /^[a-f0-9]{24}$/.test(String(body.coachPlanPending || ''));
+  const forCard = /\b(?:ficha|cliente)\b/i.test(text), forPlan = /\b(?:cita|nota|correo|mensaje|resultado|propuesta)\b/i.test(text);
+  if (pending && planWaiting && explicitYes(text) && forPlan && !forCard) return null;
+  if (pending && planWaiting && explicitYes(text) && !forCard)
+    return { ...base, coachLeadPending: pending, respuesta: 'Tengo dos cosas por confirmar: la ficha' + (active ? ' de ' + active.name : '') + ' y otra propuesta del chat. Dime «guarda la ficha» o «confirma la cita».' };
+  if (pending && explicitYes(text)) {
+    const done = await cards.confirm(user, owner, pending.id, pending.cambios, zone, 'voz');
+    if (done?.error) return { ...base, coachLeadPending: null, respuesta: 'No se guardó: ' + done.error };
+    return { ...base, coachLeadPending: null, coachHelpActions: done.card ? [{ type: 'leadCard', card: done.card }] : [],
+      respuesta: done.saved ? 'Listo, quedó guardado. ' + done.comprobante + '.' : done.mensaje };
+  }
+  if (pending && explicitNo(text)) return { ...base, coachLeadPending: null, respuesta: 'Va, no guardé nada en la ficha' + (active ? ' de ' + active.name : '') + '.' };
+  const target = pending ? { id: pending.id } : active;
+  const said = String(text || '').trim();
+  // Mientras el Coach espera otra respuesta (una pregunta o un borrador), lo que diga es para eso, no para la ficha.
+  const correction = pending && /^(?:no[, ]|mejor|cambia|corrige|fue|era|son|pon|ponle|quita|agrega|y )|\d/i.test(said);
+  if (!target || body.coachQuestionFocus || body.coachDraftFocus || said.length < 4 || /\?\s*$/.test(said) || !(REPORT.test(said) || correction)) return null;
+  // Una corrección («no, fue de 1,500») se suma a lo que ya había contado.
+  const heard = pending?.heard ? clean(pending.heard, 1500) + ' Corrección: ' + said : said;
+  const result = await cards.proposal(user, target.id, heard, zone);
+  if (result?.error) return { ...base, coachLeadPending: null, respuesta: result.error };
+  const line = spokenProposal(result.card, result.propuesta, zone);
+  if (!line) return { ...base, coachLeadPending: null, respuesta: 'No entendí qué guardar en la ficha de ' + result.card.name + '. Dime el resultado, una nota o el siguiente paso.' };
+  const doubts = result.propuesta.dudas?.length ? ' Antes revisa: ' + result.propuesta.dudas.join(' ') : '';
+  return { ...base, coachLeadActive: { id: result.card.id, name: result.card.name, at: now },
+    coachLeadPending: { id: result.card.id, cambios: result.propuesta, heard: clean(heard, 1500), at: now },
+    respuesta: line + doubts + ' ¿Lo guardo? Dime «sí», corrígeme, o «no» para dejarlo así.',
+    coachHelpActions: [{ type: 'leadCard', card: result.card, propuesta: result.propuesta }] };
 }

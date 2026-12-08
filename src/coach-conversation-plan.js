@@ -19,6 +19,8 @@ const stale='Esta propuesta cambió o caducó. Revisa la versión actual antes d
 const clean=v=>String(v||'').replace(/[\p{Cc}\p{Cf}]+/gu,' ').trim().slice(0,130);
 const userError=e=>e.publicMessage || ([400,403,409,422].includes(e.status)?e.message:'No pude completar esta operación. Vuelve a revisarla.');
 const writable=Object.keys(labels);
+// Cómo se nombra cada cosa al confirmar de palabra.
+const voiceNames={note:/\bnota\b/,add:/\b(?:alta|prospecto)\b/,appointment:/\b(?:cita|demo|llamada)\b/,move:/\b(?:cita|cambio)\b/,cancel:/\b(?:borra|cita)\b/,result:/\bresultado\b/,email:/\bcorreo\b/};
 const canExecute=(s,k)=>['ready','retry'].includes(s.steps[k]?.status) && (k!=='email' || s.sendEmail);
 const command=/^TECPLAN ([a-f0-9]{24}) (apply|slot|contact|close|page) ([a-z0-9,]+)$/;
 
@@ -97,7 +99,8 @@ export function createConversationPlan({config,plans,sheets,sheetTools,channels,
   pilotInterpret=interpretPilotPlan,readAgenda,readMail,readConnections,now=Date.now,activity=null}) {
   return async args=>{
     const {req,auth,sessionId,text}=args, body=req.body||{};
-    const cmd=command.exec(text), client=body.coachPlanPending;
+    let cmd=command.exec(text);
+    const client=body.coachPlanPending;
     if (body.coachPlanVersion!==1) return null;
     const email=String(auth?.user?.email || '').toLowerCase();
     const inPilot=list=>list?.some(x=>x==='*' || x===email);
@@ -120,7 +123,7 @@ export function createConversationPlan({config,plans,sheets,sheetTools,channels,
       }
       return ctxCache;
     };
-    let record,s;
+    let record,s,viaVoz=false;
     const save=async(prefix='')=>{
       if (!await current()) return reply('Tu sesión cambió. Abre de nuevo tu Coach.');
       const revision=await plans.save(scope,record?.revision,s);
@@ -132,6 +135,17 @@ export function createConversationPlan({config,plans,sheets,sheetTools,channels,
       if ((client || cmd) && (!record?.data || (!recovery && (client!==record.revision || cmd && cmd[1]!==record.revision)))) return reply(stale);
       if (!client && !cmd && record?.data?.running) return reply('Todavía se está confirmando una propuesta de esta conversación.');
       s=(client || cmd ? record?.data : null) || initial();
+      // «Sí» claro (vista previa, 7-dic-2026): confirma lo que la propuesta tiene listo, exactamente como su botón.
+      // Con varias cosas listas pregunta cuál, salvo que el «sí» la nombre («confirma la cita»).
+      if (!cmd && client && preview && args.voiceConfirm && s.ops?.length) {
+        const ready=writable.filter(k=>canExecute(s,k) && (!s.restricted || s.selection.includes(k)));
+        const named=ready.filter(k=>voiceNames[k]?.test(String(text).normalize('NFD').replace(/\p{M}/gu,'').toLowerCase()));
+        const chosen=s.selection.length>1 && s.selection.every(k=>canExecute(s,k)) ? s.selection : ready.length===1 ? ready : named.length===1 ? named : null;
+        if (!chosen) return reply(ready.length ? 'Tienes '+ready.length+' cosas por confirmar: '+ready.map(k=>titles[k]).join(', ')+'. Dime cuál confirmo, por ejemplo «confirma la cita», o tócala en el chat.'
+          : 'En esta propuesta todavía no hay nada listo para confirmar.',client);
+        cmd=[null,client,'apply',chosen.join(',')];
+        viaVoz=true;
+      }
       const verifyBindings=async()=>{
         if (s.sheetGrant && (await ctx()).grant!==s.sheetGrant) throw Object.assign(new Error('Cambiaste la conexión de Sheets. Pídeme una consulta nueva.'),{status:409});
         if (s.salesGrant) await readSales(actor,{knownGrant:s.salesGrant,verifyOnly:true});
@@ -185,7 +199,7 @@ export function createConversationPlan({config,plans,sheets,sheetTools,channels,
           }
           // «Lo que aprobaste»: cada botón queda en el registro con su comprobante, o con el motivo si no se hizo.
           if (activity && preview) await Promise.resolve().then(()=>activity.record(owner,approvalEntry({kind:k,status:step.status,receipt:step.receipt,
-            contact:person || s.chosen?.fullName || s.fields?.contact || '',message:step.message,zone}))).catch(()=>null);
+            contact:person || s.chosen?.fullName || s.fields?.contact || '',message:step.message,zone,via:viaVoz?'voz':''}))).catch(()=>null);
           version=await plans.save(scope,version,s);
           if (!version) return reply('La confirmación cambió. Comprueba el resultado antes de repetirla.');
           if (step.status!=='saved') break;

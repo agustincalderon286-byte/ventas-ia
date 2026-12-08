@@ -2,7 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { leadLookupName, cardFromRecord, checkProposal, updatesFromChanges, localToDate, createLeadCards, leadCardsReply } from '../src/coach-lead-cards.js';
+import { leadLookupName, cardFromRecord, checkProposal, updatesFromChanges, localToDate, createLeadCards, leadCardsReply, leadTurn, spokenProposal } from '../src/coach-lead-cards.js';
+import { approvalEntry } from '../src/coach-desk.js';
+import { makeReceipt } from '../src/coach-receipts.js';
 
 test('reconoce cuándo el vendedor pide la información de un cliente y saca el nombre', () => {
   const cases = {
@@ -84,11 +86,77 @@ test('solo guarda con «Confirmar»: con prueba da comprobante y queda en «Lo q
 });
 
 test('la respuesta del chat trae las tarjetas, o dice que no encontró al cliente', () => {
-  const one = leadCardsReply('luz perez', [{ id: 'c'.repeat(24), name: 'Luz Pérez' }]);
+  const one = leadCardsReply('luz perez', [{ id: 'c'.repeat(24), name: 'Luz Pérez', phone: '+17735550101', statusLabel: 'Seguimiento' }], 'America/Chicago', 1000);
   assert.equal(one.coachMailAgent, true);
+  assert.equal(one.coachLeadAgent, true);
   assert.equal(one.coachHelpActions[0].type, 'leadCard');
-  assert.match(one.respuesta, /ficha de Luz Pérez[\s\S]*micrófono/);
+  // En la llamada no hay pantalla: el Coach dice quién es, la terminación del teléfono y el estado.
+  assert.match(one.respuesta, /Encontré a Luz Pérez: teléfono terminación 0101, estado Seguimiento\./);
+  assert.deepEqual(one.coachLeadActive, { id: 'c'.repeat(24), name: 'Luz Pérez', at: 1000 });
   assert.match(leadCardsReply('xyz', []).respuesta, /No encontré a «xyz»/);
+});
+
+function voiceCards() {
+  const calls = { proposal: [], confirm: [] };
+  const card = { id: 'd'.repeat(24), name: 'Luz Pérez' };
+  return { calls, card, cards: {
+    proposal: async (user, id, text) => { calls.proposal.push([id, text]); return { card, propuesta: { resultado: 'venta', resultadoLabel: 'Venta', monto: 1899, nota: 'Quiere el extractor', siguiente: 'llamar', cuando: '', cuandoTexto: 'el jueves', dudas: [] } }; },
+    confirm: async (user, owner, id, changes, zone, via) => { calls.confirm.push([owner, id, changes, via]); return { saved: true, comprobante: 'Comprobante TEC-ABC123 · Ficha actualizada · Luz Pérez · Ficha de TEC', card }; }
+  } };
+}
+
+test('por voz: con la ficha abierta propone lo que contó, lo lee y solo guarda con un «sí» claro', async () => {
+  const now = Date.parse('2026-12-07T18:00:00Z');
+  const { calls, card, cards } = voiceCards();
+  const active = { id: card.id, name: card.name, at: now - 60000 };
+  const proposed = await leadTurn({ cards, user: { id: 'u1' }, owner: 'u1', text: 'Salí con venta de 1,899 y quiere el extractor', body: { coachLeadActive: active }, now });
+  assert.equal(calls.confirm.length, 0, 'proponer no guarda');
+  assert.match(proposed.respuesta, /^Voy a guardar en la ficha de Luz Pérez: venta de \$1,899; nota: Quiere el extractor; siguiente paso: llamar el jueves\./);
+  assert.match(proposed.respuesta, /¿Lo guardo\? Dime «sí»/);
+  const pending = proposed.coachLeadPending;
+  assert.equal(pending.id, card.id);
+  // «Sí, pero…» no confirma: es una corrección y se vuelve a proponer.
+  const corrected = await leadTurn({ cards, user: { id: 'u1' }, owner: 'u1', text: 'sí, pero fue de 1,500', body: { coachLeadActive: active, coachLeadPending: pending }, now });
+  assert.equal(calls.confirm.length, 0);
+  assert.match(calls.proposal.at(-1)[1], /Corrección: sí, pero fue de 1,500/);
+  assert.ok(corrected.coachLeadPending);
+  const saved = await leadTurn({ cards, user: { id: 'u1' }, owner: 'u1', text: 'Sí, guárdalo', body: { coachLeadActive: active, coachLeadPending: pending }, now });
+  assert.deepEqual(calls.confirm[0].slice(0, 2), ['u1', card.id]);
+  assert.equal(calls.confirm[0][3], 'voz', 'queda como confirmado por voz');
+  assert.match(saved.respuesta, /^Listo, quedó guardado\. Comprobante TEC-ABC123/);
+  assert.equal(saved.coachLeadPending, null);
+  const no = await leadTurn({ cards, user: { id: 'u1' }, owner: 'u1', text: 'no', body: { coachLeadActive: active, coachLeadPending: pending }, now });
+  assert.match(no.respuesta, /no guardé nada en la ficha de Luz Pérez/);
+  assert.equal(calls.confirm.length, 1);
+});
+
+test('por voz: la propuesta vence, la ficha abierta también, y con dos cosas pendientes pregunta cuál', async () => {
+  const now = Date.parse('2026-12-07T18:00:00Z');
+  const { calls, card, cards } = voiceCards();
+  const old = { id: card.id, cambios: { resultado: 'venta' }, at: now - 16 * 60000 };
+  assert.equal(await leadTurn({ cards, user: {}, owner: 'u1', text: 'sí', body: { coachLeadPending: old }, now }), null, 'pasados 15 minutos un «sí» ya no guarda');
+  assert.equal(await leadTurn({ cards, user: {}, owner: 'u1', text: 'Salí con venta', body: { coachLeadActive: { id: card.id, name: card.name, at: now - 31 * 60000 } }, now }), null);
+  const fresh = { id: card.id, cambios: { resultado: 'venta' }, at: now - 60000 };
+  const both = await leadTurn({ cards, user: {}, owner: 'u1', text: 'sí', body: { coachLeadPending: fresh, coachPlanPending: 'e'.repeat(24) }, now });
+  assert.match(both.respuesta, /Tengo dos cosas por confirmar/);
+  assert.equal(await leadTurn({ cards, user: {}, owner: 'u1', text: 'confirma la cita', body: { coachLeadPending: fresh, coachPlanPending: 'e'.repeat(24) }, now }), null, 'la cita la confirma el plan');
+  await leadTurn({ cards, user: {}, owner: 'u1', text: 'guarda la ficha', body: { coachLeadPending: fresh, coachPlanPending: 'e'.repeat(24) }, now });
+  assert.equal(calls.confirm.length, 1);
+  // Mientras el Coach espera otra respuesta, o si es una pregunta, no toca la ficha.
+  const active = { id: card.id, name: card.name, at: now };
+  assert.equal(await leadTurn({ cards, user: {}, owner: 'u1', text: 'quedó en llamarle', body: { coachLeadActive: active, coachQuestionFocus: 'plan' }, now }), null);
+  assert.equal(await leadTurn({ cards, user: {}, owner: 'u1', text: '¿cuánto cuesta la demo?', body: { coachLeadActive: active }, now }), null);
+  assert.equal(await leadTurn({ cards, user: {}, owner: 'u1', text: 'gracias coach', body: { coachLeadActive: active }, now }), null);
+});
+
+test('lo confirmado por voz queda anotado así en «Lo que aprobaste»', () => {
+  const receipt = makeReceipt({ kind: 'crm', contact: 'Luz Pérez', proof: 'act123', where: 'Ficha de TEC', at: Date.parse('2026-12-07T18:00:00Z') });
+  const button = approvalEntry({ kind: 'crm', status: 'saved', receipt });
+  const voice = approvalEntry({ kind: 'crm', status: 'saved', receipt, via: 'voz' });
+  assert.equal(voice.status, 'hecho');
+  assert.doesNotMatch(button.summary, /por voz/);
+  assert.match(voice.summary, / · Confirmado por voz$/);
+  assert.equal(spokenProposal({ name: 'Ana' }, { resultado: 'sin_cambio' }), '', 'sin nada que guardar no propone');
 });
 
 test('está conectado: rutas, chat (vista previa), guardado igual que el CRM, tarjeta en la app y caché', () => {
@@ -99,8 +167,12 @@ test('está conectado: rutas, chat (vista previa), guardado igual que el CRM, ta
   assert.match(server, /registerLeadCards\(app, \{ cards: coachLeadCards, requireActive: requireCoachActivo, allowed: user => coachPreviewAllowed\(user\?\.email\)/);
   const connections = fs.readFileSync(new URL('../src/coach-connections.js', import.meta.url), 'utf8');
   assert.match(connections, /if \(preview && [^\n]*deskDependencies\.leadCards\?\.lookup\)/);
+  assert.match(connections, /deskDependencies\.leadCards\.turn\(args\.auth\?\.user, args\.text, body\)/);
+  assert.match(server, /turn: \(user, texto, body\) => leadTurn\(\{ cards: coachLeadCards, user, owner: String\(user\?\._id \|\| ""\)/);
   const app = fs.readFileSync(new URL('../public/coach/app.js', import.meta.url), 'utf8');
   assert.match(app, /action\?\.type === "leadCard" && globalThis\.window\?\.TecLeadCard/);
+  assert.match(app, /if \(lead\.pending\) body\.coachLeadPending = lead\.pending;/);
+  assert.match(app, /data\?\.coachLeadAgent === true/);
   assert.match(app, /window\.TecLeadCard\?\.init\(\{ accountId: me\.user\.id, request: apiRequest \}\)/);
   const html = fs.readFileSync(new URL('../private/coach-app.html', import.meta.url), 'utf8');
   const sw = fs.readFileSync(new URL('../public/coach/sw.js', import.meta.url), 'utf8');

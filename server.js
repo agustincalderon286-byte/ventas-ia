@@ -53,7 +53,7 @@ import { createSellerMemory, registerSellerMemory } from "./src/coach-memory.js"
 import { createDesk, registerDesk, reviewEntry as coachReviewEntry, noticeLines as coachNoticeLines, noticeAllowed as coachNoticeAllowed } from "./src/coach-desk.js";
 import { createSalesGuide } from "./src/coach-sales-guide.js";
 import { createLeadersGuide, practiceState } from "./src/coach-leaders.js";
-import { createLeadCards, registerLeadCards, leadLookupName, leadCardsReply } from "./src/coach-lead-cards.js";
+import { createLeadCards, registerLeadCards, leadLookupName, leadCardsReply, leadTurn } from "./src/coach-lead-cards.js";
 import { createKnowledgeRefresh } from "./src/coach-knowledge-refresh.js";
 import * as sitioRoyalPrestige from "./scripts/fetch-royalprestige-site-knowledge.js";
 import { createLiveRecordReader } from "./src/coach-live-records.js";
@@ -25981,7 +25981,9 @@ const runCoachConnectedAgent = registerCoachConnections(app, {
   agentDependencies: { memoryFor: owner => coachMemory.promptFor(owner), activity: coachDesk.activity },
   deskDependencies: { desk: coachDesk, catalog: { search: searchCoachKnowledge }, leaders: { lessons: tema => guiaLideresCoach.lessons(tema), asks: texto => guiaLideresCoach.asks(texto) },
     // «Dame la info de Luz Pérez»: la ficha llega como tarjeta, sin pasar por el asistente.
-    leadCards: { lookup: async (user, texto) => { const name = leadLookupName(texto); return name ? leadCardsReply(name, await coachLeadCards.search(user, name)) : null; } },
+    leadCards: { lookup: async (user, texto) => { const name = leadLookupName(texto); return name ? leadCardsReply(name, await coachLeadCards.search(user, name)) : null; },
+      // Con la ficha abierta: lo que cuenta se propone para ESA ficha y un «sí» claro la guarda (también en la llamada).
+      turn: (user, texto, body) => leadTurn({ cards: coachLeadCards, user, owner: String(user?._id || ""), text: texto, body: body || {} }) },
     proactiveOn: email => coachProactiveAllowed({ email }) },
   // A WhatsApp request carries its own seller session (src/coach-wa-agent.js); web requests use the cookie.
   readSheetsSession: waAwareSession(req => obtenerCoachAuth(req)),
@@ -30350,6 +30352,8 @@ registerCoachDirectVoice(app, {
   requireActive: requireCoachActivo,
   switched: req => Boolean(parsearCookies(req.headers.cookie || "")[COACH_RETURN_SESSION_COOKIE]),
   meter: coachVoiceMeter,
+  // «Sí» por voz confirma la última propuesta (vista previa, 7-dic-2026).
+  voiceConfirmFor: user => typeof coachPreviewAllowed === "function" && coachPreviewAllowed(user?.email),
   memoryFor: owner => coachMemory.promptFor(owner)
 });
 // Tu plan y lo que queda de la bolsa del mes (minutos de voz, demos en la nube y subcuentas), para «Más».

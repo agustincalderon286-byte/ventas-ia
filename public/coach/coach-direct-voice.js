@@ -118,8 +118,8 @@
           try {
             // Lo que va haciendo el Coach («Revisando tu calendario…») se ve también en la llamada.
             const result = await ask(question, text => { if (mine === token && text) status(text); });
-            output = { ok: result?.ok === true, respuesta: String(result?.reply || 'El Coach no pudo contestar en este momento.').slice(0, 6000) };
-            if (result?.hasActions) output.nota = 'Hay botones para confirmar en el chat de TEC.';
+            output = { ok: result?.ok === true, respuesta: String(result?.reply || 'El Coach no pudo contestar en este momento.').replace(/\*\*/g, '').slice(0, 6000) };
+            if (result?.hasActions) output.nota = 'Lo que se propone también queda con su botón en el chat de TEC.';
           } catch (error) {
             output = { ok: false, respuesta: error?.message || 'El Coach no pudo contestar en este momento.' };
           }

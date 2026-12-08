@@ -30,10 +30,11 @@ export const ACTIVITY_TYPES = ['coach', 'aprobado'];
 const STATES = ['hecho', 'pendiente', 'no'];
 
 // Lo que el vendedor aprobó con su botón. Con comprobante es «hecho»; sin él, se dice que no quedó y por qué.
-export function approvalEntry({ kind, status, receipt, contact = '', message = '', zone } = {}) {
+export function approvalEntry({ kind, status, receipt, contact = '', message = '', zone, via = '' } = {}) {
   if (status === 'saved' && validReceipt(receipt)) {
     const text = receiptLine(receipt, zone || undefined);
-    return { type: 'aprobado', status: 'hecho', title: text.split(' · ')[1] + ' · ' + receipt.contact, summary: text, folio: receipt.folio };
+    // «Confirmado por voz»: el vendedor dijo «sí» en vez de tocar el botón (7-dic-2026).
+    return { type: 'aprobado', status: 'hecho', title: text.split(' · ')[1] + ' · ' + receipt.contact, summary: text + (via === 'voz' ? ' · Confirmado por voz' : ''), folio: receipt.folio };
   }
   const person = scrub(contact, 130), label = notDoneLabel(kind);
   const reason = scrub(String(message || '').split('\n')[0].replace(label, '').replace(/^Sin comprobante(?: todavía)?[.:]?\s*/, ''), 300);

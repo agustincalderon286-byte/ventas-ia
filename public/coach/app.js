@@ -9772,6 +9772,9 @@ function createCoachAgentContexts() {
   let tokens = {};
   let draftFocus = [];
   let questionFocus = "";
+  // La ficha del cliente abierta y lo que el Coach propuso guardar en ella (7-dic-2026). Un «sí» confirma solo la
+  // ÚLTIMA propuesta: cualquier otra respuesta del Coach la retira; la ficha abierta se queda.
+  let lead = { active: null, pending: null };
   return {
     // Adds this conversation's tokens to the request. Returns true when the
     // account or conversation changed and the previous contexts were dropped.
@@ -9782,8 +9785,11 @@ function createCoachAgentContexts() {
         tokens = {};
         draftFocus = [];
         questionFocus = "";
+        lead = { active: null, pending: null };
         owner = current;
       }
+      if (lead.active) body.coachLeadActive = lead.active;
+      if (lead.pending) body.coachLeadPending = lead.pending;
       Object.entries(fields).forEach(([channel, field]) => {
         if (tokens[channel]) body[field] = tokens[channel];
       });
@@ -9793,6 +9799,12 @@ function createCoachAgentContexts() {
       return changed;
     },
     record(body, data, actions = []) {
+      if (owner === ownerOf(body) && data?.coachLeadAgent === true) {
+        if (Object.hasOwn(data, "coachLeadActive")) lead.active = data.coachLeadActive && typeof data.coachLeadActive === "object" ? data.coachLeadActive : null;
+        lead.pending = data.coachLeadPending && typeof data.coachLeadPending === "object" ? data.coachLeadPending : null;
+        return { channel: "lead", renewed: false, contextChanged: false, retiredPlan: false, commandId: "" };
+      }
+      if (owner === ownerOf(body) && data) lead.pending = null;
       if (data?.coachMailAgent !== true) return null;
       const channel = data.coachContactsAgent === true ? "contacts" : data.coachRouteAgent === true ? "route" : data.coachPlanAgent === true ? "plan" : data.coachSheetsAgent === true ? "sheets" : data.coachWhatsAppAgent === true ? "whatsapp" : data.coachCalendarAgent === true ? "calendar" : "mail";
       if (owner !== ownerOf(body)) return null;
@@ -9857,8 +9869,14 @@ function coachDialNumber(value) {
 // marca y tocar una dirección abre el mapa. `links` trae del servidor los textos exactos de las fichas
 // ({kind:"tel",text,to} o {kind:"map",text}); además se reconocen los teléfonos escritos en el texto.
 // Solo se crean nodos de texto y enlaces con destino fijo: nada del texto se interpreta como HTML.
+// El Coach escribe en texto plano, pero a veces el modelo se cuela con **negritas** o # títulos: en el chat no se ven los símbolos.
+function plainCoachText(content) {
+  return String(content ?? "").replace(/\*\*([^*\n][^*]*?)\*\*/g, "$1").replace(/__([^_\n][^_]*?)__/g, "$1")
+    .replace(/^[ \t]{0,3}#{1,6}[ \t]+/gm, "").replace(/^([ \t]*)\*[ \t]+/gm, "$1• ").replace(/\*\*/g, "");
+}
+
 function renderCoachMessageText(paragraph, content, links = []) {
-  const text = String(content ?? "");
+  const text = plainCoachText(content);
   let parts = [{ text }];
   const known = (Array.isArray(links) ? links : []).slice(0, 40).map(link => {
     const label = typeof link?.text === "string" ? link.text : "";

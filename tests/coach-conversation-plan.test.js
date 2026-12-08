@@ -180,3 +180,25 @@ test('el cierre en tres partes solo aparece cuando hay más de una acción',()=>
     'Guardado: Nota en Sheets (TEC-ABC123).\nPendiente de tu botón: Correo.\nNo se hizo: Cita personal. El motivo está arriba.');
   assert.equal(closingReport({ops:['note','email'],steps:{note:{status:'saved',receipt},email:{status:'ready'}}}),'Guardado: Nota en Sheets (TEC-ABC123).','un correo sin permiso de envío no espera botón');
 });
+
+// «Sí» por voz o por escrito (7-dic-2026): confirma lo listo igual que el botón; con varias cosas pregunta cuál.
+test('un «sí» claro confirma la propuesta igual que el botón y queda como «confirmado por voz»',async()=>{
+  const log=[];
+  const f=fixture({activity:{record:async(owner,entry)=>{log.push([owner,entry]);return true;}}});
+  const r=await review(f);
+  const which=await f.ask('a','sí',r.coachPlanPending,'personal',{voiceConfirm:true});
+  assert.match(which.respuesta,/^Tienes 2 cosas por confirmar: Nota en Sheets, Cita personal\. Dime cuál confirmo/);
+  assert.deepEqual(f.writes,[],'con varias cosas listas un «sí» a secas no adivina');
+  const cita=await f.ask('a','confirma la cita',r.coachPlanPending,'personal',{voiceConfirm:true});
+  assert.deepEqual(f.writes.map(w=>w[0]),['appointment']);
+  assert.match(cita.respuesta,/Comprobante TEC-[0-9A-F]{6} · Cita agendada · Luisa/);
+  assert.match(log.at(-1)[1].summary,/ · Confirmado por voz$/);
+  // Con lo elegido («la nota y la cita»), un «sí» confirma exactamente eso.
+  const g=fixture(),r2=await review(g),s2=await g.ask('a',choose,r2.coachPlanPending);
+  await g.ask('a','sí, confírmalo',s2.coachPlanPending,'personal',{voiceConfirm:true});
+  assert.deepEqual(g.writes.map(w=>w[0]),['note','appointment']);
+  // Sin vista previa no se confirma con la voz: sigue el botón.
+  const h=fixture({preview:[]}),r3=await review(h);
+  await h.ask('a','sí',r3.coachPlanPending,'personal',{voiceConfirm:true});
+  assert.deepEqual(h.writes,[]);
+});

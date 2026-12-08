@@ -39,7 +39,9 @@ function validTimeZone(value) {
 }
 
 // channel: 'web' (página), 'app' (app de iPhone) o 'phone' (línea telefónica: no hay pantalla ni chat).
-export function directVoiceInstructions({ sellerName = '', timeZone = 'America/Chicago', now = new Date(), native = false, channel = native ? 'app' : 'web' } = {}) {
+// voiceConfirm (vista previa, 7-dic-2026): en la llamada de la app, un «sí» claro del vendedor confirma la última propuesta, igual que el botón.
+export function directVoiceInstructions({ sellerName = '', timeZone = 'America/Chicago', now = new Date(), native = false, channel = native ? 'app' : 'web', voiceConfirm = false } = {}) {
+  const sayYes = voiceConfirm && channel !== 'phone';
   const phone = channel === 'phone';
   // Solo el primer nombre: «Hola Agustín», no «Hola Agustin Calderon».
   const name = String(sellerName || '').replace(/[^\p{L}\p{M} .'-]/gu, '').trim().split(/\s+/)[0].slice(0, 40);
@@ -58,12 +60,20 @@ export function directVoiceInstructions({ sellerName = '', timeZone = 'America/C
     'Antes de usar la herramienta di algo muy corto, como «Déjame revisar». Nunca inventes precios, datos de clientes ni citas.',
     phone
       ? 'Cuando la herramienta conteste, resume en voz lo importante en máximo tres frases. Si trae opciones numeradas, dilas con su número y pídele que marque el número en el teclado del teléfono para elegir o confirmar.'
+      : sayYes
+      ? 'Cuando la herramienta conteste, resume en voz lo importante en máximo tres frases. Si trae una lista larga u opciones, di que se lo dejaste en el chat.'
       : 'Cuando la herramienta conteste, resume en voz lo importante en máximo tres frases. Si trae una lista larga, opciones o botones para confirmar, di que se lo dejaste en el chat.',
     // «Ya quedó» solo con comprobante (src/coach-receipts.js): la respuesta escrita lo trae cuando Google confirmó el guardado.
     'Solo puedes decir que algo quedó guardado, agendado, movido, borrado o enviado cuando el resultado de la herramienta trae la palabra «Comprobante». Si no la trae, no quedó hecho: di que quedó como propuesta por confirmar, o que no se pudo y el motivo que dice el resultado. Nunca lo des por hecho por tu cuenta.',
     'Cuando sí haya comprobante, di qué quedó, de quién y dónde en una frase. No leas el folio del comprobante letra por letra.',
     phone
       ? 'Tú nunca confirmas un envío ni una cita: las confirmaciones solo valen marcadas en el teclado por el vendedor.'
+      : sayYes
+      ? [
+          'Cuando el resultado traiga algo por confirmar (una cita, una nota, la ficha de un cliente), léele exactamente lo que se va a hacer, con nombre, día y hora o lo que se va a guardar, y pregúntale «¿lo confirmo?». No le pidas que abra la app ni que toque un botón: puede confirmar con la voz.',
+          'Si contesta con un «sí» claro («sí», «confírmalo», «dale», «guárdalo»), usa consultar_coach con exactamente «sí, confírmalo» y nada más; si nombró qué («confirma la cita», «guarda la ficha»), pásalo tal cual. Si dice «sí, pero…», un cambio o un dato nuevo, NO es un sí: pasa su corrección con consultar_coach. Si dice «no», usa consultar_coach con «no».',
+          'Tú nunca das algo por confirmado: solo el resultado de la herramienta con «Comprobante» dice que quedó.'
+        ].join('\n')
       : 'Si el resultado pide confirmar en el chat, díselo: el botón de confirmar está ahí.',
     phone
       ? 'Si el resultado dice que falta conectar algo (su hoja, Gmail, Calendar o Contactos), dile que lo conecte desde la app de TEC en Mis conexiones.'
@@ -87,11 +97,11 @@ export const DIRECT_VOICE_TOOLS = Object.freeze([{
 }]);
 
 // memory: «Lo que tu Coach sabe de ti» (src/coach-memory.js), para que la voz también se acuerde del vendedor.
-export function directVoiceSession(env, { voice, sellerName, timeZone, now, native = false, memory = '' } = {}) {
+export function directVoiceSession(env, { voice, sellerName, timeZone, now, native = false, memory = '', voiceConfirm = false } = {}) {
   return {
     type: 'realtime',
     model: String(env.COACH_DIRECT_VOICE_MODEL || DEFAULT_MODEL).trim(),
-    instructions: [directVoiceInstructions({ sellerName, timeZone, now, native }), memory].filter(Boolean).join('\n'),
+    instructions: [directVoiceInstructions({ sellerName, timeZone, now, native, voiceConfirm }), memory].filter(Boolean).join('\n'),
     output_modalities: ['audio'],
     max_output_tokens: 1024,
     audio: {
@@ -107,7 +117,7 @@ export function directVoiceSession(env, { voice, sellerName, timeZone, now, nati
 }
 
 // meter (opcional): la bolsa de minutos del plan. start(auth) aparta minutos y da callId; finish(callId, segundos, auth) cobra lo usado.
-export function registerCoachDirectVoice(app, { requireActive, switched = () => false, env = process.env, fetcher = fetch, now = () => new Date(), meter = null, memoryFor = async () => '' } = {}) {
+export function registerCoachDirectVoice(app, { requireActive, switched = () => false, env = process.env, fetcher = fetch, now = () => new Date(), meter = null, memoryFor = async () => '', voiceConfirmFor = () => false } = {}) {
   const usage = new Map();
   const sdpBody = express.text({ type: ['application/sdp', 'text/plain'], limit: MAX_SDP_BYTES });
   // Mismas reglas para la llamada de la página y la de la app: cuenta, piloto, llave del servidor y tope diario.
@@ -157,7 +167,7 @@ export function registerCoachDirectVoice(app, { requireActive, switched = () => 
 
     const session = directVoiceSession(env, {
       voice: req.get('X-TEC-Voice'), sellerName: auth.user.name, timeZone: req.get('X-TEC-Time-Zone'), now: now(),
-      memory: await Promise.resolve().then(() => memoryFor(userId)).catch(() => '')
+      memory: await Promise.resolve().then(() => memoryFor(userId)).catch(() => ''), voiceConfirm: Boolean(voiceConfirmFor(auth.user))
     });
     const form = new FormData();
     form.set('sdp', sdp);
@@ -220,7 +230,7 @@ export function registerCoachDirectVoice(app, { requireActive, switched = () => 
     if (!admitted) return;
     const { auth, userId } = admitted;
     const session = directVoiceSession(env, { voice: req.body?.voice, sellerName: auth.user.name, timeZone: req.body?.timeZone, now: now(), native: true,
-      memory: await Promise.resolve().then(() => memoryFor(String(auth.user._id))).catch(() => '') });
+      memory: await Promise.resolve().then(() => memoryFor(String(auth.user._id))).catch(() => ''), voiceConfirm: Boolean(voiceConfirmFor(auth.user)) });
     session.audio.input.format = { type: 'audio/pcm', rate: 24000 };
     session.audio.output.format = { type: 'audio/pcm', rate: 24000 };
     try {

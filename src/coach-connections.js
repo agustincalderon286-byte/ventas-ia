@@ -8,6 +8,7 @@ import {createTrafficRoutes} from './coach-route-google.js';
 import {createAssistantLog} from './coach-chat-review.js';
 import {createPostSaleReader} from './coach-postsale.js';
 import {createConversationPlan} from './coach-conversation-plan.js';
+import {explicitYes,explicitNo} from './coach-voice-confirm.js';
 import {agentConnectionReader,sellerAgentModel} from './coach-agent-pilot.js';
 import {catalogOnly,leaderOnly,createSellerAgent,loopSellers,previewSellers,inPreview} from './coach-agent-seller.js';
 import {chatConnectRequest,chatConnectReturn,sendChatConnectPage} from './coach-chat-connect.js';
@@ -405,6 +406,17 @@ export function registerCoachConnections(app, { requireActive, switched, config 
     if (preview && !/^TEC[A-Z]+ /.test(args.text || '') && !body?.coachDraftFocus && deskDependencies.leadCards?.lookup) {
       const cardReply = await deskDependencies.leadCards.lookup(args.auth?.user, args.text).catch(() => null);
       if (cardReply) return cardReply;
+    }
+    // La ficha de un cliente por voz o por escrito: lo que cuenta el vendedor se propone para ESA ficha, y un «sí» claro
+    // la guarda (como el botón). Funciona en la llamada dentro de la app sin mirar la pantalla (7-dic-2026).
+    if (preview && !/^TEC[A-Z]+ /.test(args.text || '') && deskDependencies.leadCards?.turn) {
+      const leadReply = await deskDependencies.leadCards.turn(args.auth?.user, args.text, body).catch(() => null);
+      if (leadReply) return leadReply;
+    }
+    // Una propuesta de cita, nota o resultado pendiente: «sí» la confirma igual que su botón; «no» la cierra.
+    if (preview && body?.coachPlanVersion === 1 && /^[a-f0-9]{24}$/.test(String(body.coachPlanPending || '')) && !body?.coachDraftFocus) {
+      if (explicitYes(args.text)) { const confirmedPlan = await runPlan({...args,voiceConfirm:true,legacyFocus:''}); if (confirmedPlan) return confirmedPlan; }
+      else if (explicitNo(args.text)) { const closedPlan = await runPlan({...args,text:'TECPLAN '+body.coachPlanPending+' close 0',legacyFocus:''}); if (closedPlan) return closedPlan; }
     }
     const planFocused = body?.coachPlanVersion === 1 && body.coachPlanPending && body.coachQuestionFocus === 'plan';
     const direct = directDraftInput(body,args.text);
