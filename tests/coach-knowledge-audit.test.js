@@ -78,3 +78,11 @@ test('la guía de ventas llega al Coach solo cuando la pregunta es de ventas, co
   assert.match(SALES_GUIDE_RULES, /no prometas ingresos[\s\S]*3 días hábiles[\s\S]*telemarketing/);
   assert.match(server, /const guia = guiaVentasCoach\(pregunta\) \+ guiaLideresCoach\(pregunta, \{ history, enhanced \}\);/);
 });
+
+test('una pregunta de precio con varios productos encuentra el precio de cada uno (7-dic-2026)', () => {
+  const result = searchCoachKnowledge('Quiero el precio de la Power Blender Max, la chocolatera y el extractor de jugo para armar un paquete');
+  const codes = new Set(result.records.filter(r => r.kind === 'price').map(r => r.code.trim()));
+  for (const code of ['ES0082', 'CO0101', 'JU0038']) assert.ok(codes.has(code), code);
+  // Una sola pieza sigue igual.
+  assert.deepEqual(searchCoachKnowledge('¿Cuánto cuesta la chocolatera?').records.filter(r => r.kind === 'price').map(r => r.code.trim()), ['CO0101']);
+});

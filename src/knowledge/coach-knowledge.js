@@ -285,6 +285,18 @@ export function isCoachKnowledgeQuestion(question, { history = [] } = {}) {
   return Object.values(classifyCoachQuestion(q)).some(Boolean) || /producto|sarten|olla|cuchillo|royal|novel|innove|blender|[a-z]{2}\d{4}/.test(q) || productSearch.isPartQuery(question) || findProducts(question).some(r=>r.score>=80 || r.matchType==='fuzzy');
 }
 
+// Los productos de una pregunta de precio con varios («la licuadora, la chocolatera y el extractor»): uno por pedazo.
+function priceListItems(text) {
+  const pieces = String(text || '').split(/,|;|\s+y\s+|\s+e\s+|\s+mas\s+|\s+más\s+|\+|\s+con\s+/i).map(piece => piece.trim()).filter(piece => piece.length >= 4);
+  if (pieces.length < 2) return [];
+  const found = new Map();
+  for (const piece of pieces.slice(0, 8)) {
+    const best = findProducts(piece).find(r => r.score >= 80 || r.matchType === 'name');
+    if (best && !found.has(best.code)) found.set(best.code, best);
+  }
+  return [...found.values()];
+}
+
 export function searchCoachKnowledge(question, { history = [], maxChars = 22000 } = {}) {
   const choice = resolveCoachProductChoice(question, history);
   const partQuery = resolvePartRequest(question, history);
@@ -303,7 +315,11 @@ export function searchCoachKnowledge(question, { history = [], maxChars = 22000 
   }
   const exactPrice = intent.price && index.filter(r=>r.kind==='price' && query.includes(normalizeKnowledge(r.title))).sort((a,b)=>b.title.length-a.title.length)[0];
   const matchingParts = partQuery && findInternalPartOptions(partQuery);
-  const candidates = matchingParts?.length ? matchingParts : exactPrice ? (exactPrice.code ? findProducts(exactPrice.code) : []) : findProducts(productQuery).filter(r=>r.score>=80 || (r.matchType==='fuzzy' && productSearch.normalize(productQuery).split(' ').length<=3));
+  let candidates = matchingParts?.length ? matchingParts : exactPrice ? (exactPrice.code ? findProducts(exactPrice.code) : []) : findProducts(productQuery).filter(r=>r.score>=80 || (r.matchType==='fuzzy' && productSearch.normalize(productQuery).split(' ').length<=3));
+  // «Precio de la Power Blender, la chocolatera y el extractor»: cada producto de la lista se busca por separado (7-dic-2026).
+  // Antes solo se encontraba el primero y de los demás se decía que no había precio.
+  const multiPrice = intent.price && !matchingParts?.length ? priceListItems(partQuery || choice?.question || question) : [];
+  if (multiPrice.length > 1) candidates = multiPrice;
   const partIntent = productSearch.isPartQuery(productQuery) || candidates.some(r=>r.item.code && !r.item.codigo_producto);
   const knownCare = index.some(r=>r.kind==='care' && normalizeKnowledge(r.title)===q);
   const knownWarranty = intent.warranty && index.some(r=>r.kind==='warranty' && q.includes(normalizeKnowledge(r.title)));
@@ -360,7 +376,7 @@ export function searchCoachKnowledge(question, { history = [], maxChars = 22000 
     if (intent.warranty && r.kind !== 'warranty') score *= 0.5;
     return { r, score };
   }).filter(x => x.score > 3).sort((a,b) => b.score-a.score);
-  let selected = ranked.slice(0, intent.recipe ? 3 : 5).map(x=>x.r);
+  let selected = ranked.slice(0, intent.recipe ? 3 : multiPrice.length > 1 ? Math.min(12, multiPrice.length * 2) : 5).map(x=>x.r);
   if (intent.warranty && selected.length) {
     const common = index.filter(r => r.kind === 'warranty' && /limitaciones|garantias limitadas implicitas|funcionamiento|cumplimiento|devolucion de productos/.test(r.searchTitle));
     selected = [...selected, ...common];
