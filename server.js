@@ -27,6 +27,7 @@ import { COACH_META_WEBHOOK_PATH, createCoachMetaInboundModel, createCoachMetaWe
 import { createCoachWaInbox, createWaInboxAudio, createWaInboxModels, waInboxConfig } from "./src/coach-wa-inbox.js";
 import { coachWaInboxTransport } from "./src/coach-wa-inbox-transport.js";
 import { coachSmsEnabled, createCoachSmsInbox, createCoachSmsJobs } from "./src/coach-sms-inbox.js";
+import { createCoachWaFiles, createCoachWaFilesModel } from "./src/coach-wa-files.js";
 import { createWaAgent, waAwareSession } from "./src/coach-wa-agent.js";
 import { createCoachCall, spokenAnswer } from "./src/coach-wa-call.js";
 import { createWaKnowledge } from "./src/coach-wa-knowledge.js";
@@ -2587,8 +2588,27 @@ const waInboxConfigValues = waInboxConfig(process.env, personalConnectionsConfig
 const waInboxModels = waInboxConfigValues.ready ? createWaInboxModels(mongoose) : {};
 const waInboxAudio = waInboxConfigValues.ready ? createWaInboxAudio({ model: waInboxModels.audio, key: waInboxConfigValues.key }) : null;
 const miCoachKnowledge = waInboxConfigValues.ready ? createWaKnowledge({ knowledge: construirContextoEstaticoCoach }) : null;
+const coachWaFilesModel = waInboxConfigValues.ready && process.env.COACH_WA_FILES_ENABLED === "1" ? createCoachWaFilesModel(mongoose) : null;
+const coachWaFilesVoice = createCoachVoiceProvider({ timeoutMs: 120000 });
+const coachWaFiles = coachWaFilesModel ? createCoachWaFiles({
+  model: coachWaFilesModel, key: waInboxConfigValues.key,
+  async owns(req) {
+    const auth = await obtenerCoachAuth(req);
+    return auth && auth.session?.accessMode !== "team_visit" && await coachTieneAccesoOperativo(auth.user) ? auth.user._id : null;
+  },
+  async activeBinding(owner) {
+    if (!await waInboxModels.bindings.exists({ _id: owner, contact: { $exists: true } })) return false;
+    const user = await CoachUser.findById(owner).lean();
+    return Boolean(user?.email && (waInboxConfigValues.sellers.has("*") || waInboxConfigValues.sellers.has(user.email.toLowerCase()))
+      && await coachTieneAccesoOperativo(user));
+  },
+  transcribe: (bytes, mime) => coachWaFilesVoice.transcribe(bytes, mime),
+  summarize: transcript => analizarCoachDemoTranscript({ transcript, whatsappImport: true, signal: AbortSignal.timeout(90000) }),
+  notify: (owner, text) => coachWaInbox.notifyIfOpen(owner, text)
+}) : null;
 const coachWaInbox = createCoachWaInbox({
   config: waInboxConfigValues, ...waInboxModels,
+  media: coachWaFiles,
   transport: waInboxConfigValues.ready ? coachWaInboxTransport(waInboxConfigValues, { storeAudio: waInboxAudio.store }) : null,
   validate: req => validarFirmaTwilioWebhook(req, waInboxConfigValues.authToken) && (!TWILIO_WHATSAPP_WEBHOOK_TOKEN ||
     cleanText(req.query.token || "") === TWILIO_WHATSAPP_WEBHOOK_TOKEN),
@@ -2607,6 +2627,7 @@ const coachWaInbox = createCoachWaInbox({
 });
 coachWaInbox.registerWebhook(app);
 waInboxAudio?.register(app);
+coachWaFiles?.register(app);
 // Llamada a Jorge en el mismo número: solo vendedores vinculados con número verificado por el operador.
 // The voice webhook carries no ?token=, so only Twilio's signature is checked here.
 const coachCallTransport = waInboxConfigValues.ready ? coachWaInboxTransport(waInboxConfigValues, { storeAudio: waInboxAudio.store }) : null;
@@ -13196,7 +13217,7 @@ const COACH_DEMO_REPORT_SCHEMA = {
   }
 };
 
-async function analizarCoachDemoTranscript({ transcript = "", knownOutcome = "unknown", closeSegments = null, autoClose = false } = {}) {
+async function analizarCoachDemoTranscript({ transcript = "", knownOutcome = "unknown", closeSegments = null, autoClose = false, whatsappImport = false, signal } = {}) {
   const apiKey = String(process.env.OPENAI_API_KEY || "").trim();
   if (!apiKey) {
     throw new Error("La clave de OpenAI no esta configurada en el servidor.");
@@ -13204,13 +13225,17 @@ async function analizarCoachDemoTranscript({ transcript = "", knownOutcome = "un
 
   const outcomeLabel = formatearCoachDemoKnownOutcome(knownOutcome);
   const prepareClose = Array.isArray(closeSegments) && closeSegments.length > 0;
-  const schema = prepareClose ? {
+  const schema = prepareClose || whatsappImport ? {
     ...COACH_DEMO_REPORT_SCHEMA,
-    required: [...COACH_DEMO_REPORT_SCHEMA.required, "closeFacts", ...(autoClose ? ['autoClose'] : [])],
-    properties: { ...COACH_DEMO_REPORT_SCHEMA.properties, closeFacts: demoCloseFactSchema, ...(autoClose && { autoClose: autoDemoCloseSchema }) }
+    required: [...COACH_DEMO_REPORT_SCHEMA.required, ...(prepareClose ? ["closeFacts", ...(autoClose ? ['autoClose'] : [])] : []),
+      ...(whatsappImport ? ["possibleReferrals"] : [])],
+    properties: { ...COACH_DEMO_REPORT_SCHEMA.properties, ...(prepareClose && { closeFacts: demoCloseFactSchema, ...(autoClose && { autoClose: autoDemoCloseSchema }) }),
+      ...(whatsappImport && { possibleReferrals: { type: "array", items: { type: "object", additionalProperties: false,
+        required: ["name", "quote"], properties: { name: { type: "string" }, quote: { type: "string" } } } } }) }
   } : COACH_DEMO_REPORT_SCHEMA;
   const response = await fetch("https://api.openai.com/v1/responses", {
     method: "POST",
+    signal,
     headers: {
       Authorization: `Bearer ${apiKey}`,
       "Content-Type": "application/json"
@@ -13228,7 +13253,8 @@ async function analizarCoachDemoTranscript({ transcript = "", knownOutcome = "un
             "al representante a mejorar conexion, descubrimiento de necesidades, demostracion de valor, manejo de " +
             "objeciones y cierre. Escribe en español natural. No incluyas datos personales en el resumen ni en las recomendaciones. " +
             "Si falta audio, limita cada observación a los fragmentos disponibles. No deduzcas una venta ni un rechazo del silencio." +
-            (prepareClose ? "\n" + demoCloseInstructions : "") + (prepareClose && autoClose ? '\n' + autoDemoCloseInstructions : '')
+            (prepareClose ? "\n" + demoCloseInstructions : "") + (prepareClose && autoClose ? '\n' + autoDemoCloseInstructions : '') +
+            (whatsappImport ? "\nEn possibleReferrals, lista solo nombres ofrecidos explícitamente como posibles referidos. Copia una cita literal continua, corta y con el nombre y la mención explícita de referir o recomendar. Excluye teléfonos, direcciones, correos, menciones casuales y negativas. Deja la lista vacía si no tienes esa evidencia. No infieras consentimiento para contactar a nadie." : "")
         },
         {
           role: "user",
@@ -13269,6 +13295,17 @@ async function analizarCoachDemoTranscript({ transcript = "", knownOutcome = "un
 
   try {
     const report = JSON.parse(rawText);
+    if (whatsappImport) {
+      const mentions = Array.isArray(report.possibleReferrals) ? report.possibleReferrals : [];
+      const normalize = value => value.toLowerCase().normalize("NFC").replace(/\s+/g, " ").trim();
+      const source = normalize(transcript);
+      report.possibleReferrals = mentions.filter(item => {
+        const { name, quote } = item || {};
+        return typeof name === "string" && typeof quote === "string" && name.trim().length >= 3 && name.length <= 80 &&
+          quote.length <= 180 && !/[@\d]/.test(quote) && /\b(refier|refer|recomien|recomend)/i.test(quote) &&
+          !/\bno\b/i.test(quote) && normalize(quote).includes(normalize(name)) && source.includes(normalize(quote));
+      }).slice(0, 8);
+    }
     if (prepareClose) report.closeFacts = verifiedDemoCloseFacts(report.closeFacts, closeSegments, demoFigureGuard(closeSegments));
     else delete report.closeFacts;
     if (prepareClose && autoClose) report.autoClose = verifyAutoDemoClose(report.autoClose, closeSegments);
@@ -35871,6 +35908,7 @@ async function iniciarServidor() {
     await coachDayPush.initialize();
     await Promise.all(Object.values(waInboxModels).map(model => model.init()));
     if (coachSmsJobs) await coachSmsJobs.init();
+    if (coachWaFilesModel) await coachWaFilesModel.init();
     console.log("MongoDB Atlas conectado");
     // La memoria rápida se conecta al arrancar (y lo anota en el registro); si no responde, TEC sigue sin ella.
     void iniciarRedis().then(client => { if (REDIS_URL && !client?.isReady) console.warn("Memoria rápida (Key Value de Render) todavía sin conexión; TEC sigue sin ella."); });
@@ -35892,6 +35930,7 @@ async function iniciarServidor() {
     coachDayPush.start();
     coachWaInbox.start();
     coachSmsInbox.start();
+    coachWaFiles?.start();
     // Cada 10 minutos revisa a quién ya le tocan las 7:30 (una revisión por vendedor al día).
     const coachWorkTimer = setInterval(() => { revisarTrabajoDelCoach().catch(() => console.warn("[coach-trabajo] Vuelta pendiente")); }, 10 * 60 * 1000);
     coachWorkTimer.unref();
@@ -35904,8 +35943,8 @@ async function iniciarServidor() {
       if (coachCallLive) console.info("[mi-coach-llamada] Live audio ready");
     }
     installGracefulShutdown({ server, setDraining: () => { serverDraining = true; },
-      stopWorker: () => { clearInterval(followupTimer); clearInterval(chatPurgeTimer); clearInterval(recoveryTimer); coachTeamPush.stop(); coachDayPush.stop(); teamChatWorker.stop(); coachWaInbox.stop(); coachSmsInbox.stop(); clearInterval(coachAsyncJobWorkerInterval); clearTimeout(coachAsyncJobWakeTimer); },
-      workerBusy: () => expiringFollowups || purgingChats || recoveryService.busy() || coachAsyncJobWorkerRunning || teamChatWorker.busy() || coachTeamPush.busy() || coachWaInbox.busy() || coachSmsInbox.busy(), disconnect: () => mongoose.disconnect() });
+      stopWorker: () => { clearInterval(followupTimer); clearInterval(chatPurgeTimer); clearInterval(recoveryTimer); coachTeamPush.stop(); coachDayPush.stop(); teamChatWorker.stop(); coachWaInbox.stop(); coachSmsInbox.stop(); coachWaFiles?.stop(); clearInterval(coachAsyncJobWorkerInterval); clearTimeout(coachAsyncJobWakeTimer); },
+      workerBusy: () => expiringFollowups || purgingChats || recoveryService.busy() || coachAsyncJobWorkerRunning || teamChatWorker.busy() || coachTeamPush.busy() || coachWaInbox.busy() || coachSmsInbox.busy() || coachWaFiles?.busy(), disconnect: () => mongoose.disconnect() });
   } catch (error) {
     console.error("Error conectando MongoDB Atlas:", error.message);
     process.exit(1);

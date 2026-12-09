@@ -5,6 +5,7 @@ import { localClock, validZone } from './coach-my-day-push.js';
 import { APPOINTMENT_REFUSAL, callReply, FIXED_HELP, inboxReply } from './coach-wa-inbox-actions.js';
 import { splitMessage } from './coach-wa-agent.js';
 import { isProductQuestion } from './coach-wa-knowledge.js';
+import { coachWaResource } from './coach-wa-resources.js';
 
 export const COACH_WA_INBOX_WEBHOOK = '/webhooks/twilio/whatsapp';
 const mediaPath = '/webhooks/coach/whatsapp-audio/';
@@ -73,7 +74,7 @@ export function waInboxConfig(env, key) {
   return { ready, phone, accountSid, authToken, sellers, key, webhookToken, reminderTemplate };
 }
 
-export function waInboxMessage(body, config, at) {
+export function waInboxMessage(body, config, at, mediaEnabled = false) {
   if (body?.To !== 'whatsapp:+' + config.phone || body.AccountSid !== config.accountSid) return null;
   const from = /^whatsapp:\+([1-9]\d{6,14})$/.exec(body.From || '')?.[1];
   const id = body.MessageSid;
@@ -84,7 +85,9 @@ export function waInboxMessage(body, config, at) {
     ? body.MediaUrl0.slice(('https://api.twilio.com' + path).length) : '';
   const audio = body.NumMedia === '1' && /^audio\//i.test(body.MediaContentType0 || '') && /^ME[a-f0-9]{32}$/i.test(media)
     ? { message: id, id: media } : null;
-  return text || audio ? { id, from, at, text, audio } : null;
+  const image = mediaEnabled && body.NumMedia === '1' && /^image\/(?:jpeg|png|webp)$/i.test(body.MediaContentType0 || '') && /^ME[a-f0-9]{32}$/i.test(media)
+    ? { message: id, id: media } : null;
+  return text || audio || image ? { id, from, at, text, audio, ...(image && { image }) } : null;
 }
 
 export function createWaInboxAudio({ model, key, now = Date.now }) {
@@ -117,7 +120,7 @@ export function createWaInboxAudio({ model, key, now = Date.now }) {
 }
 
 // learn({ owner, message }): «Lo que tu Coach sabe de ti» también aprende de WhatsApp y del teléfono (src/coach-memory.js).
-export function createCoachWaInbox({ config, bindings, jobs, transport, voice, validate, getUser, eligible, myDay, latestDemo, agent = null, coach = null, now = Date.now, learn = null }) {
+export function createCoachWaInbox({ config, bindings, jobs, transport, voice, validate, getUser, eligible, myDay, latestDemo, agent = null, coach = null, now = Date.now, learn = null, media = null }) {
   const available = config.ready && Boolean(bindings && jobs && transport);
   const contactOf = phone => createHmac('sha256', config.key).update('coach-wa-inbox:' + config.phone + ':' + phone).digest('hex');
   const waLink = 'https://wa.me/' + config.phone;
@@ -158,7 +161,7 @@ export function createCoachWaInbox({ config, bindings, jobs, transport, voice, v
       // A signed message for this line is always handled here, never by the public Chef bot on the same path:
       // link codes and seller questions must not end up in a public-lead chat. While the line is not usable
       // (suspended or rejected credentials) it waits in the queue and is answered within 24 h once Twilio recovers.
-      const event = waInboxMessage(req.body, config, now());
+      const event = waInboxMessage(req.body, config, now(), Boolean(media));
       if (event) {
         try {
           const contact = contactOf(event.from);
@@ -235,6 +238,13 @@ export function createCoachWaInbox({ config, bindings, jobs, transport, voice, v
     // Abre la ventana de 24 h de Meta y guarda el número cifrado para los recordatorios.
     await bindings.updateOne({ _id: binding._id, contact, $or: [{ lastInbound: { $exists: false } }, { lastInbound: { $lt: new Date(event.at) } }] },
       { $set: { lastInbound: new Date(event.at), phone: sealToken(event.from, config.key, phoneAad(binding._id)) } });
+    const done = result => ({ ...result, voice: Boolean(event.audio), owner: binding._id, contact });
+    if (event.image && media) {
+      try {
+        const photo = await transport.image(event.image);
+        return done({ text: await media.photo({ owner: binding._id, photo, message: event.id }) });
+      } catch { return done({ text: 'No pude leer esa foto. Envía una sola imagen JPG, PNG o WebP de hasta 2 MB con la hoja completa y buena luz.' }); }
+    }
     let text;
     try {
       if (event.audio) {
@@ -244,13 +254,19 @@ export function createCoachWaInbox({ config, bindings, jobs, transport, voice, v
         });
       } else text = event.text;
     } catch { return { text: 'No pude transcribir ese audio. Prueba una nota más corta o envíame tu pregunta por escrito.' }; }
-    const done = result => ({ ...result, voice: Boolean(event.audio), owner: binding._id, contact });
     const phrase = foldPhrase(text);
     if (reminderOff.test(phrase) || reminderOn.test(phrase)) {
       const off = reminderOff.test(phrase);
       await bindings.updateOne({ _id: binding._id, contact }, { $set: { remindersOff: off } });
       return done({ text: off ? 'Listo, ya no te mando los recordatorios de las 8 am y 9 pm. Para volver a recibirlos escribe «Activa los recordatorios».'
         : 'Listo, te mando tus recordatorios de Mi día a las 8 am y a las 9 pm.' });
+    }
+    if (media && /\b(subir|cargar|analiz\w*|proces\w*|transcrib\w*|pasa\w*|manda\w*)\b.*\b(grabacion|demo|junta|audio grabado)\b/i.test(phrase) && !/\b(no quiero|no subas|no analices|no mandes)\b/.test(phrase)) {
+      return done({ text: await media.uploadLink(binding._id), speech: 'Te dejo por escrito un enlace para subir tu grabación.', detailed: true });
+    }
+    if (media && /\b(pdf|excel|csv)\b/.test(phrase) && /\b(hoja|referidos|boletas|foto|lista|formato|excel|csv)\b/.test(phrase) && !/\b(catalogo|presentacion|garantia|manual)\b/.test(phrase)) {
+      const draft = await media.latestPhoto(binding._id);
+      if (draft) return done({ text: draft, speech: 'Te dejo por escrito el enlace a tu hoja.', detailed: true });
     }
     const answer = await respond(binding, user, contact, text);
     return answer && done(answer);
@@ -259,6 +275,8 @@ export function createCoachWaInbox({ config, bindings, jobs, transport, voice, v
   // Lo mismo para WhatsApp y para la llamada: el agente del Coach (lenguaje natural y propuestas con confirmación)
   // con el contexto guardado en la vinculación; si no contesta, quedan las frases fijas.
   async function respond(binding, user, contact, text, { fixedFirst = false, channel = 'whatsapp', history = [] } = {}) {
+    const resource = coachWaResource(text);
+    if (resource) return { text: resource, speech: 'Te dejo el material por escrito.', detailed: true, options: [] };
     if (learn) Promise.resolve().then(() => learn({ owner: String(binding._id), message: text })).catch(() => {});
     // Precios, garantías y productos van directo a lo que sabe el Coach: el agente de conexiones no los conoce.
     if (coach && isProductQuestion(text)) {

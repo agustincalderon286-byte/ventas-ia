@@ -1,0 +1,107 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import express from 'express';
+import { createCoachWaFiles } from '../src/coach-wa-files.js';
+import { coachWaResource } from '../src/coach-wa-resources.js';
+import { waInboxMessage } from '../src/coach-wa-inbox.js';
+
+function fixture() {
+  const records = new Map();
+  const matches = (doc, query) => doc && Object.entries(query).every(([key, value]) => {
+    if (key === '$or') return value.some(option => matches(doc, option));
+    if (value?.$gt) return doc[key] > value.$gt;
+    if (value?.$lte) return doc[key] <= value.$lte;
+    return doc[key] === value;
+  });
+  const find = query => [...records.values()].find(doc => matches(doc, query));
+  const wrap = doc => ({ sort: () => wrap(doc), select: () => wrap(doc), lean: async () => doc && { ...doc } });
+  const apply = (doc, update) => {
+    Object.assign(doc, update.$set);
+    for (const field of Object.keys(update.$unset || {})) delete doc[field];
+    return doc;
+  };
+  return {
+    async exists(query) { return Boolean(find(query)); },
+    async create(doc) { records.set(doc._id, { ...doc }); },
+    findOne(query) { return wrap(find(query)); },
+    findOneAndUpdate(query, update) {
+      const doc = find(query);
+      return wrap(doc && apply(doc, update));
+    },
+    async updateOne(query, update, options) {
+      let doc = find(query);
+      if (!doc && options?.upsert) {
+        doc = { _id: query._id };
+        records.set(doc._id, doc);
+      }
+      if (!doc) return { modifiedCount: 0, matchedCount: 0 };
+      apply(doc, update);
+      return { modifiedCount: 1, matchedCount: 1 };
+    }
+  };
+}
+
+test('WhatsApp selecciona recursos concretos y no reemplaza una consulta de precio con un enlace', () => {
+  assert.match(coachWaResource('Pásame el video de la Power Blender Go'), /mN2JvoB9aeo/);
+  assert.match(coachWaResource('Mándame la prueba de agua'), /tool-prueba-agua\.jpg/);
+  assert.equal(coachWaResource('¿Cuánto cuesta la Chocolatera?'), null);
+  assert.doesNotMatch(coachWaResource('Quiero sólo la foto de la Chocolatera'), /youtube|Vista 3D/);
+  assert.match(coachWaResource('Pásame la Chocolatera'), /producto=chocolatera/);
+});
+
+test('la foto del webhook se acepta sólo con la función activa y medios auténticos de Twilio', () => {
+  const accountSid = 'AC' + '1'.repeat(32), message = 'MM' + 'b'.repeat(32), media = 'ME' + 'c'.repeat(32);
+  const config = { phone: '12025550111', accountSid };
+  const input = { To: 'whatsapp:+' + config.phone, From: 'whatsapp:+12025550112', AccountSid: accountSid,
+    MessageSid: message, NumMedia: '1', MediaContentType0: 'image/jpeg', MediaUrl0: `https://api.twilio.com/2010-04-01/Accounts/${accountSid}/Messages/${message}/Media/${media}` };
+  assert.equal(waInboxMessage(input, config, 1), null);
+  assert.deepEqual(waInboxMessage(input, config, 1, true).image, { message, id: media });
+  assert.equal(waInboxMessage({ ...input, MediaUrl0: 'https://example.com/photo.jpg' }, config, 1, true), null);
+});
+
+test('foto y grabación tienen revisión privada, cambios persistentes y carga de un solo uso', async t => {
+  const app = express();
+  const notices = [];
+  const feature = createCoachWaFiles({
+    key: Buffer.alloc(32, 1), model: fixture(), owns: req => req.get('x-test-seller'), activeBinding: owner => owner === 'a',
+    analyzePhoto: async () => ({ hostName: '', hostPhone: '', review: { uncertainHostFields: [] },
+      referrals: [{ fullName: 'Prueba', phone: '', uncertainFields: ['phone'] }] }),
+    transcribe: async (buffer, mime) => { assert.equal(buffer.length, 100); assert.equal(mime, 'audio/mpeg'); return 'Contenido de grabación para una prueba de TEC.'; },
+    summarize: async () => ({ summary: 'Un resumen', nextSteps: ['Llamar el lunes'] }),
+    notify: async (owner, message) => notices.push({ owner, message })
+  });
+  feature.register(app);
+  const server = app.listen(0, '127.0.0.1');
+  t.after(() => server.close());
+  await new Promise((resolve, reject) => server.once('listening', resolve).once('error', reject));
+  const local = 'http://127.0.0.1:' + server.address().port;
+  const fromLink = text => local + new URL(text.match(/https:\/\/\S+/)[0]).pathname;
+  const auth = { 'x-test-seller': 'a' };
+  const origin = { origin: 'https://totalelitecoaching.com' };
+
+  const photo = fromLink(await feature.photo({ owner: 'a', photo: { mime: 'image/png', buffer: Buffer.from('fake-photo') }, message: 'MM-demo' }));
+  assert.equal((await fetch(photo)).status, 401);
+  assert.equal((await fetch(photo + '/foto', { headers: { 'x-test-seller': 'b' } })).status, 404);
+  assert.match(await (await fetch(photo, { headers: auth })).text(), /Revisar en la foto/);
+  const save = await fetch(photo, {
+    method: 'POST', headers: { ...auth, ...origin, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ rows: [{ exclude: false, cells: ['Corregido', '3125550100', '', '', ''] }] })
+  });
+  assert.equal(save.status, 200);
+  assert.match(await (await fetch(photo, { headers: auth })).text(), /Corregido/);
+  assert.equal(fromLink(await feature.latestPhoto('a')), photo);
+
+  const upload = fromLink(await feature.uploadLink('a'));
+  const body = Buffer.alloc(100, 1);
+  const headers = { ...origin, 'Content-Type': 'audio/mpeg', 'X-TEC-Audio-Permission': 'yes' };
+  assert.equal((await fetch(upload, { method: 'POST', headers: { ...headers, 'X-TEC-Audio-Permission': 'no' }, body })).status, 403);
+  const accepted = await fetch(upload, { method: 'POST', headers, body });
+  assert.equal(accepted.status, 202);
+  const review = local + (await accepted.json()).review;
+  assert.equal((await fetch(upload, { method: 'POST', headers, body })).status, 404);
+  await feature.tick();
+  assert.match(await (await fetch(review, { headers: auth })).text(), /Un resumen/);
+  assert.equal((await fetch(review, { headers: { 'x-test-seller': 'b' } })).status, 404);
+  assert.equal(notices.length, 1);
+  assert.equal(fromLink(notices[0].message), review);
+});

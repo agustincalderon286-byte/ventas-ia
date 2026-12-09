@@ -4,11 +4,14 @@ const api = 'https://api.twilio.com';
 const types = new Set(['audio/ogg', 'audio/mpeg', 'audio/mp4']);
 const failure = () => new Error('WhatsApp media or messaging request failed');
 
-async function readAudio(response) {
+async function readMedia(response, allowed, limit) {
   if (!response.ok || !response.body) throw failure();
   const mime = (response.headers.get('content-type') || '').split(';')[0];
   // WhatsApp may return an octet stream. Only accept real Ogg in that case.
-  if (!types.has(mime) && mime !== 'application/octet-stream') throw failure();
+  if (!allowed.has(mime)) {
+    await response.body.cancel();
+    throw failure();
+  }
   const reader = response.body.getReader();
   const chunks = [];
   let size = 0;
@@ -16,7 +19,7 @@ async function readAudio(response) {
     const { done, value } = await reader.read();
     if (done) break;
     size += value.length;
-    if (size > VOICE_MAX_BYTES) {
+    if (size > limit) {
       await reader.cancel();
       throw failure();
     }
@@ -26,6 +29,9 @@ async function readAudio(response) {
   if (!size || (mime === 'application/octet-stream' && buffer.subarray(0, 4).toString() !== 'OggS')) throw failure();
   return { buffer, mime: mime === 'application/octet-stream' ? 'audio/ogg' : mime };
 }
+
+const audioTypes = new Set([...types, 'application/octet-stream']);
+const imageTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
 export function coachWaInboxTransport(config, { env = process.env, fetcher = fetch, storeAudio } = {}) {
   const authorization = 'Basic ' + Buffer.from(config.accountSid + ':' + config.authToken).toString('base64');
@@ -42,10 +48,22 @@ export function coachWaInboxTransport(config, { env = process.env, fetcher = fet
     return response.json();
   }
 
+  async function download(media) {
+    if (!/^(?:SM|MM)[a-f0-9]{32}$/i.test(media.message) || !/^ME[a-f0-9]{32}$/i.test(media.id)) throw failure();
+    let response = await request(api + accountPath + '/Messages/' + media.message + '/Media/' + media.id);
+    if (response.status >= 300 && response.status < 400) {
+      const url = new URL(response.headers.get('location'));
+      if (url.protocol !== 'https:' || url.port || url.username || url.password ||
+        !/(?:^|\.)(?:twilio\.com|twiliocdn\.com)$/.test(url.hostname)) throw failure();
+      response = await request(url, {}, false);
+    }
+    return response;
+  }
+
   async function speak(text, type, timeout) {
     const region = env.AZURE_SPEECH_REGION;
     if (!env.AZURE_SPEECH_KEY || !/^[a-z0-9]+$/.test(region || '')) return null;
-    const audio = await readAudio(await fetcher('https://' + region + '.tts.speech.microsoft.com/cognitiveservices/v1', {
+    const audio = await readMedia(await fetcher('https://' + region + '.tts.speech.microsoft.com/cognitiveservices/v1', {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(timeout),
       headers: {
         'Ocp-Apim-Subscription-Key': env.AZURE_SPEECH_KEY,
@@ -54,7 +72,7 @@ export function coachWaInboxTransport(config, { env = process.env, fetcher = fet
         'User-Agent': 'TEC-Coach'
       },
       body: jorgeSpeechDocument(speechText(text))
-    }));
+    }), audioTypes, VOICE_MAX_BYTES);
     if (type === 'mp3' && audio.mime !== 'audio/mpeg') throw failure();
     return storeAudio(audio.buffer, type);
   }
@@ -87,16 +105,9 @@ export function coachWaInboxTransport(config, { env = process.env, fetcher = fet
       } catch { return 'webhook-pending'; }
     },
     async audio(media) {
-      if (!/^(?:SM|MM)[a-f0-9]{32}$/i.test(media.message) || !/^ME[a-f0-9]{32}$/i.test(media.id)) throw failure();
-      let response = await request(api + accountPath + '/Messages/' + media.message + '/Media/' + media.id);
-      if (response.status >= 300 && response.status < 400) {
-        const url = new URL(response.headers.get('location'));
-        if (url.protocol !== 'https:' || url.port || url.username || url.password ||
-          !/(?:^|\.)(?:twilio\.com|twiliocdn\.com)$/.test(url.hostname)) throw failure();
-        response = await request(url, {}, false);
-      }
-      return readAudio(response);
+      return readMedia(await download(media), audioTypes, VOICE_MAX_BYTES);
     },
+    async image(media) { return readMedia(await download(media), imageTypes, 2 * 1024 * 1024); },
     async voice(text) { return speak(text, 'ogg', 12000); },
     // La voz de Jorge para la llamada: mp3, con poco tiempo de espera para que Twilio no cuelgue.
     async callVoice(text) { return speak(text, 'mp3', 5000); },

@@ -135,6 +135,13 @@ function reviewExtraction(raw, lowResolution) {
   } };
 }
 
+export async function analyzeCoachReferralImage(photo, { fetchImpl = fetch, apiKey = process.env.OPENAI_API_KEY } = {}) {
+  if (!apiKey) throw new Error('ai_unavailable');
+  const prepared = await prepareReferralDocument(photo);
+  const raw = await extractPhoto(prepared.content, { signal: AbortSignal.timeout(95000), fetchImpl, apiKey });
+  return reviewExtraction(raw, prepared.lowResolution);
+}
+
 export function createCoachReferralPhotoHandler({
   requireActive, fetchImpl = fetch, apiKey = process.env.OPENAI_API_KEY, now = Date.now,
   dailyLimit = 12, timeoutMs = 95000
