@@ -1,5 +1,5 @@
 {
-  "cache": "tec-coach-shell-20261207-fichas3",
+  "cache": "tec-coach-shell-20261208-alta-equipo1",
   "files": {
     "/audiolibros/audio-delivery.js": {
       "versions": [
@@ -33,9 +33,9 @@
     },
     "/coach/app.js": {
       "versions": [
-        "v=20261207-fichas3"
+        "v=20261208-alta-equipo1"
       ],
-      "sha": "18ee1a6e03d3dbf0"
+      "sha": "ec5eb51cb56eb397"
     },
     "/coach/audiobook-reader.js": {
       "versions": [
