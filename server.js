@@ -27,6 +27,7 @@ import { COACH_META_WEBHOOK_PATH, createCoachMetaInboundModel, createCoachMetaWe
 import { createCoachWaInbox, createWaInboxAudio, createWaInboxModels, waInboxConfig } from "./src/coach-wa-inbox.js";
 import { coachWaInboxTransport } from "./src/coach-wa-inbox-transport.js";
 import { coachSmsEnabled, createCoachSmsInbox, createCoachSmsJobs } from "./src/coach-sms-inbox.js";
+import { createCoachSmsResponder } from "./src/coach-sms-media.js";
 import { createCoachWaFiles, createCoachWaFilesModel } from "./src/coach-wa-files.js";
 import { createWaAgent, waAwareSession } from "./src/coach-wa-agent.js";
 import { createCoachCall, spokenAnswer } from "./src/coach-wa-call.js";
@@ -2633,11 +2634,13 @@ coachWaFiles?.register(app);
 const coachCallTransport = waInboxConfigValues.ready ? coachWaInboxTransport(waInboxConfigValues, { storeAudio: waInboxAudio.store }) : null;
 const miCoachSmsEnabled = coachSmsEnabled(process.env, waInboxConfigValues);
 const coachSmsJobs = miCoachSmsEnabled ? createCoachSmsJobs(mongoose) : null;
+const coachSmsVoice = createCoachVoiceProvider({ timeoutMs: 30000 });
 const coachSmsInbox = createCoachSmsInbox({
-  config: waInboxConfigValues, enabled: miCoachSmsEnabled, jobs: coachSmsJobs,
+  config: waInboxConfigValues, enabled: miCoachSmsEnabled, jobs: coachSmsJobs, acceptMedia: true,
   validate: req => validarFirmaTwilioWebhook(req, waInboxConfigValues.authToken),
   caller: coachWaInbox.caller,
-  answer: ({ text, owner }) => miCoachKnowledge({ text, owner, channel: "sms" }),
+  answer: createCoachSmsResponder({ transport: coachCallTransport, files: coachWaFiles,
+    transcribe: (bytes, mime) => coachSmsVoice.transcribe(bytes, mime), knowledge: miCoachKnowledge }),
   send: (to, text) => coachCallTransport.sendSms(to, text)
 });
 coachSmsInbox.register(app);

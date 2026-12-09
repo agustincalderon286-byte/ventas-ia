@@ -3,6 +3,7 @@ import test from 'node:test';
 import { COACH_SMS_WEBHOOK, coachSmsEnabled, createCoachSmsInbox } from '../src/coach-sms-inbox.js';
 import { coachWaInboxTransport } from '../src/coach-wa-inbox-transport.js';
 import { createWaKnowledge } from '../src/coach-wa-knowledge.js';
+import { createCoachSmsResponder } from '../src/coach-sms-media.js';
 
 const config = { ready: true, accountSid: 'AC' + '1'.repeat(32), phone: '12025550111',
   authToken: 'test-token', key: Buffer.alloc(32, 1) };
@@ -10,7 +11,7 @@ const from = '+12025550122';
 const sid = 'SM' + '2'.repeat(32);
 const outboundSid = 'SM' + '3'.repeat(32);
 
-function setup({ sendError, answerError } = {}) {
+function setup({ sendError, answerError, responder } = {}) {
   const jobs = new Map();
   const sent = [];
   let handler;
@@ -18,13 +19,13 @@ function setup({ sendError, answerError } = {}) {
   let reads = 0;
   let now = 1_800_000_000_000;
   const inbox = createCoachSmsInbox({
-    config, enabled: true, now: () => now,
+    config, enabled: true, now: () => now, acceptMedia: Boolean(responder),
     validate: req => req.signed,
     caller: async digits => selectedOwner && digits === from.slice(1) ? { user: { _id: selectedOwner } } : null,
-    answer: async ({ text }) => {
+    answer: async event => {
       reads++;
       if (answerError) throw new Error('model unavailable');
-      return 'Respuesta a: ' + text;
+      return responder ? responder(event) : 'Respuesta a: ' + event.text;
     },
     send: async (to, reply) => {
       sent.push({ to, reply });
@@ -136,4 +137,66 @@ test('la respuesta sale como SMS de la línea del Coach y usa únicamente el cat
   });
   const answer = await knowledge({ text: '¿Qué le digo?', owner: 'seller1', channel: 'sms' });
   assert.equal(await transport.sendSms(from, answer), outboundSid);
+});
+
+test('un MMS de voz AMR sin texto llega al Coach y se responde una sola vez por SMS', async () => {
+  const message = 'MM' + 'a'.repeat(32);
+  const id = 'ME' + 'b'.repeat(32);
+  const frame = Buffer.alloc(13);
+  frame[0] = 4;
+  const amr = Buffer.concat([Buffer.from('#!AMR\n'), ...Array(50).fill(frame)]);
+  const url = 'https://api.twilio.com/2010-04-01/Accounts/' + config.accountSid + '/Messages/' + message + '/Media/' + id;
+  const transport = coachWaInboxTransport(config, {
+    fetcher: async actual => {
+      assert.equal(actual, url);
+      return new Response(amr, { headers: { 'Content-Type': 'audio/amr' } });
+    }
+  });
+  const responder = createCoachSmsResponder({
+    transport,
+    transcribe: async (bytes, mime) => {
+      assert.equal(mime, 'audio/wav');
+      assert.equal(bytes.subarray(0, 4).toString(), 'RIFF');
+      assert.equal(bytes.readUInt32LE(24), 24000);
+      return '¿Cómo presento la licuadora?';
+    },
+    knowledge: async query => {
+      assert.deepEqual(query, { owner: 'seller1', text: '¿Cómo presento la licuadora?', channel: 'sms' });
+      return 'Empieza por preguntar qué prepara normalmente el cliente.';
+    }
+  });
+  const h = setup({ responder });
+  const input = { Body: '', MessageSid: message, NumMedia: '1', MediaContentType0: 'audio/amr', MediaUrl0: url };
+  assert.equal(await h.receive(input, false), 403);
+  assert.equal(await h.receive(input), '<Response/>');
+  await h.receive(input);
+  await h.inbox.tick();
+  await h.inbox.tick();
+  assert.deepEqual(h.sent, [{ to: from, reply: 'Empieza por preguntar qué prepara normalmente el cliente.' }]);
+  assert.equal(h.jobs.get(message).outboundSid, outboundSid);
+  assert.equal(h.jobs.get(message).encrypted, undefined);
+});
+
+test('MMS de foto usa el borrador del vendedor y rechaza adjuntos ajenos o múltiples', async () => {
+  const photo = { mime: 'image/png', buffer: Buffer.from('foto de prueba') };
+  const photoArgs = [];
+  const responder = createCoachSmsResponder({
+    transport: { mmsImage: async media => {
+      assert.equal(media.id, 'ME' + 'b'.repeat(32));
+      return photo;
+    } },
+    files: { photo: async input => { photoArgs.push(input); return { text: 'PDF privado' }; } },
+    knowledge: () => assert.fail('la imagen debe ir al lector de hojas')
+  });
+  const h = setup({ responder });
+  const input = { Body: '', NumMedia: '1', MediaContentType0: 'image/png',
+    MediaUrl0: 'https://api.twilio.com/2010-04-01/Accounts/' + config.accountSid + '/Messages/' + sid + '/Media/ME' + 'b'.repeat(32) };
+  await h.receive({ ...input, MessageSid: 'MM' + 'f'.repeat(32) });
+  await h.receive({ ...input, MessageSid: 'MM' + 'e'.repeat(32), NumMedia: '2' });
+  await h.receive(input);
+  for (let i = 0; i < 3; i++) await h.inbox.tick();
+  assert.deepEqual(photoArgs, [{ owner: 'seller1', photo, message: sid, format: 'private-pdf', source: 'sms' }]);
+  assert.match(h.sent[0].reply, /No pude abrir/);
+  assert.match(h.sent[1].reply, /una sola foto/);
+  assert.equal(h.sent[2].reply, 'PDF privado');
 });

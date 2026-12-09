@@ -30,13 +30,28 @@ function convertAudio(data, format, output = false) {
     child.stdin.end(data);
   });
 }
-export async function decodeChatAudioToPcm(data, mime) {
-  const format = audioFormats.get(mime);
-  if (!format) throw invalid('Usa un audio WebM, M4A, MP3, WAV u Ogg.');
+async function decodeAudioToPcm(data, format) {
   const pcm = await convertAudio(data, format);
   const duration = pcm.length / 48000;
   if (duration < .35 || duration > 90) throw invalid('Graba entre medio segundo y 90 segundos.');
   return pcm;
+}
+export async function decodeChatAudioToPcm(data, mime) {
+  const format = audioFormats.get(mime);
+  if (!format) throw invalid('Usa un audio WebM, M4A, MP3, WAV u Ogg.');
+  return decodeAudioToPcm(data, format);
+}
+
+const mmsAudioFormats = new Map([
+  ...audioFormats,
+  ['audio/amr', 'amr'], ['audio/amr-nb', 'amr'], ['audio/amr-wb', 'amr'],
+  ['audio/3gpp', 'mov'], ['audio/3gpp2', 'mov'], ['audio/vnd.wave', 'wav']
+]);
+// MMS formats vary by carrier and may be transcoded before reaching Twilio.
+export function isMmsAudioType(mime) { return mmsAudioFormats.has(mime) && mime.startsWith('audio/'); }
+export function decodeMmsAudioToPcm(data, mime) {
+  if (!isMmsAudioType(mime)) throw invalid('Este formato de audio MMS no se puede leer.');
+  return decodeAudioToPcm(data, mmsAudioFormats.get(mime));
 }
 export async function prepareChatMedia(raw) {
   const { data, mime, hash } = raw;

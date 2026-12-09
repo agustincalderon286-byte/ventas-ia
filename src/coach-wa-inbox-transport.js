@@ -1,5 +1,6 @@
 import { jorgeSpeechDocument, speechText, VOICE_MAX_BYTES } from './coach-voice.js';
 import { WA_REFERRAL_IMAGE_MAX_BYTES } from './coach-referral-document-image.js';
+import { isMmsAudioType } from './coach-team-chat-media.js';
 
 const api = 'https://api.twilio.com';
 const types = new Set(['audio/ogg', 'audio/mpeg', 'audio/mp4']);
@@ -9,7 +10,7 @@ async function readMedia(response, allowed, limit) {
   if (!response.ok || !response.body) throw failure();
   const mime = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
   // WhatsApp may return an octet stream. Only accept real Ogg in that case.
-  if (!allowed.has(mime)) {
+  if (!allowed(mime)) {
     await response.body.cancel();
     throw failure();
   }
@@ -73,7 +74,7 @@ export function coachWaInboxTransport(config, { env = process.env, fetcher = fet
         'User-Agent': 'TEC-Coach'
       },
       body: jorgeSpeechDocument(speechText(text))
-    }), audioTypes, VOICE_MAX_BYTES);
+    }), mime => audioTypes.has(mime), VOICE_MAX_BYTES);
     if (type === 'mp3' && audio.mime !== 'audio/mpeg') throw failure();
     return storeAudio(audio.buffer, type);
   }
@@ -106,9 +107,14 @@ export function coachWaInboxTransport(config, { env = process.env, fetcher = fet
       } catch { return 'webhook-pending'; }
     },
     async audio(media) {
-      return readMedia(await download(media), audioTypes, VOICE_MAX_BYTES);
+      return readMedia(await download(media), mime => audioTypes.has(mime), VOICE_MAX_BYTES);
     },
-    async image(media) { return readMedia(await download(media), imageTypes, WA_REFERRAL_IMAGE_MAX_BYTES); },
+    async image(media) { return readMedia(await download(media), mime => imageTypes.has(mime), WA_REFERRAL_IMAGE_MAX_BYTES); },
+    async mmsAudio(media) { return readMedia(await download(media), isMmsAudioType, WA_REFERRAL_IMAGE_MAX_BYTES); },
+    async mmsImage(media) {
+      const photo = await readMedia(await download(media), mime => imageTypes.has(mime) || mime === 'image/jpg', WA_REFERRAL_IMAGE_MAX_BYTES);
+      return photo.mime === 'image/jpg' ? { ...photo, mime: 'image/jpeg' } : photo;
+    },
     async voice(text) { return speak(text, 'ogg', 12000); },
     // La voz de Jorge para la llamada: mp3, con poco tiempo de espera para que Twilio no cuelgue.
     async callVoice(text) { return speak(text, 'mp3', 5000); },

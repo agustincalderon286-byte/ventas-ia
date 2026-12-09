@@ -51,6 +51,7 @@ function photoPage(id, { sheet, edits }) {
   return `<p>Compara nombres y teléfonos con el original. Corrige lo que puedas confirmar y excluye los contactos dudosos.</p>
     ${sheet.review.overflow || sheet.review.lowResolution ? '<p class="notice">La foto puede contener filas omitidas o texto poco legible. Revisa toda la hoja.</p>' : ''}
     <details><summary>Ver la foto original</summary><img loading="lazy" alt="Foto original de la hoja" src="${reviewPath(id)}/foto"></details>
+    <p><a href="${reviewPath(id)}/pdf">Descargar hoja en PDF</a></p>
     <form id="contact-review">${rows}
     <label class="confirm"><input type="checkbox" id="contact-confirm"> Revisé las filas que quiero exportar.</label>
     <div class="actions"><button type="button" data-export="save">Guardar revisión</button><button type="button" data-export="csv">CSV</button>
@@ -81,6 +82,9 @@ export function createCoachWaFiles({ model, key, owns, activeBinding, transcribe
   function photoReply(id, format, count) {
     if (format === 'review') return { text: 'Abre tu hoja para corregir los datos. ' + link(id) };
     const advice = Number.isInteger(count) ? 'Leí ' + count + ' contactos. ' : '';
+    if (format === 'private-pdf') return {
+      text: advice + 'Descarga tu hoja con tu cuenta de TEC. Revisa los campos marcados. ' + link(id) + '/pdf'
+    };
     if (format === 'csv') return {
       text: advice + 'Te adjunto el Excel. El CSV está disponible en la revisión privada: ' + link(id),
       attachment: { id, format: 'xlsx' }
@@ -89,8 +93,8 @@ export function createCoachWaFiles({ model, key, owns, activeBinding, transcribe
       attachment: { id, format } };
   }
 
-  async function photo({ owner, photo, message, format = 'pdf' }) {
-    const id = hash('whatsapp-photo:' + owner + ':' + message);
+  async function photo({ owner, photo, message, format = 'pdf', source = 'whatsapp' }) {
+    const id = hash(source + '-photo:' + owner + ':' + message);
     if (await model.exists({ ...usable(id), owner, phase: 'ready' })) return photoReply(id, format);
     const sheet = await analyzePhoto(photo.buffer);
     if (!sheet?.referrals?.length && !sheet?.hostName && !sheet?.hostPhone && !sheet?.header?.clientPhones.length)
@@ -191,12 +195,19 @@ export function createCoachWaFiles({ model, key, owns, activeBinding, transcribe
       const saved = await model.updateOne({ ...query, sealed: doc.sealed }, { $set: { sealed: encrypt(id, { ...original, edits: rows }) } });
       return saved.matchedCount ? res.json({ ok: true }) : res.status(409).json({ error: 'Otra ventana guardó esta hoja. Actualiza para ver la última revisión.' });
     });
-    app.get([base + 'revisar/:id', base + 'revisar/:id/foto'], async (req, res) => {
+    app.get([base + 'revisar/:id', base + 'revisar/:id/foto', base + 'revisar/:id/pdf'], async (req, res) => {
       const owner = await owns(req);
-      if (!owner) return page(res, 'Abre tu cuenta de TEC', '<p>Inicia sesión y vuelve a abrir el enlace de WhatsApp.</p>', 401);
+      if (!owner) return page(res, 'Abre tu cuenta de TEC', '<p><a href="/coach/app/">Inicia sesión</a> y vuelve a abrir el enlace del Coach.</p>', 401);
       const id = req.params.id;
       const doc = ids.test(id) && await model.findOne({ ...usable(id), owner: String(owner) }).lean();
-      if (!doc) return page(res, 'Borrador no disponible', '<p>Comprueba la cuenta o solicita otro enlace en WhatsApp.</p>', 404);
+      if (!doc) return page(res, 'Borrador no disponible', '<p>Comprueba la cuenta o solicita otro enlace al Coach.</p>', 404);
+      if (req.path.endsWith('/pdf')) {
+        if (doc.kind !== 'photo' || doc.phase !== 'ready' || !await activeBinding(owner)) return res.sendStatus(404);
+        const buffer = await buildContactAttachment(read(doc), 'pdf');
+        if (!buffer) return page(res, 'Hoja sin contactos', '<p>Revisa tu hoja para incluir los contactos que quieras descargar.</p>', 404);
+        return res.set({ 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer',
+          'X-Content-Type-Options': 'nosniff' }).attachment(attachmentTypes.pdf.name).send(buffer);
+      }
       if (req.path.endsWith('/foto')) {
         if (doc.kind !== 'photo' || doc.phase !== 'ready') return res.sendStatus(404);
         const match = /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/.exec(read(doc).data);

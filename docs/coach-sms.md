@@ -4,6 +4,8 @@ Este canal atiende preguntas de vendedores con cuenta activa y teléfono vincula
 
 El canal usa la biblioteca de TEC. Las citas, fichas de clientes y cambios de cuenta se consultan desde la app. El identificador del SMS entrante permite rechazar duplicados. La aceptación de Twilio queda registrada con su identificador de salida. Para confirmar entrega, revisar el estado de ese identificador en Twilio.
 
+Los vendedores pueden enviar una foto de la hoja 4 en 14 o una nota de voz por MMS. El servidor valida la firma, el vínculo del vendedor y el identificador del adjunto antes de descargarlo. Las notas de voz se convierten a WAV para transcribirlas y la respuesta sale por SMS. La hoja se devuelve como un enlace al PDF protegido por la sesión del vendedor. El mismo borrador se puede corregir al escribir «Revisar hoja». Los enlaces caducan con el borrador.
+
 ## Activación
 
 1. Confirmar que el registro A2P del servicio de mensajería del número esté verificado. El registro de la línea terminada en 7201 estaba en FAILED con el código 30896. Revisar el flujo de consentimiento, las muestras y los enlaces de privacidad y términos antes de reenviar la solicitud.

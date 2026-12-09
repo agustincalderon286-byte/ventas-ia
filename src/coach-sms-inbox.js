@@ -5,9 +5,20 @@ export const COACH_SMS_WEBHOOK = '/webhooks/coach/sms';
 const phone = /^\+[1-9]\d{6,14}$/;
 const retention = 7 * 24 * 60 * 60 * 1000;
 const replyWindow = 15 * 60 * 1000;
-const leaseTime = 2 * 60 * 1000;
+const leaseTime = 3 * 60 * 1000;
 const carrierKeyword = /^(?:stop(?:all)?|unsubscribe|cancel|end|quit|revoke|optout|start|unstop|yes|help|info|alto|baja|ayuda)$/i;
 const unavailable = 'No pude consultar la biblioteca de TEC en este momento. Inténtalo otra vez.';
+
+function incomingMedia(body, config) {
+  if (!/^[1-9]\d?$/.test(body.NumMedia ?? '')) return null;
+  if (Number(body.NumMedia) !== 1) return { kind: 'multiple' };
+  const prefix = 'https://api.twilio.com/2010-04-01/Accounts/' + config.accountSid + '/Messages/' + body.MessageSid + '/Media/';
+  const mediaId = typeof body.MediaUrl0 === 'string' && body.MediaUrl0.startsWith(prefix) ? body.MediaUrl0.slice(prefix.length) : '';
+  if (!/^ME[a-f0-9]{32}$/i.test(mediaId)) return { kind: 'unsupported' };
+  const mime = typeof body.MediaContentType0 === 'string' ? body.MediaContentType0.toLowerCase().split(';')[0].trim() : '';
+  const kind = mime.startsWith('image/') ? 'image' : mime.startsWith('audio/') ? 'audio' : 'unsupported';
+  return { kind, message: body.MessageSid, id: mediaId };
+}
 
 export function coachSmsEnabled(env, coachLine) {
   return coachLine.ready && env.COACH_SMS_ENABLED === '1';
@@ -23,7 +34,7 @@ export function createCoachSmsJobs(mongoose) {
   return mongoose.models.CoachSmsJob || mongoose.model('CoachSmsJob', job);
 }
 
-export function createCoachSmsInbox({ config, enabled, jobs, validate, caller, answer, send, now = Date.now }) {
+export function createCoachSmsInbox({ config, enabled, jobs, validate, caller, answer, send, acceptMedia = false, now = Date.now }) {
   const line = '+' + config.phone;
   let timer;
   let running = false;
@@ -36,13 +47,14 @@ export function createCoachSmsInbox({ config, enabled, jobs, validate, caller, a
       const from = body.From;
       const sid = body.MessageSid;
       const text = typeof body.Body === 'string' ? body.Body.trim().slice(0, 600) : '';
+      const media = acceptMedia ? incomingMedia(body, config) : null;
       if (typeof from === 'string' && phone.test(from) && from !== line && /^(?:SM|MM)[a-f\d]{32}$/i.test(sid || '') &&
-          !body.OptOutType && text && !carrierKeyword.test(text)) {
+          !body.OptOutType && (text || media) && !carrierKeyword.test(text)) {
         try {
           const who = await caller(from.slice(1));
           if (who) {
             const at = now();
-            const event = { from, owner: String(who.user._id), text };
+            const event = { from, owner: String(who.user._id), text, ...(media && { media }) };
             await jobs.updateOne({ _id: sid }, {
               $setOnInsert: { encrypted: sealToken(JSON.stringify(event), config.key, sid), phase: 'queued',
                 at: new Date(at), expiresAt: new Date(at + retention) }

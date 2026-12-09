@@ -128,6 +128,17 @@ test('foto y grabación tienen revisión privada, cambios persistentes y carga d
   assert.match(strFromU8(parts['xl/worksheets/sheet1.xml']), /Corregido.*3125550100/);
   assert.doesNotMatch(strFromU8(parts['xl/worksheets/sheet1.xml']), />Prueba</);
   assert.equal((await feature.latestPhoto('a', 'csv')).attachment.format, 'xlsx');
+  const privateLink = (await feature.latestPhoto('a', 'private-pdf')).text;
+  const privatePdf = fromLink(privateLink);
+  assert.equal(privatePdf, photo + '/pdf');
+  assert.equal((await fetch(privatePdf)).status, 401);
+  assert.equal((await fetch(privatePdf, { headers: { 'x-test-seller': 'b' } })).status, 404);
+  const pdfReply = await fetch(privatePdf, { headers: auth });
+  assert.equal(pdfReply.status, 200);
+  assert.match(pdfReply.headers.get('cache-control'), /private, no-store/);
+  assert.match(pdfReply.headers.get('content-disposition'), /attachment.*\.pdf/);
+  const privateDocument = await PDFDocument.load(await pdfReply.arrayBuffer());
+  assert.match(privateDocument.getTitle(), /Programa de Regalos 4 en 14/);
 
   const upload = fromLink(await feature.uploadLink('a'));
   const body = Buffer.alloc(100, 1);
@@ -144,6 +155,7 @@ test('foto y grabación tienen revisión privada, cambios persistentes y carga d
   assert.equal(fromLink(notices[0].message), review);
   linked = false;
   assert.equal((await fetch(file)).status, 404);
+  assert.equal((await fetch(privatePdf, { headers: auth })).status, 404);
   linked = true;
   at += 11 * 60 * 1000;
   assert.equal((await fetch(file)).status, 404);
