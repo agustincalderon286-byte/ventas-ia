@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 process.env.NODE_ENV = "test";
 process.env.STRIPE_PRICE_ID_MONTHLY = "price_tec_monthly_test";
 process.env.STRIPE_PRICE_ID_ANNUAL = "price_tec_annual_test";
+process.env.CONTROL_TOWER_ACCESS_EMAILS = "admin-owner@example.test";
 
 const {
   coachTieneAccesoTotal,
@@ -73,6 +74,13 @@ test("el administrador compartido designado conserva su acceso completo", () => 
 
   assert.equal(coachTieneAccesoTotal(leaderUser), true);
   assert.equal(usuarioPuedeVerTorreControl(leaderUser), true);
+});
+
+test("un administrador con cuenta principal puede entrar al Coach sin suscripción", () => {
+  const admin = { email: "admin-owner@example.test", accountType: "owner", subscriptionActive: false };
+  assert.equal(usuarioPuedeVerTorreControl(admin), true);
+  assert.equal(coachTieneAccesoTotal(admin), true);
+  assert.equal(coachTieneAccesoTotal({ ...admin, email: "member@example.test" }), false);
 });
 
 test("una cuenta de prueba normal no recibe acceso a la Torre", () => {

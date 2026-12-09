@@ -4485,18 +4485,6 @@ function coachTieneAccesoDePrueba(email = "") {
   return COACH_TEST_ACCESS_EMAILS.includes(normalizarEmail(email));
 }
 
-function esCoachAdministradorCompartido(userDoc = null) {
-  if (!userDoc?._id || !userDoc.teamOwnerUserId) {
-    return false;
-  }
-
-  return (
-    normalizarCoachAccountType(userDoc.accountType || "owner") === "leader" &&
-    String(userDoc.teamOwnerUserId) !== String(userDoc._id) &&
-    CONTROL_TOWER_ACCESS_EMAILS.includes(normalizarEmail(userDoc.email))
-  );
-}
-
 function usuarioPuedeVerTorreControl(userDoc = null) {
   if (!userDoc) {
     return false;
@@ -4522,7 +4510,7 @@ function coachTieneAccesoTotal(userDoc = null) {
   return (
     Boolean(userDoc.subscriptionActive) ||
     coachTieneAccesoDePrueba(userDoc.email) ||
-    esCoachAdministradorCompartido(userDoc)
+    usuarioPuedeVerTorreControl(userDoc)
   );
 }
 
@@ -4531,7 +4519,7 @@ function coachPuedeIniciarTrial(userDoc = null) {
     return true;
   }
 
-  if (coachTieneAccesoDePrueba(userDoc.email)) {
+  if (coachTieneAccesoDePrueba(userDoc.email) || usuarioPuedeVerTorreControl(userDoc)) {
     return false;
   }
 
@@ -33484,6 +33472,10 @@ app.post("/api/coach/create-checkout-session", async (req, res) => {
 
   if (!auth) {
     return;
+  }
+
+  if (usuarioPuedeVerTorreControl(auth.user)) {
+    return responderCoachError(res, 409, "Tu cuenta de administrador ya tiene acceso al Coach.");
   }
 
   if (coachTieneAccesoTotal(auth.user)) {
