@@ -6,6 +6,7 @@ import { COACH_WA_INBOX_WEBHOOK, createCoachWaInbox, waInboxConfig, waInboxMessa
 import { callReply, inboxReply } from '../src/coach-wa-inbox-actions.js';
 import { connectionsPage } from '../src/coach-connections-page.js';
 import { coachWaInboxTransport } from '../src/coach-wa-inbox-transport.js';
+import { openToken } from '../src/coach-hycite-gmail.js';
 
 const now = Date.parse('2026-11-27T16:00:00Z');
 const key = Buffer.alloc(32, 1);
@@ -188,6 +189,19 @@ test('webhook firmado guarda una versión cifrada, deduplica y no procesa audio 
   assert.equal(checks.length, 2);
   const saved = JSON.stringify([...rows.values()]);
   assert.doesNotMatch(saved, new RegExp(from + '|' + media));
+
+  const linkCode = '0123456789abcdef'.repeat(2);
+  const linkFields = msg({ Body: 'VINCULAR ' + linkCode });
+  const linkSignature = createHmac('sha1', config.authToken)
+    .update(Object.entries(linkFields).sort().flat().join('')).digest('base64');
+  const sendLink = () => fetch(url, { method: 'POST', body: new URLSearchParams(linkFields),
+    headers: { 'X-Twilio-Signature': linkSignature } });
+  assert.equal((await sendLink()).status, 200);
+  assert.equal((await sendLink()).status, 200);
+  assert.equal(rows.size, 2);
+  const events = [...rows].map(([id, row]) => JSON.parse(openToken(row.encrypted, config.key, id)));
+  assert.deepEqual(events.find(event => event.linkProblem), { from, at: now, welcome: false, linkProblem: true });
+  assert.doesNotMatch(JSON.stringify(events), new RegExp(linkCode));
 });
 
 test('Twilio confirma remitente ONLINE y envía notas de voz con MediaUrl', async () => {
@@ -265,8 +279,12 @@ test('vincular mantiene una verificación reciente frente a fallos transitorios 
   let at = now;
   let status = 'online';
   let lookups = 0;
+  const contacts = [];
   const bindings = {
-    async updateOne() { return { upsertedCount: 1 }; },
+    async updateOne(_filter, update) {
+      contacts.push(update.$set.expectedContact);
+      return { upsertedCount: 1 };
+    },
     async exists() { return false; }
   };
   const inbox = createCoachWaInbox({
@@ -284,13 +302,15 @@ test('vincular mantiene una verificación reciente frente a fallos transitorios 
   const server = await new Promise(resolve => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
   t.after(() => server.close());
   const url = 'http://127.0.0.1:' + server.address().port + '/api/coach/conexiones/mi-coach-whatsapp/link';
-  const link = (number = from) => fetch(url, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ phone: '+' + number }) });
+  const link = (number = '+' + from) => fetch(url, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ phone: number }) });
 
-  assert.equal(await (await link(phone)).text(), 'waInboxPersonalPhone');
+  assert.equal(await (await link('+' + phone)).text(), 'waInboxPersonalPhone');
   const first = await link();
   assert.equal(first.status, 303);
   assert.match(first.headers.get('location'), /^https:\/\/wa\.me\/\d+\?text=VINCULAR%20[a-f0-9]{32}$/);
   assert.equal(lookups, 1);
+  assert.equal((await link('(202) 555-0122')).status, 303);
+  assert.equal(contacts[0], contacts[1]);
 
   status = 'transient';
   at += 60_000;

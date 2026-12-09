@@ -173,12 +173,16 @@ export function createCoachWaInbox({ config, bindings, jobs, transport, voice, v
           const linked = code
             ? await bindings.exists({ challenge: hash(code[1].toLowerCase()), expectedContact: contact, until: { $gt: now() } })
             : await bindings.exists({ contact });
-          const id = linked ? hash(config.phone + ':' + event.id) : hash(contact + ':welcome:' + Math.floor(event.at / DAY));
-          const encrypted = sealToken(JSON.stringify(linked ? event : { from: event.from, at: event.at, welcome: true }), config.key, id);
+          const kind = code ? 'link' : 'welcome';
+          const interval = code ? MINUTE : DAY;
+          const id = linked ? hash(config.phone + ':' + event.id) : hash(contact + ':' + kind + ':' + Math.floor(event.at / interval));
+          const message = linked ? event : { from: event.from, at: event.at, welcome: !code, linkProblem: Boolean(code) };
+          const encrypted = sealToken(JSON.stringify(message), config.key, id);
           const queued = await jobs.updateOne({ _id: id }, {
             $setOnInsert: { encrypted, phase: 'queued', at: new Date(event.at), expiresAt: new Date(event.at + DAY) }
           }, { upsert: true });
           if (linked && queued.upsertedCount) console.info('[mi-coach-whatsapp] Seller message queued:', code ? 'link' : event.audio ? 'voice' : 'text');
+          if (code && !linked && queued.upsertedCount) console.info('[mi-coach-whatsapp] Link rejected: no matching code for sender.');
         } catch (error) {
           if (error?.code !== 11000) return res.sendStatus(503);
         }
@@ -195,7 +199,9 @@ export function createCoachWaInbox({ config, bindings, jobs, transport, voice, v
   function registerConnections(app, own, back) {
     app.post(COACH_WA_INBOX_PATH + 'link', own(async (req, res, actor) => {
       if (!seller(actor.email) || !actor.direct) return res.sendStatus(403);
-      const phone = String(req.body.phone || '').trim().replace(/^\+/, '').replace(/[\s()-]/g, '');
+      const input = String(req.body.phone || '').trim();
+      const digits = input.replace(/^\+/, '').replace(/[\s()-]/g, '');
+      const phone = !input.startsWith('+') && /^[2-9]\d{2}[2-9]\d{6}$/.test(digits) ? '1' + digits : digits;
       if (!phonePattern.test(phone)) return back(res, 'waInboxPhone');
       if (phone === config.phone) return back(res, 'waInboxPersonalPhone');
       if (!await checkLine({ cached: true })) return back(res, 'waInboxUnavailable');
@@ -219,6 +225,8 @@ export function createCoachWaInbox({ config, bindings, jobs, transport, voice, v
 
   async function reply(event) {
     if (event.welcome) return { text: 'Hola, soy tu Coach de TEC. Si eres vendedor de TEC, vincula tu WhatsApp en Mis conexiones: ' + connectPage };
+    const linkHelp = 'No se pudo vincular tu WhatsApp. En Mis conexiones, escribe el mismo número desde el que mandaste este mensaje, con el prefijo del país, y genera un código nuevo: ' + connectPage;
+    if (event.linkProblem) return { text: linkHelp };
     const contact = contactOf(event.from);
     const code = /^VINCULAR ([a-f0-9]{32})$/i.exec(event.text);
     if (code) {
@@ -234,7 +242,7 @@ export function createCoachWaInbox({ config, bindings, jobs, transport, voice, v
       } catch (error) {
         if (error?.code !== 11000) throw error;
       }
-      return { text: 'Revisa la vinculación en Mis conexiones: ' + connectPage };
+      return { text: linkHelp };
     }
     const binding = await bindings.findOne({ contact }).lean();
     const user = binding ? await getUser(binding._id) : null;
