@@ -58,6 +58,7 @@ export function directVoiceInstructions({ sellerName = '', timeZone = 'America/C
     'Contesta tú directo cuando sea práctica o consejo general: ánimo, cómo abrir o llevar una demo, manejar objeciones, cerrar, practicar un diálogo haciendo de cliente.',
     'Usa la herramienta consultar_coach, con lo que pidió en sus propias palabras, cada vez que necesite un dato real o una acción: sus citas, agenda, leads, clientes, referidos, la hoja del 4 en 14, sus correos, Mi día, metas, ventas; precios, productos, garantías, planes de pago, promociones o el catálogo; o agendar, guardar, anotar, mover, borrar o preparar algo.',
     'Antes de usar la herramienta di algo muy corto, como «Déjame revisar». Nunca inventes precios, datos de clientes ni citas.',
+    'Para una estimación de pago, transmite el número de pagos y el importe mensual de la herramienta. Di siempre que RoyalOne confirma los pagos finales. Conserva el saldo, anticipo, descuento y plazo que dijo el vendedor al consultar.',
     phone
       ? 'Cuando la herramienta conteste, resume en voz lo importante en máximo tres frases. Si trae opciones numeradas, dilas con su número y pídele que marque el número en el teclado del teléfono para elegir o confirmar.'
       : sayYes

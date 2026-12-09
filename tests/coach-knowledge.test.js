@@ -1,8 +1,28 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { getCoachKnowledgeDirectReply } from '../src/knowledge/coach-knowledge.js';
 import { searchCoachKnowledge as search, buildCoachKnowledgeContext as context, classifyCoachQuestion as classify, isCoachKnowledgeQuestion, getCoachKnowledgeManifest, coachKnowledgeCacheKey, COACH_KNOWLEDGE_VERSION, publishCoachKnowledge, warmCoachKnowledge } from '../src/knowledge/coach-knowledge.js';
 const load = name => JSON.parse(fs.readFileSync(new URL('../src/data/'+name, import.meta.url)));
+
+test('el Coach cotiza los ejemplos de Daniel con el plazo estándar y el aviso de RoyalOne', () => {
+  for (const [question, payment] of [
+    ['¿Me puedes ayudar con el pago mensual de la chocolatera?', '$38.85'],
+    ['¿Me puedes dar el pago mensual de la Power Blender Go?', '$64.80']
+  ]) {
+    const reply = getCoachKnowledgeDirectReply(question);
+    assert.ok(reply.includes('24 pagos mensuales estimados de '+payment));
+    assert.match(reply, /RoyalOne confirma los pagos finales\.$/);
+  }
+  const balance = getCoachKnowledgeDirectReply('Saldo a financiar de $1,000, ¿cuánto queda a seis pagos y a 24 pagos?');
+  assert.match(balance, /6 pagos mensuales estimados de \$182\.00/);
+  assert.match(balance, /24 pagos mensuales estimados de \$56\.40/);
+  assert.doesNotMatch(balance, /impuesto/);
+  assert.match(getCoachKnowledgeDirectReply('¿Cuánto queda la Power Blender Go a seis pagos con $100 de anticipo?'), /\$190\.89/);
+  assert.match(getCoachKnowledgeDirectReply('¿Cuánto sería a 30 pagos?'), /2 a 29/);
+  assert.match(getCoachKnowledgeDirectReply('¿Cuál es la mensualidad de la Power Blender?'), /Qué modelo/);
+  assert.equal(getCoachKnowledgeDirectReply('¿Dónde puedo pagar mi mensualidad?'), '');
+});
 
 test('years and cooking time are not prices; accents and common misspellings work', () => {
   assert.equal(classify('¿Cuántos años de garantía tiene el sartén?').price, false);

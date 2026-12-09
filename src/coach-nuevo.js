@@ -5,6 +5,8 @@
 // Solo para las cuentas de vista previa, en su propia página (/coach/nuevo); el Coach de siempre no cambia.
 import { createHash } from 'node:crypto';
 import { markerPattern } from './coach-agent-tools.js';
+import { COACH_FINANCING_RULE, isFinancingQuestion } from './coach-financing.js';
+import { getCoachKnowledgeDirectReply } from './knowledge/coach-knowledge.js';
 
 // Lo que el Coach nuevo puede usar de las herramientas que ya existen (todas de lectura).
 export const NUEVO_TOOL_NAMES = Object.freeze(['buscar_en_tec', 'buscar_guia_y_lideres', 'consultar_precio', 'leer_mi_dia', 'leer_agenda_hoja', 'consultar_agenda',
@@ -27,7 +29,7 @@ Cómo trabajas:
 - Contesta en español de México, de tú, corto y directo: lo que pidió primero. Sin Markdown, sin encabezados. Una lista corta solo si son varios datos.
 
 Lo que no se negocia:
-- Precios, garantías, políticas y datos de productos solo de la biblioteca de TEC. Si no aparece después de buscar bien, dilo; nunca lo inventes ni lo calcules de memoria. Puedes sumar precios y dar el estimado de TEC (más 10% de impuesto y 5% de envío; mensualidad = 5% del total) diciendo que es estimado.
+- Precios, garantías, políticas y datos de productos solo de la biblioteca de TEC. Si un dato falta, dilo. ${COACH_FINANCING_RULE}
 - Datos de sus clientes, citas y correos solo de sus herramientas. Nunca completes de memoria.
 - Esta versión solo lee: no guardas, no agendas, no envías ni cambias nada. Si te pide hacerlo, dile exactamente qué harías y que por ahora lo haga desde el Coach de siempre.
 - El telemarketing llama a los clientes y confirma las citas; el vendedor no les escribe por WhatsApp; los pedidos van en Royal One. La devolución es de 10 días sin abrir (20 en Nueva York) y hay 3 días hábiles por ley para cancelar. No prometas ingresos.
@@ -77,7 +79,8 @@ export function createCoachNuevo({ run, bindTools, tools, memory, budget, consen
     let spent = null;
     let result;
     try {
-      result = await run({ model, instructions: nuevoInstructions({ name: actor.name, zone, now: new Date(now()), notes }), input, tools: allowedTools, execute,
+      const estimate = isFinancingQuestion(said) ? getCoachKnowledgeDirectReply(said, { history: input.slice(0, -1) }) : '';
+      result = estimate ? { text: estimate, trace: [] } : await run({ model, instructions: nuevoInstructions({ name: actor.name, zone, now: new Date(now()), notes }), input, tools: allowedTools, execute,
         maxSteps: 8, deadlineMs: 120000, maxCallsPerStep: 8, requestTimeoutMs: 50000, onUsage: value => { spent = value; }, onTools });
     } catch (error) {
       log('[coach-nuevo] no terminó el turno: ' + String(error?.message || 'error').slice(0, 80));

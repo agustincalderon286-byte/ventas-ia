@@ -1,3 +1,6 @@
+import { COACH_FINANCING_RULE } from './coach-financing.js';
+import { installmentRates } from '../public/coach/order-calculator.js';
+
 // El Coach que busca por su cuenta (decisión de Agustín, 7-dic-2026; primero solo en su cuenta).
 // Antes, el código decidía con reglas qué parte de la biblioteca veía el modelo: si una regla fallaba (por ejemplo,
 // «olla» dejaba fuera la chocolatera), el modelo nunca veía el dato y decía «no tengo precio verificado».
@@ -23,7 +26,7 @@ export const SEARCH_RULES = [
   'BÚSQUEDA PROPIA: además de los documentos de arriba tienes herramientas para buscar en la biblioteca de TEC.',
   'Si lo que te piden no está completo en los documentos (por ejemplo, piden tres precios y solo ves uno), búscalo tú con buscar_en_tec: un producto por búsqueda, y si no aparece prueba otra palabra, un sinónimo o el código antes de rendirte.',
   'Nunca digas que no tienes un precio, una garantía o un dato sin haberlo buscado al menos dos veces con palabras distintas.',
-  'Los precios solo pueden salir de lo que leíste en los documentos o en tus búsquedas. Puedes sumarlos para un paquete y calcular el estimado (base + 10% de impuesto + 5% de envío; mensualidad = 5% del total), diciendo que es estimado.',
+  'Los precios de catálogo salen de los documentos o de tus búsquedas. ' + COACH_FINANCING_RULE,
   'Para objeciones, cierres, referidos, reclutamiento o un líder (Adrián Olmedo, Alex Dey…), busca con buscar_guia_y_lideres antes de contestar y usa lo que enseñan: la frase lista para decir, quién la enseña y, si hay, el enlace al minuto. Nada de consejos genéricos.',
   'No le cuentes al vendedor cómo buscaste: contesta directo con lo que encontraste.'
 ].join('\n');
@@ -42,7 +45,7 @@ export function moneyIn(text) {
 }
 
 // Lo que se permite decir: los precios leídos, sus sumas (paquetes) y los estimados de la regla de TEC
-// (base + 10% + 5%, y mensualidad del 5%). Todo lo demás es un precio que el modelo no leyó.
+// Incluye los pagos que salen de aplicar la tabla a las bases o a los totales estimados.
 export function allowedAmounts(evidence, asked = '') {
   const base = [...new Set(moneyIn(evidence).filter(n => n > 0))].slice(0, 40);
   const prices = [...new Set(base)].sort((a, b) => b - a).slice(0, 10);
@@ -54,7 +57,9 @@ export function allowedAmounts(evidence, asked = '') {
     sums.add(Math.round(total * 100) / 100);
   }
   const allowed = new Set();
-  for (const value of sums) for (const factor of [1, 1.1, 1.05, 1.15, 0.1, 0.05, 0.15, 1.15 * 0.05, 0.05 * 1.1, 0.05 * 1.05]) allowed.add(value * factor);
+  const factors = [1, 1.1, 1.05, 1.15, 0.1, 0.05, 0.15,
+    ...Object.values(installmentRates).flatMap(rate => [1, 1.05, 1.1, 1.15].map(total => rate * total / 10000))];
+  for (const value of sums) for (const factor of factors) allowed.add(value * factor);
   for (const value of moneyIn(asked)) allowed.add(value);
   return [...allowed];
 }

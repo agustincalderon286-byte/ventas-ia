@@ -25,7 +25,7 @@
       href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;800&family=Space+Grotesk:wght@400;500;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/coach/styles.css?v=20261206-auditoria1" />
+    <link rel="stylesheet" href="/coach/styles.css?v=20261209-plazo1" />
     <link rel="stylesheet" href="/coach/audiobooks.css?v=20261103-readalong1" />
     <link rel="stylesheet" href="/coach/product-models.css?v=20261110-product3d1" />
     <link rel="stylesheet" href="/coach/product-videos.css?v=20261028-recipes1" />
@@ -4792,6 +4792,12 @@
 
             <div id="calculadora-del-pedido" class="order-calc-wrap" data-order-calc-wrap hidden>
               <div class="order-calc" data-order-calc>
+                <label class="order-calc-field">
+                  <span>Plazo de financiamiento</span>
+                  <select data-order-calc-payment-count>
+                    <option value="24" selected>24 pagos mensuales</option>
+                  </select>
+                </label>
                 <div class="order-calc-products" data-order-calc-products></div>
 
                 <div class="order-calc-summary">
@@ -4829,7 +4835,7 @@
                       <strong data-order-calc-summary-discount>$0.00</strong>
                     </div>
                     <div class="order-calc-rollup-item is-highlight">
-                      <span>Balance final</span>
+                      <span>Saldo a financiar</span>
                       <strong data-order-calc-summary-balance>$0.00</strong>
                     </div>
                   </div>
@@ -4852,8 +4858,8 @@
                   <div class="order-calc-summary-actions">
                     <p class="order-calc-validation" id="order-calc-validation" data-order-calc-validation role="alert" hidden></p>
                     <p class="order-calc-summary-note">
-                      Estimación: base + 10% de impuesto + 5% de envío. El pago mensual se estima al 5% del balance;
-                      el semanal es mensual ÷ 4 y el diario es semanal ÷ 7. Los descuentos porcentuales se calculan
+                      Estimación: base + 10% de impuesto + 5% de envío. La mensualidad aplica al saldo el porcentaje del plazo elegido.
+                      Los equivalentes semanal y diario se estiman dividiendo la mensualidad entre 4 y 28, respectivamente. Los descuentos porcentuales se calculan
                       sobre el total bruto, incluso el porcentaje general. El anticipo reduce el balance, no es un descuento.
                       No es una aprobación de crédito ni una cotización final; confirma impuestos, envío y condiciones en RoyalOne.
                     </p>
@@ -5839,7 +5845,7 @@
     <script src="/coach/demo-recorder-panel.js?v=20261028-floating-tools1"></script>
     <script src="/coach/external-tools.js?v=20261029-konverta1"></script>
     <script src="/coach/document-viewer.js?v=20261028-visit-tools2"></script>
-    <script src="/coach/order-calculator.js?v=20261025-native-offline2"></script>
+    <script type="module" src="/coach/order-calculator.js?v=20261209-plazo2"></script>
     <script src="/coach/offline-forms.js?v=20261121-cierredemo2"></script>
     <script src="/coach/pwa-safety.js?v=20261112-phone1"></script>
     <script type="module" src="/coach/property-map.js?v=20261122-enlaces1"></script>
@@ -5872,7 +5878,7 @@
     <script src="/coach/demo-close-chat.js?v=20261126-dosbotones1"></script>
     <script src="/coach/visit-questions.js?v=20261130-visitachat1"></script>
     <script src="/coach/my-day.js?v=20261126-dosbotones1"></script>
-    <script src="/coach/app.js?v=20261208-alta-equipo1"></script>
+    <script src="/coach/app.js?v=20261209-plazo1"></script>
     <script src="/coach/audiobook-reader.js?v=20261103-readalong1"></script>
     <script src="/audiolibros/audio-delivery.js?v=20261112-editorial1"></script>
     <script src="/coach/audiobooks.js?v=20261112-editorial1"></script>

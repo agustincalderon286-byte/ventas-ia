@@ -2482,6 +2482,7 @@ function initOrderCalculator() {
   const summaryDown = root.querySelector("[data-order-calc-down-total]");
   const summaryDescFixed = root.querySelector("[data-order-calc-desc-fixed-total]");
   const summaryDescPercent = root.querySelector("[data-order-calc-desc-percent-total]");
+  const paymentCountInput = root.querySelector("[data-order-calc-payment-count]");
   const totalNode = root.querySelector("[data-order-calc-summary-total]");
   const downNode = root.querySelector("[data-order-calc-summary-down]");
   const discountNode = root.querySelector("[data-order-calc-summary-discount]");
@@ -2499,14 +2500,21 @@ function initOrderCalculator() {
     if (submitContextButton) submitContextButton.disabled = true;
     return;
   }
+  const { calculateOrder, defaultPaymentCount, installmentRates } = window.TecOrderCalculator;
+  if (paymentCountInput) {
+    paymentCountInput.innerHTML = Object.entries(installmentRates).map(([count, rate]) =>
+      `<option value="${count}">${count} pagos mensuales · ${(rate / 100).toFixed(2)}%</option>`).join("");
+    paymentCountInput.value = String(defaultPaymentCount);
+  }
   const numericFields = {
     basePrice: "[data-order-calc-price]", down: "[data-order-calc-down]",
     descFixed: "[data-order-calc-desc-fixed]", descPercent: "[data-order-calc-desc-percent]",
     extraDown: "[data-order-calc-down-total]", extraDescFixed: "[data-order-calc-desc-fixed-total]",
-    extraDescPercent: "[data-order-calc-desc-percent-total]"
+    extraDescPercent: "[data-order-calc-desc-percent-total]", paymentCount: "[data-order-calc-payment-count]"
   };
   const readValue = input => input?.validity?.badInput ? "NaN" : input?.value || "";
-  const getCalculation = () => window.TecOrderCalculator.calculateOrder({
+  const getCalculation = () => calculateOrder({
+    paymentCount: paymentCountInput?.value,
     products: productCards.map(card => ({
       name: card.querySelector("[data-order-calc-name]")?.value || "",
       code: card.dataset.orderCalcCatalogCode || "",
@@ -2857,7 +2865,7 @@ function initOrderCalculator() {
   function recalculate() {
     const result = getCalculation();
     root.dataset.orderCalcValid = String(result.valid);
-    root.querySelectorAll('input[type="number"]').forEach(input => {
+    root.querySelectorAll('input[type="number"], [data-order-calc-payment-count]').forEach(input => {
       input.setCustomValidity("");
       input.removeAttribute("aria-invalid");
       input.removeAttribute("aria-describedby");
@@ -2909,6 +2917,7 @@ function initOrderCalculator() {
   root.querySelectorAll("input").forEach(input => {
     input.addEventListener("input", recalculate);
   });
+  paymentCountInput?.addEventListener("change", recalculate);
 
   productCards.forEach(card => {
     const { nameInput, priceInput, suggestionsNode } = getProductNodes(card);
@@ -3057,6 +3066,7 @@ function initOrderCalculator() {
       delete card.dataset.orderCalcCatalogCode; delete card.dataset.orderCalcCatalogName; clearCatalogVisual(card); hideSuggestions(card); setMatchMessage(card);
     });
     [summaryDown, summaryDescFixed, summaryDescPercent].forEach(input => { if (input) input.value = ""; });
+    if (paymentCountInput) paymentCountInput.value = String(defaultPaymentCount);
     recalculate();
   };
   window.TecDemoCloseTools?.mountCalculator(root);
@@ -15932,7 +15942,9 @@ function buildCoachOrderCalcContext(context = null) {
         .slice(0, ORDER_CALC_PRODUCT_COUNT)
     : [];
 
+  const paymentCount = Number(context.summary?.paymentCount);
   const summary = {
+    ...(Number.isInteger(paymentCount) && paymentCount >= 2 && paymentCount <= 29 && { paymentCount }),
     totalGross: cleanMoney(context.summary?.totalGross),
     totalDown: cleanMoney(context.summary?.totalDown),
     totalDiscount: cleanMoney(context.summary?.totalDiscount),
@@ -15964,6 +15976,7 @@ function buildCoachOrderCalcContext(context = null) {
       totalDown: summary.totalDown,
       totalDiscount: summary.totalDiscount,
       balanceFinal: summary.balanceFinal,
+      paymentCount: summary.paymentCount,
       monthly: summary.monthly,
       weekly: summary.weekly,
       daily: summary.daily
@@ -16003,7 +16016,9 @@ function buildCoachOrderCalcReply(context = null) {
     `Escenario de pago listo para Coach.`,
     `Productos: ${productCopy}.`,
     `Balance final ${formatMoney(safeContext.summary.balanceFinal)}.`,
-    `Semanal ${formatMoney(safeContext.summary.weekly)}.`,
+    safeContext.summary.paymentCount
+      ? `${safeContext.summary.paymentCount} pagos mensuales de ${formatMoney(safeContext.summary.monthly)}.`
+      : `Mensual ${formatMoney(safeContext.summary.monthly)}.`,
     "Si sale objecion por precio, el Coach ya puede responder con estos numeros."
   ].join(" ");
 }
@@ -16016,10 +16031,11 @@ function renderActiveCoachOrderCalcContext(context = null) {
   const productCopy = safeContext?.products?.length
     ? safeContext.products.map(product => product.name || product.code || `Producto ${product.slot}`).join(", ")
     : "";
+  const monthlyLabel = safeContext?.summary?.paymentCount
+    ? `${safeContext.summary.paymentCount} pagos de`
+    : "Mensual";
   const summaryCopy = hasContext
-    ? `${productCopy || "Escenario listo"} · Balance ${formatMoney(safeContext.summary.balanceFinal)} · Semanal ${formatMoney(
-        safeContext.summary.weekly
-      )}.`
+    ? `${productCopy || "Escenario listo"} · Saldo ${formatMoney(safeContext.summary.balanceFinal)} · ${monthlyLabel} ${formatMoney(safeContext.summary.monthly)}.`
     : defaultCopy;
   const noteCopy = isDirty
     ? "Cambiaste los numeros. Presiona actualizar para pasar este nuevo escenario al Coach."

@@ -2,22 +2,35 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
+import { calculateOrder as calculate, orderCalculator } from "../public/coach/order-calculator.js";
 
-const helper = fs.readFileSync(new URL("../public/coach/order-calculator.js", import.meta.url), "utf8");
 const app = fs.readFileSync(new URL("../public/coach/app.js", import.meta.url), "utf8");
 const html = fs.readFileSync(new URL("../private/coach-app.html", import.meta.url), "utf8");
 const worker = fs.readFileSync(new URL("../public/coach/sw.js", import.meta.url), "utf8");
-const context = vm.createContext({ window: {} });
-vm.runInContext(helper, context);
-const calculate = input => JSON.parse(JSON.stringify(context.window.TecOrderCalculator.calculateOrder(input)));
 
-test("valid order keeps the existing estimate formulas and separates discounts from down payment", () => {
+test("24 monthly payments are the default after discounts and down payment", () => {
   const result = calculate({ products: [{ basePrice: "1000", down: "200", descPercent: "10" }] });
   assert.equal(result.valid, true);
   assert.deepEqual(result.products[0], { slot: 1, name: "", code: "", basePrice: 1000, tax: 100, shipping: 50,
-    grossTotal: 1150, downPayment: 200, discountAmount: 115, balance: 835, monthly: 41.75, weekly: 10.44, daily: 1.49 });
+    grossTotal: 1150, downPayment: 200, discountAmount: 115, balance: 835, monthly: 47.09, weekly: 11.77, daily: 1.68 });
   assert.equal(result.summary.balanceFinal, 835);
   assert.equal(result.summary.totalDiscount, 115);
+  assert.equal(result.summary.paymentCount, 24);
+});
+
+test("every term from 2 to 29 uses the supplied percentage of the financed balance", () => {
+  const products = [{ basePrice: 1000, down: 150 }];
+  const payments = [519.30, 350.60, 266.30, 215.70, 182, 158, 140, 126, 114.80, 105.60, 98, 91.50, 86, 81.30,
+    77.10, 73.40, 70.20, 67.30, 64.60, 62.30, 60.10, 58.20, 56.40, 54.80, 53.30, 51.90, 50.60, 50];
+  payments.forEach((monthly, index) => {
+    const result = calculate({ products, paymentCount: index + 2 });
+    assert.equal(result.summary.balanceFinal, 1000);
+    assert.equal(result.summary.monthly, monthly);
+    assert.equal(result.products[0].monthly, monthly);
+  });
+  for (const paymentCount of [1, 30, 12.5, "", "abc"]) {
+    assert.equal(calculate({ products, paymentCount }).valid, false);
+  }
 });
 
 test("individual and general discounts use gross, with all down payments counted once", () => {
@@ -103,7 +116,7 @@ function uiHarness({ loadHelper = true } = {}) {
       querySelectorAll: () => ['name','price','down','desc-fixed','desc-percent'].map(key=>nodes[`[data-order-calc-${key}]`]) };
   });
   const nodes = Object.fromEntries(["down-total", "desc-fixed-total", "desc-percent-total", "summary-total", "summary-down", "summary-discount",
-    "summary-balance", "summary-monthly", "summary-weekly", "summary-daily", "submit-context", "validation"].map(key => [`[data-order-calc-${key}]`, element()]));
+    "summary-balance", "summary-monthly", "summary-weekly", "summary-daily", "payment-count", "submit-context", "validation"].map(key => [`[data-order-calc-${key}]`, element()]));
   nodes["[data-order-calc-products]"] = { children: cards };
   const numeric = [...cards.flatMap(card => ["price", "down", "desc-fixed", "desc-percent"].map(key => card.nodes[`[data-order-calc-${key}]`])),
     ...["down-total", "desc-fixed-total", "desc-percent-total"].map(key => nodes[`[data-order-calc-${key}]`])];
@@ -118,7 +131,7 @@ function uiHarness({ loadHelper = true } = {}) {
     setActiveCoachOrderCalcContext: value => { active = value; }, registerCoachDemoEvent() {}, addCoachMessage() {},
     buildCoachOrderCalcReply: () => "", ORDER_CALC_PRODUCT_COUNT: 3, clearTimeout,
     normalizeCatalogLookupText: value => value.toLowerCase(), searchTecProductCatalog: async () => [] });
-  if (loadHelper) vm.runInContext(helper, ctx);
+  if (loadHelper) win.TecOrderCalculator = orderCalculator;
   vm.runInContext(app.slice(app.indexOf("function initOrderCalculator()"), app.indexOf("function createDecisionToolRow(")) + "\ninitOrderCalculator();", ctx);
   return { root, cards, nodes, input(index, field, value, badInput = false) {
     const node = cards[index].nodes[`[data-order-calc-${field}]`];
@@ -161,6 +174,24 @@ test("missing calculator dependency explains recovery and never shares unvalidat
   assert.equal(h.nodes["[data-order-calc-validation]"].hidden, false);
   assert.match(h.nodes["[data-order-calc-validation]"].textContent, /con conexión/);
   assert.equal(h.active, null);
+});
+
+test("changing the payment term recalculates both the order and the scenario sent to Coach", () => {
+  const h = uiHarness();
+  const field = h.nodes["[data-order-calc-payment-count]"];
+  h.input(0, "price", "1000");
+  h.input(0, "down", "150");
+  assert.equal(field.value, "24");
+  assert.equal(h.nodes["[data-order-calc-summary-monthly]"].textContent, "$56.40");
+  field.value = "6";
+  field.listeners.change();
+  assert.equal(h.nodes["[data-order-calc-summary-monthly]"].textContent, "$182.00");
+  assert.equal(h.cards[0].nodes["[data-order-calc-monthly]"].textContent, "$182.00");
+  h.nodes["[data-order-calc-submit-context]"].listeners.click();
+  assert.equal(h.active.summary.paymentCount, 6);
+  assert.equal(h.active.summary.monthly, 182);
+  h.root.resetForNewClient();
+  assert.equal(field.value, "24");
 });
 
 test("survey products keep their slots and selected catalog price; new client clears all totals", () => {

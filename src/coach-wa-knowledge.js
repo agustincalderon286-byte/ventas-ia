@@ -1,7 +1,8 @@
 // Lo que el Coach sabe de productos (catálogo, precios, planes, garantías, demo, objeciones) para «Mi Coach en WhatsApp»
 // y la llamada. El agente de conexiones solo usa calendario, hoja y correo: cuando la pregunta no es de esos datos la pasa
 // al Coach («pasar_al_coach»), y en la web la contesta el chat. Aquí la contesta este módulo con el mismo contexto del chat.
-import { COACH_CONSULTATION_PROMPT } from './knowledge/coach-knowledge.js';
+import { COACH_CONSULTATION_PROMPT, getCoachKnowledgeDirectReply } from './knowledge/coach-knowledge.js';
+import { isFinancingQuestion } from './coach-financing.js';
 import { TEC_CHAT_MODEL } from './tec-chat-model.js';
 
 const MAX_CONTEXT = 12_000;
@@ -18,7 +19,7 @@ const smsRules = 'Respondes al vendedor por SMS como su Coach de TEC. Contesta e
   'Si pide citas, datos de clientes, conectar cuentas o realizar una acción, remítelo a la app de TEC.';
 // Preguntas del catálogo: van directo al Coach, sin pasar antes por el agente de conexiones.
 const productQuestion = /\b(?:precios?|cuesta|cuestan|costo|vale|valen|garantias?|devolucion(?:es)?|ollas?|sarten(?:es)?|filtros?|purificador|power ?blender|licuadora|cuchillos?|extractor|royal prestige|accesorios?|financiamiento|mensualidad(?:es)?|enganche|recetas?|objecion(?:es)?|esta (?:muy )?caro)\b/;
-export const isProductQuestion = text => productQuestion.test(String(text || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase());
+export const isProductQuestion = text => isFinancingQuestion(text) || productQuestion.test(String(text || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase());
 
 // knowledge(pregunta, historial) → texto de contexto (construirContextoEstaticoCoach del servidor).
 // Por teléfono y por SMS se usan respuestas más cortas.
@@ -26,6 +27,10 @@ export function createWaKnowledge({ knowledge, env = process.env, fetcher = fetc
   const used = new Map();
   return async function ask({ text, owner = '', history = [], channel = 'whatsapp' }) {
     const question = String(text || '').trim().slice(0, 600);
+    if (isFinancingQuestion(question)) {
+      const estimate = getCoachKnowledgeDirectReply(question, { history });
+      if (estimate) return estimate;
+    }
     if (!env.OPENAI_API_KEY || !question) return null;
     const day = new Date(now()).toISOString().slice(0, 10);
     for (const name of used.keys()) if (!name.endsWith(':' + day)) used.delete(name);

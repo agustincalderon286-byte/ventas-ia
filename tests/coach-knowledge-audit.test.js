@@ -32,11 +32,12 @@ test('cancelar una compra explica los 3 días hábiles; cancelar una cita sigue 
   assert.match(COACH_CONSULTATION_PROMPT, /nunca digas que solo puede cancelar si no abrió el producto/);
 });
 
-test('las formas oficiales de pagar la cuenta llegan al Coach; la mensualidad del 5% se queda', () => {
+test('las formas oficiales de pagar la cuenta llegan al Coach; los pagos estimados usan la tabla de TEC', () => {
   const result = searchCoachKnowledge('¿Cómo pago mi cuenta por Western Union?');
   assert.ok(result.records.length && result.records.every(r => r.kind === 'payment'));
   assert.match(buildCoachKnowledgeContext('¿Cómo pago mi cuenta por Western Union?'), /Opciones de pago Royal Prestige[\s\S]*HYCITE/);
-  assert.match(COACH_CONSULTATION_PROMPT, /mensualidad estimada = 5% del total/);
+  assert.match(COACH_CONSULTATION_PROMPT, /24=5\.64%/);
+  assert.match(COACH_CONSULTATION_PROMPT, /RoyalOne confirma los pagos finales/);
   assert.match(COACH_CONSULTATION_PROMPT, /pagado en su totalidad y cuenta al corriente/);
 });
 

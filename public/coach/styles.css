@@ -4432,7 +4432,8 @@ html[data-coach-portal-mode="telemarketing"] .coach-shell {
   line-height: 1.4;
 }
 
-.order-calc-field input {
+.order-calc-field input,
+.order-calc-field select {
   width: 100%;
   min-height: 48px;
   padding: 0 14px;
@@ -4447,7 +4448,8 @@ html[data-coach-portal-mode="telemarketing"] .coach-shell {
   color: var(--muted);
 }
 
-.order-calc-field input:focus {
+.order-calc-field input:focus,
+.order-calc-field select:focus {
   outline: none;
   border-color: rgba(215, 38, 69, 0.36);
   box-shadow: 0 0 0 3px rgba(215, 38, 69, 0.12);

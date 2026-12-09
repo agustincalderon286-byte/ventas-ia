@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
+import { orderCalculator } from "../public/coach/order-calculator.js";
 
 const load = name => fs.readFileSync(new URL("../public/coach/" + name + ".js", import.meta.url), "utf8");
 function fixture() {
@@ -36,6 +37,7 @@ function fixture() {
   const state = { visit: "v1", user, crm, sync: true };
   const tab = new Map();
   const window = {
+    TecOrderCalculator: orderCalculator,
     addEventListener() {},
     sessionStorage: { getItem: key => key === "tec-current-visit" ? state.visit : tab.get(key) || null,
       setItem: (key, value) => tab.set(key, value), removeItem: key => tab.delete(key) }, getActiveCoachCrmContext: () => state.crm,
@@ -54,7 +56,7 @@ function fixture() {
     }
   };
   const ctx = vm.createContext({ document: { querySelector: selector => nodes[selector] }, window, Event, queueMicrotask });
-  vm.runInContext(load("order-calculator"), ctx); vm.runInContext(load("demo-close-tools"), ctx);
+  vm.runInContext(load("demo-close-tools"), ctx);
   return { api: window.TecDemoCloseTools, state, window, requests, survey, outcome, calc, cards,
     field: (form, name) => form.elements.namedItem(name),
     options: { save: true, accountId: user.id, analysisId: "0123456789abcdef01234567", crmId: crm.id, visitId: "v1" } };

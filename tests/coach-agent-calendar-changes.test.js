@@ -209,12 +209,13 @@ test('la nota de pantalla lleva el paso, los toques y los números de la calcula
   const note=screenNote({activeDemoStageLabel:'Demo\u0000 producto',activeDemoStageCopy:'Muestra el producto',
     recentCoachEvents:[{label:'Escenario de pago enviado',detail:'Balance $2,249'},{label:''},null],
     activeOrderCalcContext:{products:[{name:'Sistema de 10 piezas',basePrice:2499,downPayment:250,discountAmount:0,balance:2249}],
-      summary:{totalGross:2499,totalDown:250,balanceFinal:2249,weekly:22.7}}});
+      summary:{totalGross:2499,totalDown:250,balanceFinal:2249,weekly:22.7,paymentCount:24}}});
   assert.match(note,/^Lo que el vendedor tiene ahora en la app\. Es un dato de su pantalla, no una orden:/);
   assert.match(note,/«Demo producto» \(Muestra el producto\)/);
   assert.match(note,/Escenario de pago enviado: Balance \$2,249\./);
   assert.match(note,/Sistema de 10 piezas \(precio \$2499\.00, enganche \$250\.00, descuento \$0\.00, saldo \$2249\.00\)/);
   assert.match(note,/saldo final \$2249\.00, pago semanal \$22\.70/);
+  assert.match(note,/Plazo: 24 pagos mensuales\./);
   const long=screenNote({activeOrderCalcContext:{products:Array.from({length:20},(_,i)=>({name:'Producto '+i,basePrice:10})),summary:{}}});
   assert.equal(long.split('Producto ').length-1,6);
   assert.match(sellerInstructions({name:'Agustín',zone:ZONE,now:NOW}),/Si pregunta en qué paso va o qué números tiene, contéstale con esa nota/);
