@@ -131,6 +131,14 @@ export function coachWaInboxTransport(config, { env = process.env, fetcher = fet
       if (mediaUrl) form.set('MediaUrl', mediaUrl);
       else form.set('Body', text.slice(0, 1600));
       await json(await request(api + accountPath + '/Messages.json', { method: 'POST', body: form }));
+    },
+    async sendSms(to, text) {
+      const form = new URLSearchParams({ From: '+' + config.phone, To: to,
+        Body: 'TEC Coach: ' + Array.from(text).slice(0, 400).join('') + '\nPara dejar de recibir SMS, responde STOP.',
+        ValidityPeriod: '300' });
+      const message = await json(await request(api + accountPath + '/Messages.json', { method: 'POST', body: form }));
+      if (!/^(?:SM|MM)[a-f\d]{32}$/i.test(message.sid || '')) throw failure();
+      return message.sid;
     }
   };
 }

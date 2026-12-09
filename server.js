@@ -26,6 +26,7 @@ import { createFollowupStore } from "./src/coach-followup-store.js";
 import { COACH_META_WEBHOOK_PATH, createCoachMetaInboundModel, createCoachMetaWebhook } from "./src/coach-meta-webhook.js";
 import { createCoachWaInbox, createWaInboxAudio, createWaInboxModels, waInboxConfig } from "./src/coach-wa-inbox.js";
 import { coachWaInboxTransport } from "./src/coach-wa-inbox-transport.js";
+import { coachSmsEnabled, createCoachSmsInbox, createCoachSmsJobs } from "./src/coach-sms-inbox.js";
 import { createWaAgent, waAwareSession } from "./src/coach-wa-agent.js";
 import { createCoachCall, spokenAnswer } from "./src/coach-wa-call.js";
 import { createWaKnowledge } from "./src/coach-wa-knowledge.js";
@@ -2585,6 +2586,7 @@ const coachPreviewAllowed = email => coachInPreview(personalConnectionsConfig, n
 const waInboxConfigValues = waInboxConfig(process.env, personalConnectionsConfig.key);
 const waInboxModels = waInboxConfigValues.ready ? createWaInboxModels(mongoose) : {};
 const waInboxAudio = waInboxConfigValues.ready ? createWaInboxAudio({ model: waInboxModels.audio, key: waInboxConfigValues.key }) : null;
+const miCoachKnowledge = waInboxConfigValues.ready ? createWaKnowledge({ knowledge: construirContextoEstaticoCoach }) : null;
 const coachWaInbox = createCoachWaInbox({
   config: waInboxConfigValues, ...waInboxModels,
   transport: waInboxConfigValues.ready ? coachWaInboxTransport(waInboxConfigValues, { storeAudio: waInboxAudio.store }) : null,
@@ -2599,7 +2601,7 @@ const coachWaInbox = createCoachWaInbox({
   // Same Coach agent as the web chat; proposals are confirmed by the seller with «1» or «sí».
   agent: waInboxConfigValues.ready ? createWaAgent({ runAgent: () => runCoachConnectedAgent, key: waInboxConfigValues.key }) : null,
   // Lo que el agente pasa al Coach (precios, garantías, productos) se contesta con el mismo contexto del chat del Coach.
-  coach: waInboxConfigValues.ready ? createWaKnowledge({ knowledge: construirContextoEstaticoCoach }) : null,
+  coach: miCoachKnowledge,
   latestDemo: ownerUserId => CoachDemoAnalysis.findOne({ ownerUserId, status: "completed" })
     .sort({ startedAt: -1 }).select("autoCloseReceipt visitQuestions").lean()
 });
@@ -2608,6 +2610,16 @@ waInboxAudio?.register(app);
 // Llamada a Jorge en el mismo número: solo vendedores vinculados con número verificado por el operador.
 // The voice webhook carries no ?token=, so only Twilio's signature is checked here.
 const coachCallTransport = waInboxConfigValues.ready ? coachWaInboxTransport(waInboxConfigValues, { storeAudio: waInboxAudio.store }) : null;
+const miCoachSmsEnabled = coachSmsEnabled(process.env, waInboxConfigValues);
+const coachSmsJobs = miCoachSmsEnabled ? createCoachSmsJobs(mongoose) : null;
+const coachSmsInbox = createCoachSmsInbox({
+  config: waInboxConfigValues, enabled: miCoachSmsEnabled, jobs: coachSmsJobs,
+  validate: req => validarFirmaTwilioWebhook(req, waInboxConfigValues.authToken),
+  caller: coachWaInbox.caller,
+  answer: ({ text, owner }) => miCoachKnowledge({ text, owner, channel: "sms" }),
+  send: (to, text) => coachCallTransport.sendSms(to, text)
+});
+coachSmsInbox.register(app);
 let coachCallLive = false;
 const coachCall = createCoachCall({
   config: waInboxConfigValues, inbox: coachWaInbox,
@@ -35858,6 +35870,7 @@ async function iniciarServidor() {
     await coachTeamPush.initialize();
     await coachDayPush.initialize();
     await Promise.all(Object.values(waInboxModels).map(model => model.init()));
+    if (coachSmsJobs) await coachSmsJobs.init();
     console.log("MongoDB Atlas conectado");
     // La memoria rápida se conecta al arrancar (y lo anota en el registro); si no responde, TEC sigue sin ella.
     void iniciarRedis().then(client => { if (REDIS_URL && !client?.isReady) console.warn("Memoria rápida (Key Value de Render) todavía sin conexión; TEC sigue sin ella."); });
@@ -35878,6 +35891,7 @@ async function iniciarServidor() {
     coachTeamPush.start();
     coachDayPush.start();
     coachWaInbox.start();
+    coachSmsInbox.start();
     // Cada 10 minutos revisa a quién ya le tocan las 7:30 (una revisión por vendedor al día).
     const coachWorkTimer = setInterval(() => { revisarTrabajoDelCoach().catch(() => console.warn("[coach-trabajo] Vuelta pendiente")); }, 10 * 60 * 1000);
     coachWorkTimer.unref();
@@ -35890,8 +35904,8 @@ async function iniciarServidor() {
       if (coachCallLive) console.info("[mi-coach-llamada] Live audio ready");
     }
     installGracefulShutdown({ server, setDraining: () => { serverDraining = true; },
-      stopWorker: () => { clearInterval(followupTimer); clearInterval(chatPurgeTimer); clearInterval(recoveryTimer); coachTeamPush.stop(); coachDayPush.stop(); teamChatWorker.stop(); coachWaInbox.stop(); clearInterval(coachAsyncJobWorkerInterval); clearTimeout(coachAsyncJobWakeTimer); },
-      workerBusy: () => expiringFollowups || purgingChats || recoveryService.busy() || coachAsyncJobWorkerRunning || teamChatWorker.busy() || coachTeamPush.busy() || coachWaInbox.busy(), disconnect: () => mongoose.disconnect() });
+      stopWorker: () => { clearInterval(followupTimer); clearInterval(chatPurgeTimer); clearInterval(recoveryTimer); coachTeamPush.stop(); coachDayPush.stop(); teamChatWorker.stop(); coachWaInbox.stop(); coachSmsInbox.stop(); clearInterval(coachAsyncJobWorkerInterval); clearTimeout(coachAsyncJobWakeTimer); },
+      workerBusy: () => expiringFollowups || purgingChats || recoveryService.busy() || coachAsyncJobWorkerRunning || teamChatWorker.busy() || coachTeamPush.busy() || coachWaInbox.busy() || coachSmsInbox.busy(), disconnect: () => mongoose.disconnect() });
   } catch (error) {
     console.error("Error conectando MongoDB Atlas:", error.message);
     process.exit(1);

@@ -1,0 +1,29 @@
+# SMS de TEC Coach
+
+Este canal atiende preguntas de vendedores con cuenta activa y teléfono vinculado en Mis conexiones. El vendedor inicia cada intercambio con un SMS al número que ya usa para llamar a TEC Coach. El mismo número devuelve una respuesta breve sobre catálogo, presentaciones o ventas.
+
+El canal usa la biblioteca de TEC. Las citas, fichas de clientes y cambios de cuenta se consultan desde la app. El identificador del SMS entrante permite rechazar duplicados. La aceptación de Twilio queda registrada con su identificador de salida. Para confirmar entrega, revisar el estado de ese identificador en Twilio.
+
+## Activación
+
+1. Confirmar que el registro A2P del servicio de mensajería del número esté verificado. El registro de la línea terminada en 7201 estaba en FAILED con el código 30896. Revisar el flujo de consentimiento, las muestras y los enlaces de privacidad y términos antes de reenviar la solicitud.
+2. Activar `COACH_SMS_ENABLED=1` en el servidor existente, con la misma cuenta y línea Twilio que usa Mi Coach. Comprobar la salud del despliegue.
+3. En la configuración de mensajería de esa línea, apuntar el método POST a `https://cmwf-crm-api.onrender.com/webhooks/coach/sms`. Registrar la URL y el método anteriores para poder restaurarlos. Revisar las respuestas a HELP y las bajas por STOP en el servicio de mensajería.
+4. Desde el móvil de un vendedor vinculado, enviar «¿Qué le digo a un cliente cuando dice que está caro?». Confirmar que llega una sola respuesta identificada como TEC Coach, que el número emisor es el mismo y que Twilio informa la entrega.
+
+## Texto para revisar antes de reenviar el registro
+
+**Campaign description**
+
+TEC Coach provides conversational support to active TEC sellers. Sellers link their mobile number in their own TEC account and can then text the existing TEC Coach number with a sales, presentation, or catalog question. TEC Coach replies to that individual question from the same number. This SMS program sends no promotional blasts, reminders, or subscription messages.
+
+**How sellers consent**
+
+Sellers open Mis conexiones in their TEC account and link their own mobile number. Phone linking verifies eligibility and does not initiate SMS. A seller chooses to start the SMS conversation by sending their question from that linked number to TEC Coach. The original inbound message documents consent to that direct reply. Every Coach reply identifies TEC Coach and explains how to stop receiving SMS by replying STOP. Message frequency depends on the questions the seller sends. Message and data rates may apply.
+
+Attach the actual seller instructions, public program terms and privacy policy, and the messaging service’s observed HELP response to the submission. The program description is a draft until those details are confirmed.
+
+**Sample replies**
+
+- TEC Coach: Si te dicen que está caro, pregúntales qué están comparando y vuelve a lo que querían resolver. Para dejar de recibir SMS, responde STOP.
+- TEC Coach: Para revisar la garantía, dime el nombre y el modelo exacto del producto. Para dejar de recibir SMS, responde STOP.
