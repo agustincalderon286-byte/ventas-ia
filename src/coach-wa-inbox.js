@@ -6,6 +6,7 @@ import { APPOINTMENT_REFUSAL, callReply, FIXED_HELP, inboxReply } from './coach-
 import { splitMessage } from './coach-wa-agent.js';
 import { isProductQuestion } from './coach-wa-knowledge.js';
 import { coachWaResource } from './coach-wa-resources.js';
+import { contactAttachmentFormat } from './coach-wa-contact-attachment.js';
 
 export const COACH_WA_INBOX_WEBHOOK = '/webhooks/twilio/whatsapp';
 const mediaPath = '/webhooks/coach/whatsapp-audio/';
@@ -249,7 +250,7 @@ export function createCoachWaInbox({ config, bindings, jobs, transport, voice, v
         return done({ text: 'No pude descargar la foto de WhatsApp. Puedes reenviar la misma imagen.' });
       }
       try {
-        return done({ text: await media.photo({ owner: binding._id, photo, message: event.id }) });
+        return done(await media.photo({ owner: binding._id, photo, message: event.id, format: contactAttachmentFormat(foldPhrase(event.text)) }));
       } catch (error) {
         if (error?.code === 'invalid_referral_photo') return done({ text: 'Abrió la descarga, pero no pude decodificar la foto. Prueba enviarla como JPG o PNG.' });
         console.warn('[mi-coach-whatsapp] Could not finish referral photo recognition or save its draft.');
@@ -275,9 +276,14 @@ export function createCoachWaInbox({ config, bindings, jobs, transport, voice, v
     if (media && /\b(subir|cargar|analiz\w*|proces\w*|transcrib\w*|pasa\w*|manda\w*)\b.*\b(grabacion|demo|junta|audio grabado)\b/i.test(phrase) && !/\b(no quiero|no subas|no analices|no mandes)\b/.test(phrase)) {
       return done({ text: await media.uploadLink(binding._id), speech: 'Te dejo por escrito un enlace para subir tu grabación.', detailed: true });
     }
-    if (media && /\b(pdf|excel|csv)\b/.test(phrase) && /\b(hoja|referidos|boletas|foto|lista|formato|excel|csv)\b/.test(phrase) && !/\b(catalogo|presentacion|garantia|manual)\b/.test(phrase)) {
-      const draft = await media.latestPhoto(binding._id);
-      if (draft) return done({ text: draft, speech: 'Te dejo por escrito el enlace a tu hoja.', detailed: true });
+    const reviewPhoto = /^(?:quiero\s+)?(?:revisa\w*|corrige\w*|edita\w*)\s+(?:(?:mi|la|esta|esa|ultima)\s+)*(?:hoja|foto|lista|referidos)\b/.test(phrase);
+    const requestFile = /\b(?:pdf|excel|xlsx|csv|adjunt\w*)\b/.test(phrase) ||
+      /\b(?:manda\w*|pasa\w*|envia\w*|dame|quiero|necesito)\b.*\b(?:archivo|hoja|lista)\b/.test(phrase);
+    if (media && (reviewPhoto || requestFile) && !coachWaResource(text) &&
+        !/\b(?:garantia|manual|factura|contrato|mi dia|agenda|lista de llamadas)\b/.test(phrase)) {
+      const draft = await media.latestPhoto(binding._id, reviewPhoto ? 'review' : contactAttachmentFormat(phrase));
+      if (draft) return done({ ...draft, speech: 'Te dejo la respuesta por escrito.', detailed: true });
+      return done({ text: 'No encontré una hoja reciente. Envíame la foto y te adjunto el documento.' });
     }
     const answer = await respond(binding, user, contact, text);
     return answer && done(answer);
@@ -428,13 +434,26 @@ export function createCoachWaInbox({ config, bindings, jobs, transport, voice, v
     try {
       const event = JSON.parse(openToken(job.encrypted, config.key, job._id));
       const replyData = await reply(event);
-      const voiceId = replyData?.voice ? await transport.voice(replyData.speech || replyData.text).catch(() => null) : null;
+      const voiceId = replyData?.voice && !replyData?.attachment ? await transport.voice(replyData.speech || replyData.text).catch(() => null) : null;
       const claim = await jobs.updateOne({ _id: job._id, phase: 'working', lease: job.lease },
         { $set: { phase: 'done' }, $unset: { encrypted: 1, lease: 1 } });
       // Commit before sending. A network failure with unknown delivery never causes a duplicate reply.
       if (claim.modifiedCount && replyData?.text && now() - event.at < DAY &&
         (!replyData.owner || await bindings.exists({ _id: replyData.owner, contact: replyData.contact }))) {
         try {
+          if (replyData.attachment) {
+            const mediaUrl = await media.contactAttachment(replyData.owner, replyData.attachment).catch(() => {
+              console.warn('[mi-coach-whatsapp] Could not prepare contact attachment.');
+              return '';
+            });
+            if (mediaUrl && await bindings.exists({ _id: replyData.owner, contact: replyData.contact })) {
+              await transport.send(event.from, '', mediaUrl);
+              console.info('[mi-coach-whatsapp] Contact document accepted:', replyData.attachment.format);
+            } else {
+              if (mediaUrl) return;
+              replyData.text = 'No pude crear el adjunto. Escribe «Revisar hoja» para comprobar tu borrador.';
+            }
+          }
           if (voiceId) await transport.send(event.from, replyData.text, voiceId);
           // Con nota de voz, el texto también va cuando trae opciones o enlaces que no se pueden escuchar.
           if (!voiceId || replyData.detailed) for (const part of splitMessage(replyData.text)) await transport.send(event.from, part);

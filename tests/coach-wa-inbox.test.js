@@ -195,6 +195,59 @@ test('Twilio confirma remitente ONLINE y envía notas de voz con MediaUrl', asyn
   assert.equal(requests[2].init.body.get('From'), 'whatsapp:+' + phone);
 });
 
+test('una foto de un vendedor genera un adjunto separado del texto de WhatsApp', async t => {
+  const sent = [];
+  let queued;
+  const draft = { id: 'draft', format: 'pdf' };
+  let wake;
+  const delivered = new Promise(resolve => { wake = resolve; });
+  const binding = { _id: actor.owner };
+  const jobs = {
+    async updateOne(_query, update) {
+      if (update.$setOnInsert) queued = { ...update.$setOnInsert, _id: _query._id };
+      return { upsertedCount: 1, modifiedCount: 1 };
+    },
+    findOneAndUpdate() {
+      const job = queued;
+      queued = null;
+      return { lean: async () => job };
+    }
+  };
+  const inbox = createCoachWaInbox({
+    config, jobs, now: () => now, validate: () => true, eligible: async () => true, getUser: async () => ({ email: seller }),
+    bindings: { exists: async () => true, findOne: () => ({ lean: async () => binding }), updateOne: async () => ({ modifiedCount: 1 }) },
+    transport: {
+      lineStatus: async () => 'online', image: async () => ({ mime: 'image/jpeg', buffer: Buffer.from('test') }),
+      async send(to, text, url) { sent.push({ to, text, url }); if (sent.length === 2) wake(); }
+    },
+    media: {
+      async photo({ format }) {
+        assert.equal(format, 'pdf');
+        return { text: 'Revisa los datos.', attachment: draft };
+      },
+      async contactAttachment(owner, attachment) {
+        assert.equal(owner, actor.owner);
+        assert.deepEqual(attachment, draft);
+        return 'https://totalelitecoaching.com/prueba/TEC-contactos.pdf';
+      }
+    }
+  });
+  const app = express();
+  inbox.registerWebhook(app);
+  const server = await new Promise(resolve => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
+  t.after(() => { inbox.stop(); server.close(); });
+  const url = 'http://127.0.0.1:' + server.address().port + COACH_WA_INBOX_WEBHOOK;
+  const fields = msg({ Body: '', NumMedia: '1', MediaUrl0: mediaUrl, MediaContentType0: 'image/jpeg' });
+  assert.equal((await fetch(url, { method: 'POST', body: new URLSearchParams(fields) })).status, 200);
+  inbox.start();
+  const timeout = new Promise((_, reject) => { const id = setTimeout(() => reject(Error('Missing reply')), 3500); t.after(() => clearTimeout(id)); });
+  await Promise.race([delivered, timeout]);
+  assert.deepEqual(sent, [
+    { to: from, text: '', url: 'https://totalelitecoaching.com/prueba/TEC-contactos.pdf' },
+    { to: from, text: 'Revisa los datos.', url: undefined }
+  ]);
+});
+
 test('vincular mantiene una verificación reciente frente a fallos transitorios y rechaza una baja confirmada', async t => {
   let at = now;
   let status = 'online';

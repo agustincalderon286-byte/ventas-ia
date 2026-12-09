@@ -2,11 +2,13 @@ import { createHash, randomBytes } from 'node:crypto';
 import express from 'express';
 import { openToken, sealToken } from './coach-hycite-gmail.js';
 import { analyzeCoachReferralImage, isCompletePhone } from './coach-referral-photo.js';
+import { attachmentTypes, buildContactAttachment, contactColumns, contactPhotoRows } from './coach-wa-contact-attachment.js';
 
 const base = '/coach/whatsapp/';
 const site = 'https://totalelitecoaching.com';
 const minute = 60_000;
 const reviewAge = 72 * 60 * minute;
+const attachmentAge = 10 * minute;
 const maxAudio = 7 * 1024 * 1024;
 const audioTypes = ['audio/mpeg', 'audio/mp3', 'audio/mp4', 'audio/x-m4a', 'audio/wav', 'audio/x-wav', 'audio/webm', 'audio/ogg'];
 const hash = value => createHash('sha256').update(value).digest('hex');
@@ -14,7 +16,6 @@ const reviewPath = id => base + 'revisar/' + id;
 const link = id => site + reviewPath(id);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const ids = /^[0-9a-f]{64}$/;
-const columns = [['fullName', 'Nombre'], ['phone', 'Teléfono'], ['address', 'Dirección'], ['city', 'Ciudad'], ['relationship', 'Relación']];
 
 export function createCoachWaFilesModel(mongoose) {
   const schema = new mongoose.Schema({
@@ -39,13 +40,11 @@ function page(res, title, content, status = 200) {
 }
 
 function photoPage(id, { sheet, edits }) {
-  const allRows = sheet.hostName || sheet.hostPhone || sheet.review.uncertainHostFields.length
-    ? [{ fullName: sheet.hostName, phone: sheet.hostPhone, location: 'Anfitrión', uncertainFields: sheet.review.uncertainHostFields.map(field => field === 'hostName' ? 'fullName' : 'phone') }, ...sheet.referrals]
-    : sheet.referrals;
+  const allRows = contactPhotoRows(sheet);
   const rows = allRows.map((row, index) => `<fieldset data-row>
     <legend>${esc(row.location || 'Contacto ' + (index + 1))}</legend>
     <label class="exclude"><input type="checkbox" data-exclude ${edits?.[index]?.exclude ? 'checked' : ''}> Excluir de los archivos</label>
-    ${columns.map(([key, label], column) => `<label>${label}
+    ${contactColumns.map(([key, label], column) => `<label>${label}
       ${row.uncertainFields.includes(key) ? '<small>Revisar en la foto</small>' : ''}
       <input type="${key === 'phone' ? 'tel' : 'text'}" data-cell value="${esc(edits?.[index]?.cells?.[column] ?? row[key])}"></label>`).join('')}
   </fieldset>`).join('');
@@ -79,22 +78,48 @@ export function createCoachWaFiles({ model, key, owns, activeBinding, transcribe
   const read = doc => JSON.parse(openToken(doc.sealed, key, doc._id));
   const usable = id => ({ _id: id, expiresAt: { $gt: time() } });
 
-  async function photo({ owner, photo, message }) {
+  function photoReply(id, format, count) {
+    if (format === 'review') return { text: 'Abre tu hoja para corregir los datos. ' + link(id) };
+    const advice = Number.isInteger(count) ? 'Leí ' + count + ' contactos. ' : '';
+    if (format === 'csv') return {
+      text: advice + 'Te adjunto el Excel. El CSV está disponible en la revisión privada: ' + link(id),
+      attachment: { id, format: 'xlsx' }
+    };
+    return { text: advice + 'Te adjunto la hoja. Verifica los campos marcados. Escribe «Revisar hoja» si quieres corregirla.',
+      attachment: { id, format } };
+  }
+
+  async function photo({ owner, photo, message, format = 'pdf' }) {
     const id = hash('whatsapp-photo:' + owner + ':' + message);
-    if (await model.exists({ ...usable(id), owner, phase: 'ready' })) return 'Tu hoja está lista para revisar. ' + link(id);
+    if (await model.exists({ ...usable(id), owner, phase: 'ready' })) return photoReply(id, format);
     const sheet = await analyzePhoto(photo.buffer);
-    if (!sheet?.referrals?.length && !sheet?.hostName) return 'No pude distinguir contactos en esa hoja. Toma otra foto de cerca, con buena luz.';
-    if (!await activeBinding(owner)) return 'Vuelve a vincular tu WhatsApp en Mis conexiones.';
+    if (!sheet?.referrals?.length && !sheet?.hostName) return { text: 'No pude distinguir contactos en esa hoja. Toma otra foto de cerca, con buena luz.' };
+    if (!await activeBinding(owner)) return { text: 'Vuelve a vincular tu WhatsApp en Mis conexiones.' };
     const data = 'data:' + photo.mime + ';base64,' + photo.buffer.toString('base64');
     await model.updateOne({ _id: id }, { $set: { owner: String(owner), kind: 'photo', phase: 'ready', createdAt: time(),
       expiresAt: new Date(now() + reviewAge), sealed: encrypt(id, { sheet, data }) } }, { upsert: true });
-    return 'Leí ' + sheet.referrals.length + ' contactos. Revisa los campos marcados, corrige y elige CSV, Excel o PDF. ' + link(id);
+    return photoReply(id, format, sheet.referrals.length);
   }
 
-  async function latestPhoto(owner) {
+  async function latestPhoto(owner, format = 'pdf') {
     const doc = await model.findOne({ owner: String(owner), kind: 'photo', phase: 'ready', expiresAt: { $gt: time() } })
       .sort({ createdAt: -1 }).select('_id').lean();
-    return doc ? 'Abre tu última hoja, revisa las filas y elige cómo descargarla. ' + link(doc._id) : null;
+    return doc ? photoReply(doc._id, format) : null;
+  }
+
+  async function contactAttachment(owner, { id, format }) {
+    if (!ids.test(id) || !Object.hasOwn(attachmentTypes, format)) return '';
+    const doc = await model.findOne({ ...usable(id), owner: String(owner), kind: 'photo', phase: 'ready' }).lean();
+    if (!doc || !await activeBinding(owner)) return '';
+    const buffer = await buildContactAttachment(read(doc), format);
+    if (!buffer) return '';
+    const token = randomBytes(32).toString('hex');
+    const digest = hash(token);
+    await model.create({
+      _id: digest, owner: String(owner), kind: 'attachment', phase: format, createdAt: time(),
+      expiresAt: new Date(Math.min(now() + attachmentAge, doc.expiresAt.getTime())), sealed: sealToken(buffer.toString('base64'), key, digest)
+    });
+    return site + base + 'adjunto/' + token + '/' + attachmentTypes[format].name;
   }
 
   async function uploadLink(owner) {
@@ -104,6 +129,16 @@ export function createCoachWaFiles({ model, key, owns, activeBinding, transcribe
   }
 
   function register(app) {
+    app.get(base + 'adjunto/:token/:filename', async (req, res) => {
+      res.set({ 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff' });
+      const { token, filename } = req.params;
+      if (!ids.test(token)) return res.sendStatus(404);
+      const doc = await model.findOne({ ...usable(hash(token)), kind: 'attachment' }).lean();
+      const type = doc && attachmentTypes[doc.phase];
+      if (!type || filename !== type.name || !await activeBinding(doc.owner)) return res.sendStatus(404);
+      const bytes = Buffer.from(openToken(doc.sealed, key, doc._id), 'base64');
+      return res.type(type.mime).set('Content-Disposition', 'inline; filename="' + type.name + '"').send(bytes);
+    });
     app.get(base + 'subir/:token', async (req, res) => {
       const token = req.params.token;
       const doc = ids.test(token) && await model.findOne({ ...usable(hash(token)), kind: 'audio', phase: 'open' }).select('owner').lean();
@@ -146,8 +181,7 @@ export function createCoachWaFiles({ model, key, owns, activeBinding, transcribe
       const original = read(doc);
       const limits = [120, 32, 240, 100, 80];
       const rows = req.body?.rows;
-      const hasHost = original.sheet.hostName || original.sheet.hostPhone || original.sheet.review.uncertainHostFields.length;
-      if (!Array.isArray(rows) || rows.length !== original.sheet.referrals.length + Number(Boolean(hasHost)) ||
+      if (!Array.isArray(rows) || rows.length !== contactPhotoRows(original.sheet).length ||
           rows.some(row => typeof row?.exclude !== 'boolean' || !Array.isArray(row.cells) || row.cells.length !== limits.length ||
             row.cells.some((value, index) => typeof value !== 'string' || value.length > limits[index]) ||
             (!row.exclude && row.cells[1] && !isCompletePhone(row.cells[1])))) {
@@ -206,7 +240,7 @@ export function createCoachWaFiles({ model, key, owns, activeBinding, transcribe
     }
   }
   return {
-    photo, latestPhoto, uploadLink, register, tick,
+    photo, latestPhoto, contactAttachment, uploadLink, register, tick,
     start() { if (!worker) { worker = setInterval(() => tick().catch(() => console.warn('[mi-coach-whatsapp] Cola de grabaciones temporalmente no disponible.')), 2000); worker.unref(); } },
     stop() { clearInterval(worker); worker = undefined; },
     busy: () => busy

@@ -6,6 +6,8 @@ import { createCoachWaFiles } from '../src/coach-wa-files.js';
 import { coachWaResource } from '../src/coach-wa-resources.js';
 import { waInboxMessage } from '../src/coach-wa-inbox.js';
 import { analyzeCoachReferralImage } from '../src/coach-referral-photo.js';
+import { unzipSync, strFromU8 } from 'fflate';
+import { PDFDocument } from 'pdf-lib';
 
 function fixture() {
   const records = new Map();
@@ -64,8 +66,10 @@ test('la foto del webhook se acepta sólo con la función activa y medios autén
 test('foto y grabación tienen revisión privada, cambios persistentes y carga de un solo uso', async t => {
   const app = express();
   const notices = [];
+  let at = Date.now();
+  let linked = true;
   const feature = createCoachWaFiles({
-    key: Buffer.alloc(32, 1), model: fixture(), owns: req => req.get('x-test-seller'), activeBinding: owner => owner === 'a',
+    key: Buffer.alloc(32, 1), model: fixture(), owns: req => req.get('x-test-seller'), activeBinding: owner => linked && owner === 'a', now: () => at,
     analyzePhoto: bytes => {
       assert.ok(Buffer.isBuffer(bytes), 'WhatsApp debe pasar los bytes, no una URL de datos');
       return analyzeCoachReferralImage(bytes, { apiKey: 'test', fetchImpl: async (_url, init) => {
@@ -90,7 +94,18 @@ test('foto y grabación tienen revisión privada, cambios persistentes y carga d
   const origin = { origin: 'https://totalelitecoaching.com' };
 
   const buffer = await sharp({ create: { width: 420, height: 630, channels: 3, background: 'white' } }).jpeg().toBuffer();
-  const photo = fromLink(await feature.photo({ owner: 'a', photo: { mime: 'image/jpeg', buffer }, message: 'MM-demo' }));
+  const received = await feature.photo({ owner: 'a', photo: { mime: 'image/jpeg', buffer }, message: 'MM-demo' });
+  assert.deepEqual(received.attachment.format, 'pdf');
+  assert.doesNotMatch(received.text, /https:\/\//);
+  const file = fromLink(await feature.contactAttachment('a', received.attachment));
+  const head = await fetch(file, { method: 'HEAD' });
+  assert.equal(head.status, 200);
+  assert.equal(head.headers.get('content-type'), 'application/pdf');
+  assert.match(head.headers.get('cache-control'), /no-store/);
+  await PDFDocument.load(await (await fetch(file)).arrayBuffer());
+  assert.equal(await feature.contactAttachment('b', received.attachment), '');
+  assert.equal((await fetch(file.replace(/\.pdf$/, '.xlsx'))).status, 404);
+  const photo = fromLink((await feature.latestPhoto('a', 'review')).text);
   assert.equal((await fetch(photo)).status, 401);
   assert.equal((await fetch(photo + '/foto', { headers: { 'x-test-seller': 'b' } })).status, 404);
   assert.match(await (await fetch(photo, { headers: auth })).text(), /Revisar en la foto/);
@@ -100,7 +115,15 @@ test('foto y grabación tienen revisión privada, cambios persistentes y carga d
   });
   assert.equal(save.status, 200);
   assert.match(await (await fetch(photo, { headers: auth })).text(), /Corregido/);
-  assert.equal(fromLink(await feature.latestPhoto('a')), photo);
+  assert.equal(fromLink((await feature.latestPhoto('a', 'review')).text), photo);
+  const spreadsheet = await feature.latestPhoto('a', 'xlsx');
+  const xlsxUrl = fromLink(await feature.contactAttachment('a', spreadsheet.attachment));
+  const xlsx = await fetch(xlsxUrl);
+  assert.match(xlsx.headers.get('content-type'), /spreadsheetml\.sheet/);
+  const parts = unzipSync(new Uint8Array(await xlsx.arrayBuffer()));
+  assert.match(strFromU8(parts['xl/worksheets/sheet1.xml']), /Corregido.*3125550100/);
+  assert.doesNotMatch(strFromU8(parts['xl/worksheets/sheet1.xml']), />Prueba</);
+  assert.equal((await feature.latestPhoto('a', 'csv')).attachment.format, 'xlsx');
 
   const upload = fromLink(await feature.uploadLink('a'));
   const body = Buffer.alloc(100, 1);
@@ -115,4 +138,11 @@ test('foto y grabación tienen revisión privada, cambios persistentes y carga d
   assert.equal((await fetch(review, { headers: { 'x-test-seller': 'b' } })).status, 404);
   assert.equal(notices.length, 1);
   assert.equal(fromLink(notices[0].message), review);
+  linked = false;
+  assert.equal((await fetch(file)).status, 404);
+  linked = true;
+  at += 11 * 60 * 1000;
+  assert.equal((await fetch(file)).status, 404);
+  assert.equal((await fetch(xlsxUrl)).status, 404);
+  assert.equal((await fetch(photo, { headers: auth })).status, 200);
 });
