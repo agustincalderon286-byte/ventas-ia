@@ -28,6 +28,7 @@ import { createCoachWaInbox, createWaInboxAudio, createWaInboxModels, waInboxCon
 import { coachWaInboxTransport } from "./src/coach-wa-inbox-transport.js";
 import { coachSmsEnabled, createCoachSmsInbox, createCoachSmsJobs } from "./src/coach-sms-inbox.js";
 import { createCoachSmsResponder } from "./src/coach-sms-media.js";
+import { createCoachPhotoCapture } from "./src/coach-photo-capture.js";
 import { createCoachWaFiles, createCoachWaFilesModel } from "./src/coach-wa-files.js";
 import { createWaAgent, waAwareSession } from "./src/coach-wa-agent.js";
 import { createCoachCall, spokenAnswer } from "./src/coach-wa-call.js";
@@ -2603,6 +2604,7 @@ const coachWaFiles = coachWaFilesModel ? createCoachWaFiles({
     return Boolean(user?.email && (waInboxConfigValues.sellers.has("*") || waInboxConfigValues.sellers.has(user.email.toLowerCase()))
       && await coachTieneAccesoOperativo(user));
   },
+  capturePhoto: options => captureCoachPhoto(options),
   transcribe: (bytes, mime) => coachWaFilesVoice.transcribe(bytes, mime),
   summarize: transcript => analizarCoachDemoTranscript({ transcript, whatsappImport: true, signal: AbortSignal.timeout(90000) }),
   notify: (owner, text) => coachWaInbox.notifyIfOpen(owner, text)
@@ -2640,8 +2642,10 @@ const coachSmsInbox = createCoachSmsInbox({
   validate: req => validarFirmaTwilioWebhook(req, waInboxConfigValues.authToken),
   caller: coachWaInbox.caller,
   answer: createCoachSmsResponder({ transport: coachCallTransport, files: coachWaFiles,
-    transcribe: (bytes, mime) => coachSmsVoice.transcribe(bytes, mime), knowledge: miCoachKnowledge }),
-  send: (to, text) => coachCallTransport.sendSms(to, text)
+    transcribe: (bytes, mime) => coachSmsVoice.transcribe(bytes, mime), knowledge: miCoachKnowledge,
+    bindingIsCurrent: async (from, owner) => String((await coachWaInbox.caller(from.slice(1)))?.user?._id || "") === String(owner) }),
+  speak: text => coachCallTransport.smsVoice(text),
+  send: (to, text, mediaUrl) => coachCallTransport.sendSms(to, text, mediaUrl)
 });
 coachSmsInbox.register(app);
 let coachCallLive = false;
@@ -11836,7 +11840,7 @@ async function vincularCoachCrmConResultadoDemo(recordDoc = null, outcomeDoc = n
   return recordDoc;
 }
 
-function prepararDatosHoja414(payload) {
+function prepararDatosHoja414(payload, { allowMissingHost = false } = {}) {
   const hostName =
     seleccionarNombreConfiable(payload?.hostName || "") || String(payload?.hostName || "").trim();
   const hostPhone = normalizePhone(payload?.hostPhone || "");
@@ -11858,7 +11862,7 @@ function prepararDatosHoja414(payload) {
   const referrals = Array.isArray(payload?.referrals)
     ? payload.referrals.map(limpiarCoachProgramReferral).filter(Boolean).slice(0, FOURTEEN_SHEET_MAX_REFERRALS)
     : [];
-  if (!hostName) {
+  if (!hostName && !allowMissingHost) {
     throw new Error("El nombre del anfitrion es requerido.");
   }
 
@@ -11872,8 +11876,8 @@ function prepararDatosHoja414(payload) {
   };
 }
 
-async function guardarHoja414Personal(userDoc, payload, offlineRequestId) {
-  const fields = prepararDatosHoja414(payload);
+async function guardarHoja414Personal(userDoc, payload, offlineRequestId, options) {
+  const fields = prepararDatosHoja414(payload, options);
   const ownerUserId = userDoc._id;
   const requestFingerprint = offlineRequestId ? hashTokenSeguro(JSON.stringify(fields)) : "";
   const requestKey = { ownerUserId, offlineRequestId };
@@ -32431,6 +32435,12 @@ app.patch("/api/coach/leads/:leadId", async (req, res) => {
 const localDemoWorkerKey = String(process.env.COACH_DEMO_LOCAL_WORKER_KEY || '').trim();
 const autoDemoCalendar = createCoachCalendarConnections({ config: personalConnectionsConfig }).service;
 const autoDemoSheets = createCoachSheetsConnections({ config: personalConnectionsConfig }).service;
+const captureCoachPhoto = createCoachPhotoCapture({
+  getSeller: owner => CoachUser.findById(owner).lean(),
+  saveNative: (seller, payload, id) => guardarHoja414Personal(seller, payload, id, { allowMissingHost: true }),
+  sheets: autoDemoSheets,
+  transfer: createSheetsTransfer({ key: personalConnectionsConfig.key })
+});
 const autoDemoClose = createAutoDemoClose({ calendar: autoDemoCalendar, sheets: autoDemoSheets, followups: personalFollowups,
   transfer: createSheetsTransfer({ key: personalConnectionsConfig.key }), active: demoAutoCloseActive });
 const saveDemoAutoSurvey = createDemoSurveyWriter({ surveys:CoachHealthSurvey, crm:CoachCrmRecord,

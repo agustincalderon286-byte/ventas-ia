@@ -5,7 +5,7 @@ export const COACH_SMS_WEBHOOK = '/webhooks/coach/sms';
 const phone = /^\+[1-9]\d{6,14}$/;
 const retention = 7 * 24 * 60 * 60 * 1000;
 const replyWindow = 15 * 60 * 1000;
-const leaseTime = 3 * 60 * 1000;
+const leaseTime = 5 * 60 * 1000;
 const carrierKeyword = /^(?:stop(?:all)?|unsubscribe|cancel|end|quit|revoke|optout|start|unstop|yes|help|info|alto|baja|ayuda)$/i;
 const unavailable = 'No pude consultar la biblioteca de TEC en este momento. Inténtalo otra vez.';
 
@@ -34,7 +34,7 @@ export function createCoachSmsJobs(mongoose) {
   return mongoose.models.CoachSmsJob || mongoose.model('CoachSmsJob', job);
 }
 
-export function createCoachSmsInbox({ config, enabled, jobs, validate, caller, answer, send, acceptMedia = false, now = Date.now }) {
+export function createCoachSmsInbox({ config, enabled, jobs, validate, caller, answer, send, speak, acceptMedia = false, now = Date.now }) {
   const line = '+' + config.phone;
   let timer;
   let running = false;
@@ -86,6 +86,15 @@ export function createCoachSmsInbox({ config, enabled, jobs, validate, caller, a
       };
       if (!await stillLinked()) return await finish('unlinked');
       const reply = await Promise.resolve().then(() => answer(event)).catch(() => null);
+      let text = (typeof reply === 'object' ? reply?.text : reply) || unavailable;
+      let mediaUrl = reply?.mediaUrl || null;
+      if (event.media?.kind === 'audio' && !mediaUrl && speak) {
+        mediaUrl = await Promise.resolve().then(() => speak(text)).catch(() => null);
+        if (mediaUrl) {
+          const links = text.match(/https:\/\/[^\s<>()]+/g) || [];
+          text = ['Te respondo por audio.', ...links].join(' ');
+        }
+      }
       if (now() - job.at.getTime() >= replyWindow) return await finish('expired');
       if (!await stillLinked()) return await finish('unlinked');
       // Commit before calling Twilio. An ambiguous timeout must not send the same SMS twice.
@@ -93,7 +102,7 @@ export function createCoachSmsInbox({ config, enabled, jobs, validate, caller, a
       if (!reserved.modifiedCount) return;
       let outboundSid;
       try {
-        outboundSid = await send(event.from, reply || unavailable);
+        outboundSid = await send(event.from, text, mediaUrl);
       } catch (error) {
         await jobs.updateOne({ _id: job._id, phase: 'sending' }, { $set: { phase: 'send-failed' } });
         console.warn('[mi-coach-sms] Reply not confirmed:', Number.isInteger(error?.status) ? error.status : 'connection');

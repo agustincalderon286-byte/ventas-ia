@@ -36,7 +36,7 @@ function fixture() {
     async updateOne(query, update, options) {
       let doc = find(query);
       if (!doc && options?.upsert) {
-        doc = { _id: query._id };
+        doc = { _id: query._id, ...update.$setOnInsert };
         records.set(doc._id, doc);
       }
       if (!doc) return { modifiedCount: 0, matchedCount: 0 };
@@ -139,6 +139,13 @@ test('foto y grabación tienen revisión privada, cambios persistentes y carga d
   assert.match(pdfReply.headers.get('content-disposition'), /attachment.*\.pdf/);
   const privateDocument = await PDFDocument.load(await pdfReply.arrayBuffer());
   assert.match(privateDocument.getTitle(), /Programa de Regalos 4 en 14/);
+  const inline = await feature.latestPhoto('a', 'jpg');
+  const imageUrl = fromLink(await feature.contactAttachment('a', inline.attachment));
+  const image = await fetch(imageUrl);
+  assert.equal(image.status, 200);
+  assert.equal(image.headers.get('content-type'), 'image/jpeg');
+  assert.match(image.headers.get('cache-control'), /private, no-store/);
+  assert.equal((await sharp(Buffer.from(await image.arrayBuffer())).metadata()).format, 'jpeg');
 
   const upload = fromLink(await feature.uploadLink('a'));
   const body = Buffer.alloc(100, 1);

@@ -71,7 +71,7 @@ function demoPage(result) {
     <button id="demo-download" type="button">Descargar borrador</button>`;
 }
 
-export function createCoachWaFiles({ model, key, owns, activeBinding, transcribe, summarize, notify, analyzePhoto = analyzeCoachReferralImage, now = Date.now }) {
+export function createCoachWaFiles({ model, key, owns, activeBinding, transcribe, summarize, notify, capturePhoto, analyzePhoto = analyzeCoachReferralImage, now = Date.now }) {
   let worker;
   let busy = false;
   const time = () => new Date(now());
@@ -79,37 +79,62 @@ export function createCoachWaFiles({ model, key, owns, activeBinding, transcribe
   const read = doc => JSON.parse(openToken(doc.sealed, key, doc._id));
   const usable = id => ({ _id: id, expiresAt: { $gt: time() } });
 
-  function photoReply(id, format, count) {
+  function photoReply(id, format, count, captured = '') {
     if (format === 'review') return { text: 'Abre tu hoja para corregir los datos. ' + link(id) };
     const advice = Number.isInteger(count) ? 'Leí ' + count + ' contactos. ' : '';
     if (format === 'private-pdf') return {
       text: advice + 'Descarga tu hoja con tu cuenta de TEC. Revisa los campos marcados. ' + link(id) + '/pdf'
     };
+    if (format === 'jpg') return {
+      text: captured || advice + 'Te adjunto la hoja. Revisa los campos marcados.',
+      attachment: { id, format }
+    };
     if (format === 'csv') return {
       text: advice + 'Te adjunto el Excel. El CSV está disponible en la revisión privada: ' + link(id),
       attachment: { id, format: 'xlsx' }
     };
-    return { text: advice + 'Te adjunto la hoja. Verifica los campos marcados. Escribe «Revisar hoja» si quieres corregirla.',
+    return { text: (captured ? captured + ' ' : advice) + 'Te adjunto la hoja. Verifica los campos marcados. Escribe «Revisar hoja» si quieres corregirla.',
       attachment: { id, format } };
   }
 
-  async function photo({ owner, photo, message, format = 'pdf', source = 'whatsapp' }) {
-    const id = hash(source + '-photo:' + owner + ':' + message);
-    if (await model.exists({ ...usable(id), owner, phase: 'ready' })) return photoReply(id, format);
-    const sheet = await analyzePhoto(photo.buffer);
-    if (!sheet?.referrals?.length && !sheet?.hostName && !sheet?.hostPhone && !sheet?.header?.clientPhones.length)
-      return { text: 'No pude distinguir contactos en esa hoja. Toma otra foto de cerca, con buena luz.' };
-    if (!await activeBinding(owner)) return { text: 'Vuelve a vincular tu WhatsApp en Mis conexiones.' };
-    const data = 'data:' + photo.mime + ';base64,' + photo.buffer.toString('base64');
-    await model.updateOne({ _id: id }, { $set: { owner: String(owner), kind: 'photo', phase: 'ready', createdAt: time(),
-      expiresAt: new Date(now() + reviewAge), sealed: encrypt(id, { sheet, data }) } }, { upsert: true });
-    return photoReply(id, format, sheet.referrals.length);
+  async function captureDraft(doc, isCurrent) {
+    const draft = read(doc);
+    if (capturePhoto && draft.captured === undefined) {
+      const result = await capturePhoto({ owner: doc.owner, id: doc._id, sheet: draft.sheet, isCurrent });
+      draft.captured = result.text;
+      if (!result.retry) await model.updateOne({ ...usable(doc._id), owner: doc.owner, sealed: doc.sealed },
+        { $set: { sealed: encrypt(doc._id, draft) } });
+    }
+    return draft;
   }
 
-  async function latestPhoto(owner, format = 'pdf') {
-    const doc = await model.findOne({ owner: String(owner), kind: 'photo', phase: 'ready', expiresAt: { $gt: time() } })
-      .sort({ createdAt: -1 }).select('_id').lean();
-    return doc ? photoReply(doc._id, format) : null;
+  async function photo({ owner, photo, message, format = 'pdf', source = 'whatsapp', isCurrent = () => activeBinding(owner) }) {
+    const id = hash(source + '-photo:' + owner + ':' + message);
+    const query = { ...usable(id), owner: String(owner), kind: 'photo', phase: 'ready' };
+    let doc = await model.findOne(query).lean();
+    if (!doc) {
+      const sheet = await analyzePhoto(photo.buffer);
+      if (!sheet?.referrals?.length && !sheet?.hostName && !sheet?.hostPhone && !sheet?.header?.clientPhones.length)
+        return { text: 'No pude distinguir contactos en esa hoja. Toma otra foto de cerca, con buena luz.' };
+      if (!await isCurrent()) return { text: 'Vuelve a vincular tu teléfono en Mis conexiones.' };
+      const data = 'data:' + photo.mime + ';base64,' + photo.buffer.toString('base64');
+      await model.updateOne({ _id: id }, { $setOnInsert: { owner: String(owner), kind: 'photo', phase: 'ready', createdAt: time(),
+        expiresAt: new Date(now() + reviewAge), sealed: encrypt(id, { sheet, data }) } }, { upsert: true });
+      doc = await model.findOne(query).lean();
+      if (!doc) return { text: 'No pude recuperar esa hoja. Envíame la foto de nuevo.' };
+    }
+    const draft = await captureDraft(doc, isCurrent);
+    return photoReply(id, format, draft.sheet.referrals.length, draft.captured);
+  }
+
+  async function latestPhoto(owner, format = 'pdf', { save = false, isCurrent = () => activeBinding(owner) } = {}) {
+    const query = model.findOne({ owner: String(owner), kind: 'photo', phase: 'ready', expiresAt: { $gt: time() } })
+      .sort({ createdAt: -1 });
+    const doc = await (save ? query : query.select('_id')).lean();
+    if (!doc) return null;
+    if (!save) return photoReply(doc._id, format);
+    const draft = await captureDraft(doc, isCurrent);
+    return photoReply(doc._id, format, draft.sheet.referrals.length, draft.captured);
   }
 
   async function contactAttachment(owner, { id, format }) {

@@ -11,7 +11,7 @@ const from = '+12025550122';
 const sid = 'SM' + '2'.repeat(32);
 const outboundSid = 'SM' + '3'.repeat(32);
 
-function setup({ sendError, answerError, responder } = {}) {
+function setup({ sendError, answerError, responder, speak } = {}) {
   const jobs = new Map();
   const sent = [];
   let handler;
@@ -27,8 +27,9 @@ function setup({ sendError, answerError, responder } = {}) {
       if (answerError) throw new Error('model unavailable');
       return responder ? responder(event) : 'Respuesta a: ' + event.text;
     },
-    send: async (to, reply) => {
-      sent.push({ to, reply });
+    speak,
+    send: async (to, reply, mediaUrl) => {
+      sent.push({ to, reply, ...(mediaUrl && { mediaUrl }) });
       if (sendError) throw new Error('timeout');
       return outboundSid;
     },
@@ -139,7 +140,7 @@ test('la respuesta sale como SMS de la línea del Coach y usa únicamente el cat
   assert.equal(await transport.sendSms(from, answer), outboundSid);
 });
 
-test('un MMS de voz AMR sin texto llega al Coach y se responde una sola vez por SMS', async () => {
+test('un MMS de voz AMR sin texto llega al Coach y recibe una sola respuesta de audio', async () => {
   const message = 'MM' + 'a'.repeat(32);
   const id = 'ME' + 'b'.repeat(32);
   const frame = Buffer.alloc(13);
@@ -165,14 +166,18 @@ test('un MMS de voz AMR sin texto llega al Coach y se responde una sola vez por 
       return 'Empieza por preguntar qué prepara normalmente el cliente.';
     }
   });
-  const h = setup({ responder });
+  const mediaUrl = 'https://totalelitecoaching.com/webhooks/coach/whatsapp-audio/ficticio.mp3';
+  const h = setup({ responder, speak: async text => {
+    assert.equal(text, 'Empieza por preguntar qué prepara normalmente el cliente.');
+    return mediaUrl;
+  } });
   const input = { Body: '', MessageSid: message, NumMedia: '1', MediaContentType0: 'audio/amr', MediaUrl0: url };
   assert.equal(await h.receive(input, false), 403);
   assert.equal(await h.receive(input), '<Response/>');
   await h.receive(input);
   await h.inbox.tick();
   await h.inbox.tick();
-  assert.deepEqual(h.sent, [{ to: from, reply: 'Empieza por preguntar qué prepara normalmente el cliente.' }]);
+  assert.deepEqual(h.sent, [{ to: from, reply: 'Te respondo por audio.', mediaUrl }]);
   assert.equal(h.jobs.get(message).outboundSid, outboundSid);
   assert.equal(h.jobs.get(message).encrypted, undefined);
 });
@@ -180,12 +185,21 @@ test('un MMS de voz AMR sin texto llega al Coach y se responde una sola vez por 
 test('MMS de foto usa el borrador del vendedor y rechaza adjuntos ajenos o múltiples', async () => {
   const photo = { mime: 'image/png', buffer: Buffer.from('foto de prueba') };
   const photoArgs = [];
+  const attachment = { id: 'foto-prueba', format: 'jpg' };
+  const mediaUrl = 'https://totalelitecoaching.com/coach/whatsapp/adjunto/ficticio/TEC-4-en-14.jpg';
   const responder = createCoachSmsResponder({
     transport: { mmsImage: async media => {
       assert.equal(media.id, 'ME' + 'b'.repeat(32));
       return photo;
     } },
-    files: { photo: async input => { photoArgs.push(input); return { text: 'PDF privado' }; } },
+    files: {
+      photo: async input => { photoArgs.push(input); return { text: 'Guardados en tus hojas de TEC: 1.', attachment }; },
+      contactAttachment: async (owner, item) => {
+        assert.equal(owner, 'seller1');
+        assert.deepEqual(item, attachment);
+        return mediaUrl;
+      }
+    },
     knowledge: () => assert.fail('la imagen debe ir al lector de hojas')
   });
   const h = setup({ responder });
@@ -195,8 +209,15 @@ test('MMS de foto usa el borrador del vendedor y rechaza adjuntos ajenos o múlt
   await h.receive({ ...input, MessageSid: 'MM' + 'e'.repeat(32), NumMedia: '2' });
   await h.receive(input);
   for (let i = 0; i < 3; i++) await h.inbox.tick();
-  assert.deepEqual(photoArgs, [{ owner: 'seller1', photo, message: sid, format: 'private-pdf', source: 'sms' }]);
+  assert.deepEqual(photoArgs, [{ owner: 'seller1', photo, message: sid, format: 'jpg', source: 'sms' }]);
   assert.match(h.sent[0].reply, /No pude abrir/);
   assert.match(h.sent[1].reply, /una sola foto/);
-  assert.equal(h.sent[2].reply, 'PDF privado');
+  assert.deepEqual(h.sent[2], { to: from, reply: 'Guardados en tus hojas de TEC: 1.', mediaUrl });
+});
+
+test('un mensaje escrito sigue recibiendo texto aunque la voz esté disponible', async () => {
+  const h = setup({ responder: async ({ text }) => text, speak: async () => assert.fail('no sintetiza un SMS escrito') });
+  await h.receive();
+  await h.inbox.tick();
+  assert.deepEqual(h.sent, [{ to: from, reply: '¿Qué le digo si está caro?' }]);
 });

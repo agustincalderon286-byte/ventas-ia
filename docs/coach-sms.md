@@ -4,7 +4,9 @@ Este canal atiende preguntas de vendedores con cuenta activa y teléfono vincula
 
 El canal usa la biblioteca de TEC. Las citas, fichas de clientes y cambios de cuenta se consultan desde la app. El identificador del SMS entrante permite rechazar duplicados. La aceptación de Twilio queda registrada con su identificador de salida. Para confirmar entrega, revisar el estado de ese identificador en Twilio.
 
-Los vendedores pueden enviar una foto de la hoja 4 en 14 o una nota de voz por MMS. El servidor valida la firma, el vínculo del vendedor y el identificador del adjunto antes de descargarlo. Las notas de voz se convierten a WAV para transcribirlas y la respuesta sale por SMS. La hoja se devuelve como un enlace al PDF protegido por la sesión del vendedor. El mismo borrador se puede corregir al escribir «Revisar hoja». Los enlaces caducan con el borrador.
+Los vendedores pueden enviar una foto de la hoja 4 en 14 o una nota de voz por MMS. El servidor valida la firma, el vínculo del vendedor y el identificador del adjunto antes de descargarlo. Las notas se convierten a WAV para transcribirlas y la respuesta hablada se adjunta en MP3. El texto sigue llegando por SMS. La hoja se adjunta como JPEG y se puede volver a pedir con «Mándame la hoja».
+
+Cada captura se guarda en la hoja personal del vendedor. Solo se importan filas con nombre y teléfono legibles. Si ya seleccionó una hoja de Google, se copian los referidos nuevos a su pestaña de referidos y se reportan por separado los fallos de esa copia.
 
 ## Activación
 

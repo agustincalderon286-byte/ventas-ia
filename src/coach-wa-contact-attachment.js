@@ -2,10 +2,12 @@ import { readFile } from 'node:fs/promises';
 import { PDFDocument, rgb } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import { zipSync, strToU8 } from 'fflate';
+import sharp from 'sharp';
 
 export const contactColumns = [['fullName', 'Nombre'], ['phone', 'Teléfono'], ['address', 'Dirección'], ['city', 'Ciudad'], ['relationship', 'Relación']];
 export const attachmentTypes = Object.freeze({
   pdf: { name: 'TEC-contactos.pdf', mime: 'application/pdf' },
+  jpg: { name: 'TEC-4-en-14.jpg', mime: 'image/jpeg' },
   xlsx: { name: 'TEC-contactos.xlsx', mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }
 });
 
@@ -110,6 +112,49 @@ async function exportPdf(rows, notice) {
     y -= 18;
   }
   return Buffer.from(await pdf.save());
+}
+
+async function exportContactImage(rows, notice, sheet) {
+  const { font } = await createContactPdf('TEC Coach');
+  const width = 900;
+  let y = 54;
+  const content = [];
+  const heading = sheet.documentType === 'referrals' ? 'Programa de regalos · 4 en 14' : 'Hoja de contactos';
+  function write(value, size, color, bold = false) {
+    for (const line of wrap(value, font, size, width - 76)) {
+      content.push('<text x="38" y="' + y + '" font-size="' + size + '" fill="' + color +
+        '" font-weight="' + (bold ? 'bold' : 'normal') + '">' + escapeXml(line) + '</text>');
+      y += size + 7;
+    }
+  }
+  write(heading, 36, '#14243c', true);
+  write(notice, 21, '#435269');
+  const host = rows.find(row => row.isHost);
+  const header = sheet.header;
+  if (host) {
+    const [name, phone] = host.cells;
+    const phones = phone === cleanText(sheet.hostPhone) && header?.clientPhones.length ? header.clientPhones.join(' / ') : phone;
+    write('Cliente · ' + (name || 'Nombre pendiente') + (phones ? ' · ' + phones : ''), 26, '#14243c', true);
+  }
+  for (const [label, key] of [['Regalo', 'gift'], ['Representante', 'representativeName'], ['Tel. representante', 'representativePhone'],
+    ['Inicio', 'startDate'], ['Vencimiento', 'expirationDate']]) {
+    if (header?.[key]) write(label + ' · ' + header[key], 23, '#435269');
+    else if (header?.uncertainFields.includes(key)) write(label + ' · Por revisar', 23, '#7a3d0d');
+  }
+  for (const { location, cells: [name, phone, address, city, relation], pending } of rows.filter(row => !row.isHost)) {
+    y += 14;
+    content.push('<path d="M38 ' + (y - 24) + 'H862" stroke="#b6c0ce"/>');
+    write((name || 'Nombre pendiente') + ' · ' + location, 28, '#14243c', true);
+    write(phone || 'Teléfono pendiente', 26, '#14243c');
+    const details = [address, city, relation].filter(Boolean).join(' · ');
+    if (details) write(details, 23, '#435269');
+    if (pending.length) write('Por revisar · ' + pending.join(', '), 21, '#7a3d0d');
+  }
+  const height = y + 22;
+  const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="' + width + '" height="' + height +
+    '" font-family="Liberation Sans, Arial, sans-serif"><rect width="100%" height="100%" fill="white"/>' + content.join('') + '</svg>');
+  const native = await sharp(svg).jpeg({ quality: 76, mozjpeg: true }).toBuffer();
+  return native.length <= 420_000 ? native : sharp(svg).resize({ width: 730 }).jpeg({ quality: 65, mozjpeg: true }).toBuffer();
 }
 
 function referralSlot(location) {
@@ -289,5 +334,6 @@ export async function buildContactAttachment(photo, format) {
     ? 'Revisión guardada en TEC. Comprueba los campos marcados antes de usar la lista.' + quality
     : 'Borrador de la foto. Verifica nombres y teléfonos antes de usar esta lista.' + quality;
   if (format === 'xlsx') return exportXlsx(rows, notice);
+  if (format === 'jpg') return exportContactImage(rows, notice, photo.sheet);
   return photo.sheet.documentType === 'referrals' ? exportReferralSheet(rows, notice, photo.sheet) : exportPdf(rows, notice);
 }

@@ -116,6 +116,7 @@ export function coachWaInboxTransport(config, { env = process.env, fetcher = fet
       return photo.mime === 'image/jpg' ? { ...photo, mime: 'image/jpeg' } : photo;
     },
     async voice(text) { return speak(text, 'ogg', 12000); },
+    async smsVoice(text) { return speak(text, 'mp3', 12000); },
     // La voz de Jorge para la llamada: mp3, con poco tiempo de espera para que Twilio no cuelgue.
     async callVoice(text) { return speak(text, 'mp3', 5000); },
     // Voz de Jorge en vivo para la llamada: μ-law 8 kHz, cada pedazo se manda en cuanto Azure lo produce.
@@ -150,10 +151,11 @@ export function coachWaInboxTransport(config, { env = process.env, fetcher = fet
       else form.set('Body', text.slice(0, 1600));
       await json(await request(api + accountPath + '/Messages.json', { method: 'POST', body: form }));
     },
-    async sendSms(to, text) {
+    async sendSms(to, text, mediaUrl) {
       const form = new URLSearchParams({ From: '+' + config.phone, To: to,
         Body: 'TEC Coach: ' + Array.from(text).slice(0, 400).join('') + '\nPara dejar de recibir SMS, responde STOP.',
         ValidityPeriod: '300' });
+      if (mediaUrl) form.set('MediaUrl', mediaUrl);
       const message = await json(await request(api + accountPath + '/Messages.json', { method: 'POST', body: form }));
       if (!/^(?:SM|MM)[a-f\d]{32}$/i.test(message.sid || '')) throw failure();
       return message.sid;

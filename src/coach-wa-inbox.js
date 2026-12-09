@@ -113,6 +113,7 @@ export function createWaInboxAudio({ model, key, now = Date.now }) {
           // The extension is part of the sealed data: asking for the other type cannot open the file.
           try { audio = Buffer.from(openToken(entry.encrypted, key, type === 'mp3' ? id + ':mp3' : id), 'base64'); }
           catch { return res.sendStatus(404); }
+          if (type === 'mp3') res.set('Content-Disposition', 'inline; filename="TEC-respuesta.mp3"');
           return res.type(type === 'mp3' ? 'audio/mpeg' : 'audio/ogg').send(audio);
         } catch { return res.sendStatus(503); }
       });
@@ -250,7 +251,8 @@ export function createCoachWaInbox({ config, bindings, jobs, transport, voice, v
         return done({ text: 'No pude descargar la foto de WhatsApp. Puedes reenviar la misma imagen.' });
       }
       try {
-        return done(await media.photo({ owner: binding._id, photo, message: event.id, format: contactAttachmentFormat(foldPhrase(event.text)) }));
+        return done(await media.photo({ owner: binding._id, photo, message: event.id, format: contactAttachmentFormat(foldPhrase(event.text)),
+          isCurrent: async () => Boolean(await caller(event.from).then(who => who && String(who.user._id) === String(binding._id))) }));
       } catch (error) {
         if (error?.code === 'invalid_referral_photo') return done({ text: 'Abrió la descarga, pero no pude decodificar la foto. Prueba enviarla como JPG o PNG.' });
         console.warn('[mi-coach-whatsapp] Could not finish referral photo recognition or save its draft.');
