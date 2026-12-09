@@ -21,9 +21,14 @@ TEC Coach provides conversational support to active TEC sellers. Sellers link th
 
 Sellers open Mis conexiones in their TEC account and link their own mobile number. Phone linking verifies eligibility and does not initiate SMS. A seller chooses to start the SMS conversation by sending their question from that linked number to TEC Coach. The original inbound message documents consent to that direct reply. Every Coach reply identifies TEC Coach and explains how to stop receiving SMS by replying STOP. Message frequency depends on the questions the seller sends. Message and data rates may apply.
 
-Attach the actual seller instructions, public program terms and privacy policy, and the messaging service’s observed HELP response to the submission. The program description is a draft until those details are confirmed.
+The public disclosure and seller instructions are at https://totalelitecoaching.com/coach/terminos/#sms and the SMS privacy notice is at https://totalelitecoaching.com/coach/privacidad/#sms. Verify both on the live site before submitting. Support by email is agustin@totalelitecoaching.com. Confirm whether Twilio handles HELP on this service before describing how the keyword is handled.
 
 **Sample replies**
 
 - TEC Coach: Si te dicen que está caro, pregúntales qué están comparando y vuelve a lo que querían resolver. Para dejar de recibir SMS, responde STOP.
 - TEC Coach: Para revisar la garantía, dime el nombre y el modelo exacto del producto. Para dejar de recibir SMS, responde STOP.
+
+English translations for review:
+
+- TEC Coach: If they say it is expensive, ask what they are comparing it with and return to the problem they wanted to solve. To stop receiving SMS, reply STOP.
+- TEC Coach: To check the warranty, tell me the exact product name and model. To stop receiving SMS, reply STOP.
