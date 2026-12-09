@@ -64,6 +64,9 @@ test('el formulario aparece para el piloto y el estado vinculado permite revocar
   const pending = connectionsPage({ personalCoach: { linked: false }, csrf: 'test' });
   assert.match(pending, /Vincular WhatsApp/);
   assert.match(pending, /name="csrf" value="test"/);
+  assert.match(pending, /<select name="country"[^>]*required><option value="" selected disabled>Elige un país/);
+  assert.match(pending, /<option value="US">Estados Unidos \(\+1\)<\/option>/);
+  assert.match(pending, /<option value="MX">México \(\+52\)<\/option>/);
   assert.doesNotMatch(connectionsPage({}), /Mi Coach en WhatsApp/);
   assert.match(connectionsPage({ personalCoach: { linked: true } }), /Desvincular WhatsApp/);
 });
@@ -302,15 +305,22 @@ test('vincular mantiene una verificación reciente frente a fallos transitorios 
   const server = await new Promise(resolve => { const s = app.listen(0, '127.0.0.1', () => resolve(s)); });
   t.after(() => server.close());
   const url = 'http://127.0.0.1:' + server.address().port + '/api/coach/conexiones/mi-coach-whatsapp/link';
-  const link = (number = '+' + from) => fetch(url, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ phone: number }) });
+  const link = (number = '+' + from, country) => fetch(url, {
+    method: 'POST', redirect: 'manual', body: new URLSearchParams({ phone: number, ...(country !== undefined && { country }) })
+  });
 
   assert.equal(await (await link('+' + phone)).text(), 'waInboxPersonalPhone');
   const first = await link();
   assert.equal(first.status, 303);
   assert.match(first.headers.get('location'), /^https:\/\/wa\.me\/\d+\?text=VINCULAR%20[a-f0-9]{32}$/);
   assert.equal(lookups, 1);
-  assert.equal((await link('(202) 555-0122')).status, 303);
+  assert.equal((await link('(202) 555-0122', 'US')).status, 303);
   assert.equal(contacts[0], contacts[1]);
+  assert.equal(await (await link('+1 202 555 0122', 'MX')).text(), 'waInboxPhone');
+  assert.equal(await (await link('2025550122', '')).text(), 'waInboxPhone');
+  assert.equal((await link('55 1234 5678', 'MX')).status, 303);
+  assert.equal((await link('+52 55 1234 5678', 'MX')).status, 303);
+  assert.equal(contacts[2], contacts[3]);
 
   status = 'transient';
   at += 60_000;

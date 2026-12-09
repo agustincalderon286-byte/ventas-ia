@@ -1,6 +1,12 @@
+import { getCountries, getCountryCallingCode } from 'libphonenumber-js';
+
 const actions = '/api/coach/conexiones/gmail/';
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[char]));
 const date = value => new Intl.DateTimeFormat('es-US', { dateStyle: 'medium', timeZone: 'America/Chicago' }).format(new Date(value));
+const countryNames = new Intl.DisplayNames('es', { type: 'region' });
+const countryOptions = getCountries().map(code => ({ code, name: countryNames.of(code) }))
+  .sort((a, b) => a.name.localeCompare(b.name, 'es'))
+  .map(({ code, name }) => `<option value="${code}">${esc(name)} (+${getCountryCallingCode(code)})</option>`).join('');
 export const notices = {
   assistantOn:'Listo. El asistente ya puede consultar tus cuentas para responderte.',
   assistantOff:'Retiraste el permiso. El Coach sigue funcionando como antes.',
@@ -30,7 +36,7 @@ export const notices = {
   sheetsFailed: 'Google Sheets no pudo completar la operación. Revisa tu conexión y vuelve a intentarlo.',
   waProfileSaved: 'Guardaste tu número de referencia para los próximos borradores de WhatsApp.',
   waProfileRemoved: 'Borraste tu número de referencia para los próximos borradores de WhatsApp.',
-  waInboxPhone: 'Escribe tu número con el prefijo del país. Ejemplo: +1 202 555 0100.',
+  waInboxPhone: 'Elige el país de tu número de WhatsApp y comprueba que lo escribiste completo.',
   waInboxPersonalPhone: 'Escribe el número de tu WhatsApp personal, desde el que le vas a escribir a tu Coach.',
   waInboxUnavailable: 'La línea de tu Coach todavía no está disponible. Vuelve a intentar más tarde.',
   waInboxAlreadyLinked: 'Mi Coach ya está vinculado a esta cuenta.',
@@ -97,7 +103,9 @@ export function connectionsPage({ doc, cal, pilot, calendarPilot = pilot, ready,
       : (personalCoach.online === false ? '<p>Estamos verificando la línea de tu Coach en Twilio.</p>' : '') +
         '<p>Usa tu WhatsApp personal. Confirma la vinculación enviando el mensaje que se abre. Si mandas audio, TEC usa OpenAI para transcribirlo y Microsoft para generar la voz de tu Coach.</p>' +
         coachWhatsAppForm('link','Vincular WhatsApp',false,
-         '<label>Tu número personal de WhatsApp con prefijo de país <input name="phone" type="tel" autocomplete="tel" placeholder="+1 202 555 0100" required></label>' +
+         '<label>País de tu número de WhatsApp <select name="country" autocomplete="country" required>' +
+         '<option value="" selected disabled>Elige un país</option>' + countryOptions + '</select></label>' +
+         '<label>Tu número de WhatsApp <input name="phone" type="tel" autocomplete="tel-national" maxlength="35" required></label>' +
          '<label>Zona horaria <select name="zone"><option value="America/Chicago">Centro</option><option value="America/New_York">Este</option><option value="America/Denver">Montaña</option><option value="America/Los_Angeles">Pacífico</option><option value="America/Mexico_City">Ciudad de México</option></select></label>')}
     </section>` : '';
   const smsApi = '/api/coach/conexiones/mi-coach-sms/';

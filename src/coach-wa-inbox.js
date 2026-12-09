@@ -1,5 +1,6 @@
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import express from 'express';
+import { isSupportedCountry, parsePhoneNumberFromString } from 'libphonenumber-js';
 import { openToken, sealToken } from './coach-hycite-gmail.js';
 import { localClock, validZone } from './coach-my-day-push.js';
 import { APPOINTMENT_REFUSAL, callReply, FIXED_HELP, inboxReply } from './coach-wa-inbox-actions.js';
@@ -200,8 +201,18 @@ export function createCoachWaInbox({ config, bindings, jobs, transport, voice, v
     app.post(COACH_WA_INBOX_PATH + 'link', own(async (req, res, actor) => {
       if (!seller(actor.email) || !actor.direct) return res.sendStatus(403);
       const input = String(req.body.phone || '').trim();
-      const digits = input.replace(/^\+/, '').replace(/[\s()-]/g, '');
-      const phone = !input.startsWith('+') && /^[2-9]\d{2}[2-9]\d{6}$/.test(digits) ? '1' + digits : digits;
+      const country = req.body.country;
+      let phone;
+      if (country !== undefined) {
+        if (typeof country !== 'string' || !isSupportedCountry(country)) return back(res, 'waInboxPhone');
+        const parsed = parsePhoneNumberFromString(input, { defaultCountry: country, extract: false });
+        if (!parsed?.isPossible() || parsed.ext || parsed.country !== country) return back(res, 'waInboxPhone');
+        phone = parsed.number.slice(1);
+      } else {
+        // Los formularios abiertos antes del selector todavía envían el número por sí solo.
+        const digits = input.replace(/^\+/, '').replace(/[\s()-]/g, '');
+        phone = !input.startsWith('+') && /^[2-9]\d{2}[2-9]\d{6}$/.test(digits) ? '1' + digits : digits;
+      }
       if (!phonePattern.test(phone)) return back(res, 'waInboxPhone');
       if (phone === config.phone) return back(res, 'waInboxPersonalPhone');
       if (!await checkLine({ cached: true })) return back(res, 'waInboxUnavailable');
