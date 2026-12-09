@@ -4250,6 +4250,36 @@ html[data-coach-portal-mode="telemarketing"] .coach-shell {
   margin-top: 18px;
 }
 
+.order-calc-financing {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: 14px;
+}
+
+.order-calc-feature {
+  display: grid;
+  gap: 6px;
+  padding: 16px 18px;
+  border-radius: 20px;
+  color: #fff;
+  background: #102b4e;
+}
+
+.order-calc-feature output {
+  font-family: "Bricolage Grotesque", sans-serif;
+  font-size: clamp(1.8rem, 7vw, 2.45rem);
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.order-calc-feature small {
+  color: #dce8f5;
+  font-size: 0.82rem;
+}
+
 .order-calc-wrap[hidden] {
   display: none !important;
 }
@@ -4274,29 +4304,35 @@ html[data-coach-portal-mode="telemarketing"] .coach-shell {
 
 .order-calc-product-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 14px;
 }
 
-.order-calc-product-head strong,
-.order-calc-product-head span {
-  display: block;
-}
-
-.order-calc-product-head strong {
+.order-calc-product-head > strong {
   font-size: 1rem;
 }
 
-.order-calc-product-head span {
-  margin-top: 6px;
-  color: var(--muted);
-  font-size: 0.88rem;
+.order-calc-product-monthly {
+  display: grid;
+  gap: 4px;
+  max-width: 100%;
+  padding: 8px 12px;
+  border-radius: 12px;
+  color: #145744;
+  background: #e5f3eb;
 }
 
-.order-calc-product-total {
+.order-calc-product-monthly span {
+  font-size: 0.78rem;
+}
+
+.order-calc-product-monthly strong {
   font-family: "Bricolage Grotesque", sans-serif;
-  font-size: 1.15rem;
+  font-size: 1.28rem;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
 .order-calc-product-visual {
@@ -7144,6 +7180,7 @@ html[data-coach-portal-mode="telemarketing"] .team-seat-status {
     grid-template-columns: 1fr;
   }
 
+  .order-calc-financing,
   .order-calc-grid,
   .order-calc-summary-grid,
   .order-calc-rollup,

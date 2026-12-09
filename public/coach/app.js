@@ -2276,11 +2276,11 @@ function createOrderCalcProductCard(index) {
   return `
     <section class="order-calc-product" data-order-calc-product>
       <div class="order-calc-product-head">
-        <div>
-          <strong>Producto ${index}</strong>
-          <span>Calcula total, descuento y balance estimado.</span>
+        <strong>Producto ${index}</strong>
+        <div class="order-calc-product-monthly">
+          <span>Mensual estimado</span>
+          <strong data-order-calc-monthly>$0.00</strong>
         </div>
-        <div class="order-calc-product-total" data-order-calc-gross>$0.00</div>
       </div>
 
       <figure class="order-calc-product-visual" data-order-calc-visual hidden>
@@ -2336,10 +2336,6 @@ function createOrderCalcProductCard(index) {
         <div class="order-calc-metric is-balance">
           <span>Balance individual</span>
           <strong data-order-calc-balance>$0.00</strong>
-        </div>
-        <div class="order-calc-metric">
-          <span>Mensual estimado</span>
-          <strong data-order-calc-monthly>$0.00</strong>
         </div>
         <div class="order-calc-metric">
           <span>Semanal estimado</span>
@@ -2487,7 +2483,7 @@ function initOrderCalculator() {
   const downNode = root.querySelector("[data-order-calc-summary-down]");
   const discountNode = root.querySelector("[data-order-calc-summary-discount]");
   const balanceNode = root.querySelector("[data-order-calc-summary-balance]");
-  const monthlyNode = root.querySelector("[data-order-calc-summary-monthly]");
+  const monthlyNodes = root.querySelectorAll("[data-order-calc-summary-monthly]");
   const weeklyNode = root.querySelector("[data-order-calc-summary-weekly]");
   const dailyNode = root.querySelector("[data-order-calc-summary-daily]");
   const submitContextButton = root.querySelector("[data-order-calc-submit-context]");
@@ -2888,7 +2884,9 @@ function initOrderCalculator() {
     }
     if (submitContextButton) submitContextButton.disabled = !result.valid;
     const display = (node, value) => {
-      if (node) node.textContent = result.valid ? formatMoney(value) : "—";
+      if (!node) return;
+      const text = result.valid ? formatMoney(value) : "—";
+      if (node.textContent !== text) node.textContent = text;
     };
     productCards.forEach((card, index) => {
       const product = result.products[index];
@@ -2898,7 +2896,7 @@ function initOrderCalculator() {
         productError.hidden = !messages.length;
         productError.textContent = messages.join(" ");
       }
-      Object.entries({ gross: "grossTotal", total: "grossTotal", savings: "discountAmount", balance: "balance",
+      Object.entries({ total: "grossTotal", savings: "discountAmount", balance: "balance",
         monthly: "monthly", weekly: "weekly", daily: "daily" }).forEach(([attribute, field]) =>
         display(card.querySelector(`[data-order-calc-${attribute}]`), product?.[field]));
       const breakdown = card.querySelector("[data-order-calc-breakdown]");
@@ -2906,8 +2904,9 @@ function initOrderCalculator() {
         ? `Base ${formatMoney(product.basePrice)} + impuesto estimado (10%) ${formatMoney(product.tax)} + envío estimado (5%) ${formatMoney(product.shipping)}.`
         : "Corrige los valores para ver el desglose.";
     });
+    monthlyNodes.forEach(node => display(node, result.summary?.monthly));
     [[totalNode, "totalGross"], [downNode, "totalDown"], [discountNode, "totalDiscount"],
-      [balanceNode, "balanceFinal"], [monthlyNode, "monthly"], [weeklyNode, "weekly"], [dailyNode, "daily"]]
+      [balanceNode, "balanceFinal"], [weeklyNode, "weekly"], [dailyNode, "daily"]]
       .forEach(([node, field]) => display(node, result.summary?.[field]));
     // An invalid draft must not leave a previously shared scenario active in chat.
     if (!result.valid && getActiveCoachOrderCalcContext()) setActiveCoachOrderCalcContext(null);

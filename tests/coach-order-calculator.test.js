@@ -109,7 +109,7 @@ function uiHarness({ loadHelper = true } = {}) {
     setCustomValidity(message) { this.validationMessage = message; },
     setAttribute(name, value) { this.attributes[name] = value; },
     removeAttribute(name) { delete this.attributes[name]; }, focus() { this.focused = true; } });
-  const cardFields = ["name", "price", "down", "desc-fixed", "desc-percent", "gross", "total", "savings", "balance", "monthly", "weekly", "daily", "breakdown", "product-validation"];
+  const cardFields = ["name", "price", "down", "desc-fixed", "desc-percent", "total", "savings", "balance", "monthly", "weekly", "daily", "breakdown", "product-validation"];
   const cards = Array.from({ length: 3 }, () => {
     const nodes = Object.fromEntries(cardFields.map(key => [`[data-order-calc-${key}]`, element()]));
     return { dataset: {}, nodes, querySelector: selector => nodes[selector] || null,
@@ -118,10 +118,16 @@ function uiHarness({ loadHelper = true } = {}) {
   const nodes = Object.fromEntries(["down-total", "desc-fixed-total", "desc-percent-total", "summary-total", "summary-down", "summary-discount",
     "summary-balance", "summary-monthly", "summary-weekly", "summary-daily", "payment-count", "submit-context", "validation"].map(key => [`[data-order-calc-${key}]`, element()]));
   nodes["[data-order-calc-products]"] = { children: cards };
+  const summaryMonthly = element();
   const numeric = [...cards.flatMap(card => ["price", "down", "desc-fixed", "desc-percent"].map(key => card.nodes[`[data-order-calc-${key}]`])),
     ...["down-total", "desc-fixed-total", "desc-percent-total"].map(key => nodes[`[data-order-calc-${key}]`])];
   const root = { dataset: {}, querySelector: selector => selector === '[aria-invalid="true"]' ? numeric.find(input => input.attributes["aria-invalid"]) : nodes[selector] || null,
-    querySelectorAll: selector => selector === "[data-order-calc-product]" ? cards : selector === "input" ? [...numeric, ...cards.map(card => card.nodes["[data-order-calc-name]"])] : numeric };
+    querySelectorAll: selector => {
+      if (selector === "[data-order-calc-product]") return cards;
+      if (selector === "[data-order-calc-summary-monthly]") return [nodes[selector], summaryMonthly];
+      if (selector === "input") return [...numeric, ...cards.map(card => card.nodes["[data-order-calc-name]"])];
+      return numeric;
+    } };
   let active = null;
   const win = { requestAnimationFrame: fn => fn() };
   const ctx = vm.createContext({ window: win, document: { querySelector: () => root, querySelectorAll: () => [] },
@@ -133,7 +139,7 @@ function uiHarness({ loadHelper = true } = {}) {
     normalizeCatalogLookupText: value => value.toLowerCase(), searchTecProductCatalog: async () => [] });
   if (loadHelper) win.TecOrderCalculator = orderCalculator;
   vm.runInContext(app.slice(app.indexOf("function initOrderCalculator()"), app.indexOf("function createDecisionToolRow(")) + "\ninitOrderCalculator();", ctx);
-  return { root, cards, nodes, input(index, field, value, badInput = false) {
+  return { root, cards, nodes, summaryMonthly, input(index, field, value, badInput = false) {
     const node = cards[index].nodes[`[data-order-calc-${field}]`];
     node.value = value; node.validity.badInput = badInput; node.listeners.input();
   }, get active() { return active; } };
@@ -186,6 +192,7 @@ test("changing the payment term recalculates both the order and the scenario sen
   field.value = "6";
   field.listeners.change();
   assert.equal(h.nodes["[data-order-calc-summary-monthly]"].textContent, "$182.00");
+  assert.equal(h.summaryMonthly.textContent, "$182.00");
   assert.equal(h.cards[0].nodes["[data-order-calc-monthly]"].textContent, "$182.00");
   h.nodes["[data-order-calc-submit-context]"].listeners.click();
   assert.equal(h.active.summary.paymentCount, 6);

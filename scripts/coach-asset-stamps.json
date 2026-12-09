@@ -1,5 +1,5 @@
 {
-  "cache": "tec-coach-shell-20261209-plazo2",
+  "cache": "tec-coach-shell-20261209-cuota1",
   "files": {
     "/audiolibros/audio-delivery.js": {
       "versions": [
@@ -33,9 +33,9 @@
     },
     "/coach/app.js": {
       "versions": [
-        "v=20261209-plazo1"
+        "v=20261209-cuota1"
       ],
-      "sha": "c9d0ddd985ef4021"
+      "sha": "56ab60251a10404a"
     },
     "/coach/audiobook-reader.js": {
       "versions": [
@@ -424,9 +424,9 @@
     },
     "/coach/styles.css": {
       "versions": [
-        "v=20261209-plazo1"
+        "v=20261209-cuota1"
       ],
-      "sha": "2f5cf7b286aaf8d7"
+      "sha": "924820260f906d7b"
     },
     "/coach/team-chat-media.js": {
       "versions": [
