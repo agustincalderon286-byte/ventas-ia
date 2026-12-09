@@ -10,7 +10,7 @@ function imagePart(bytes) {
   return { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + bytes.toString('base64'), detail: 'high' } };
 }
 
-export async function prepareReferralDocument(photo) {
+export async function prepareReferralDocument(photo, { headerDetail = false } = {}) {
   const whatsapp = Buffer.isBuffer(photo);
   if (whatsapp && (!photo.length || photo.length > WA_REFERRAL_IMAGE_MAX_BYTES)) throw new Error('invalid_document');
   const bytes = whatsapp ? photo : decodeChefPhoto(photo);
@@ -38,6 +38,11 @@ export async function prepareReferralDocument(photo) {
   // views give the vision model a separate view of each area at native scale.
   const detailResolution = whatsapp ? [600, 360] : [900, 450];
   if (Math.max(width, height) >= detailResolution[0] && Math.min(width, height) >= detailResolution[1]) {
+    if (headerDetail) {
+      const header = await pixels().extract({ top: 0, left: 0, width, height: Math.ceil(height * .55) })
+        .jpeg(jpegOptions).toBuffer();
+      content.push({ type: 'text', text: 'Detalle superior de ancho completo de la MISMA foto. Coteja cada rótulo de la cabecera en la vista general; también puede haber bordes o recuadros en este detalle.' }, imagePart(header));
+    }
     const cropWidth = Math.ceil(width * 0.59);
     const cropHeight = Math.ceil(height * 0.6);
     for (const [topLabel, top] of [['superior', 0], ['inferior', height - cropHeight]]) {

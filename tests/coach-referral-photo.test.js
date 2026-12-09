@@ -6,7 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { randomBytes } from 'node:crypto';
 import sharp from 'sharp';
 import { prepareReferralDocument } from '../src/coach-referral-document-image.js';
-import { COACH_REFERRAL_PHOTO_PATH, FOURTEEN_SHEET_MAX_REFERRALS, createCoachReferralPhotoHandler } from '../src/coach-referral-photo.js';
+import { COACH_REFERRAL_PHOTO_PATH, FOURTEEN_SHEET_MAX_REFERRALS, analyzeCoachReferralImage, createCoachReferralPhotoHandler } from '../src/coach-referral-photo.js';
 
 const accountA = 'aaaaaaaaaaaaaaaaaaaaaaaa';
 const accountB = 'bbbbbbbbbbbbbbbbbbbbbbbb';
@@ -106,6 +106,27 @@ test('private transcription receives only sanitized pixels and returns a reviewa
   assert.equal(metadata.format, 'jpeg');
   assert.equal(metadata.exif, undefined);
   assert.equal(metadata.xmp, undefined);
+});
+
+test('WhatsApp retains distinct customer phones and the handwritten header without turning them into referrals', async () => {
+  const header = { clientPhones: ['312-555-0112', '779-555-0130', '+1 (312) 555-0112', '555-0199'],
+    gift: 'Regalo de ejemplo', representativeName: 'Representante de prueba', representativePhone: '872-555-0123',
+    startDate: '1/23/23', expirationDate: '', uncertainFields: ['expirationDate'] };
+  let raw = sheet({ header, uncertainHostFields: ['hostPhone'] });
+  const analyze = () => analyzeCoachReferralImage(testPhoto, { apiKey: 'test-only', fetchImpl: async (_url, init) => {
+    const body = JSON.parse(init.body);
+    assert.ok(body.response_format.json_schema.schema.required.includes('header'));
+    return completion(raw);
+  } });
+  const result = await analyze();
+  assert.equal(result.hostPhone, '');
+  assert.deepEqual(result.header, { ...header, clientPhones: ['312-555-0112', '779-555-0130'],
+    uncertainFields: ['expirationDate', 'clientPhones'] });
+  assert.deepEqual(result.referrals, [row()]);
+  raw = { ...raw, documentType: 'tickets' };
+  assert.equal((await analyze()).header, undefined);
+  const legacy = await fixture({ fetchImpl: async () => completion(sheet({ header })) }).submit();
+  assert.equal(legacy.body.header, undefined);
 });
 
 test('document views follow EXIF orientation, preserve native handwriting scale and send four labeled overlapping crops', async () => {

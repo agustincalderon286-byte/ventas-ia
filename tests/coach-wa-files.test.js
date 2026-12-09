@@ -75,7 +75,8 @@ test('foto y grabación tienen revisión privada, cambios persistentes y carga d
       assert.ok(Buffer.isBuffer(bytes), 'WhatsApp debe pasar los bytes, no una URL de datos');
       return analyzeCoachReferralImage(bytes, { apiKey: 'test', fetchImpl: async (_url, init) => {
         const request = JSON.parse(init.body);
-        assert.equal(request.messages[1].content.filter(part => part.type === 'image_url').length, 5);
+        assert.equal(request.messages[1].content.filter(part => part.type === 'image_url').length, 6);
+        assert.match(request.messages[1].content[2].text, /Detalle superior de ancho completo/);
         const content = JSON.stringify({ documentType: 'referrals', hostName: '', hostPhone: '', uncertainHostFields: [], overflow: false,
           referrals: [{ fullName: 'Prueba', phone: '', uncertainFields: ['phone'], location: 'Izquierda', address: '', city: '', relationship: '' }] });
         return Response.json({ choices: [{ finish_reason: 'stop', message: { content } }] });

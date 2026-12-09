@@ -11,7 +11,7 @@ export const attachmentTypes = Object.freeze({
 
 export function contactPhotoRows(sheet) {
   const review = sheet.review;
-  const host = sheet.hostName || sheet.hostPhone || review.uncertainHostFields.length;
+  const host = sheet.hostName || sheet.hostPhone || review.uncertainHostFields.length || sheet.header?.clientPhones.length;
   return host ? [{
     fullName: sheet.hostName, phone: sheet.hostPhone, location: 'Anfitrión', isHost: true,
     uncertainFields: review.uncertainHostFields.map(field => field === 'hostName' ? 'fullName' : 'phone')
@@ -136,11 +136,19 @@ function placeReferrals(rows) {
   return slots;
 }
 
-async function exportReferralSheet(rows, notice) {
+async function exportReferralSheet(rows, notice, sheet) {
   const { pdf, font } = await createContactPdf('TEC Coach · Programa de Regalos 4 en 14');
   boldFontBytes ||= readFile(boldFontPath);
   const bold = await pdf.embedFont(await boldFontBytes, { subset: true });
   const host = rows.find(row => row.isHost);
+  const header = sheet.header;
+  const [hostName = '', hostPhone = ''] = host?.cells ?? [];
+  // A correction of the single phone in the private review takes precedence
+  // over the numbers transcribed from the photo.
+  const showTranscribedPhones = host && hostPhone === cleanText(sheet.hostPhone) && header?.clientPhones.length;
+  const customerPhones = showTranscribedPhones ? header.clientPhones.map(cleanText).join(' / ') : hostPhone;
+  const checkCustomerPhones = showTranscribedPhones ? header.uncertainFields.includes('clientPhones') :
+    host?.pending.includes('Teléfono') || (host && !hostPhone && header?.uncertainFields.includes('clientPhones'));
   const slots = placeReferrals(rows);
   const appendix = [];
   let page;
@@ -203,14 +211,15 @@ async function exportReferralSheet(rows, notice) {
     page.drawRectangle({ x: 36, y: 729, width: 540, height: 32, color: ink });
     draw('PROGRAMA DE REGALOS', 47, 740, { size: 16, color: rgb(1, 1, 1), face: bold });
     draw('4 EN 14 · TEC COACH', 465, 741, { size: 9, color: rgb(1, 1, 1), face: bold });
-    const [hostName = '', hostPhone = ''] = host?.cells ?? [];
-    field('Nombre del cliente', hostName, 36, 716, 340, host?.pending.includes('Nombre'), 'Cliente');
-    field('Teléfono del cliente', hostPhone, 389, 716, 187, host?.pending.includes('Teléfono'), 'Cliente');
-    field('Regalo', '', 36, 693, 145);
-    field('Representante', '', 194, 693, 182);
-    field('Tel. del representante', '', 389, 693, 187);
-    field('Fecha de inicio', '', 36, 670, 170);
-    field('Fecha de vencimiento', '', 219, 670, 157);
+    field('Nombre del cliente', hostName, 36, 716, 262, host?.pending.includes('Nombre'), 'Cliente');
+    field('Teléfono del cliente', customerPhones, 311, 716, 265, checkCustomerPhones, 'Cliente');
+    for (const [key, label, x, y, width] of [
+      ['gift', 'Regalo', 36, 693, 145],
+      ['representativeName', 'Representante', 194, 693, 182],
+      ['representativePhone', 'Tel. del representante', 389, 693, 187],
+      ['startDate', 'Fecha de inicio', 36, 670, 170],
+      ['expirationDate', 'Fecha de vencimiento', 219, 670, 157]
+    ]) field(label, cleanText(header?.[key]), x, y, width, header?.uncertainFields.includes(key), 'Cabecera');
     if (offset) draw('Continuación', 389, 656, { size: 10, face: bold });
     const count = offset ? slots.length - offset : 10;
     for (let index = 0; index < count; index++) {
@@ -280,5 +289,5 @@ export async function buildContactAttachment(photo, format) {
     ? 'Revisión guardada en TEC. Comprueba los campos marcados antes de usar la lista.' + quality
     : 'Borrador de la foto. Verifica nombres y teléfonos antes de usar esta lista.' + quality;
   if (format === 'xlsx') return exportXlsx(rows, notice);
-  return photo.sheet.documentType === 'referrals' ? exportReferralSheet(rows, notice) : exportPdf(rows, notice);
+  return photo.sheet.documentType === 'referrals' ? exportReferralSheet(rows, notice, photo.sheet) : exportPdf(rows, notice);
 }

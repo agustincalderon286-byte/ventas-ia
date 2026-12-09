@@ -93,7 +93,8 @@ export function createCoachWaFiles({ model, key, owns, activeBinding, transcribe
     const id = hash('whatsapp-photo:' + owner + ':' + message);
     if (await model.exists({ ...usable(id), owner, phase: 'ready' })) return photoReply(id, format);
     const sheet = await analyzePhoto(photo.buffer);
-    if (!sheet?.referrals?.length && !sheet?.hostName) return { text: 'No pude distinguir contactos en esa hoja. Toma otra foto de cerca, con buena luz.' };
+    if (!sheet?.referrals?.length && !sheet?.hostName && !sheet?.hostPhone && !sheet?.header?.clientPhones.length)
+      return { text: 'No pude distinguir contactos en esa hoja. Toma otra foto de cerca, con buena luz.' };
     if (!await activeBinding(owner)) return { text: 'Vuelve a vincular tu WhatsApp en Mis conexiones.' };
     const data = 'data:' + photo.mime + ';base64,' + photo.buffer.toString('base64');
     await model.updateOne({ _id: id }, { $set: { owner: String(owner), kind: 'photo', phase: 'ready', createdAt: time(),
