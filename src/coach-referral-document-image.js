@@ -4,14 +4,17 @@ import { decodeChefPhoto } from './tec-chef-photo.js';
 const uploadFormats = new Set(['jpeg', 'png', 'webp']);
 const readOptions = { limitInputPixels: 16000000, failOn: 'warning' };
 const jpegOptions = { quality: 90, chromaSubsampling: '4:4:4' };
+export const WA_REFERRAL_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
 
 function imagePart(bytes) {
   return { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + bytes.toString('base64'), detail: 'high' } };
 }
 
-export async function prepareReferralDocument(base64) {
-  const bytes = decodeChefPhoto(base64);
-  const input = sharp(bytes, readOptions);
+export async function prepareReferralDocument(photo) {
+  const whatsapp = Buffer.isBuffer(photo);
+  if (whatsapp && (!photo.length || photo.length > WA_REFERRAL_IMAGE_MAX_BYTES)) throw new Error('invalid_document');
+  const bytes = whatsapp ? photo : decodeChefPhoto(photo);
+  const input = sharp(bytes, whatsapp ? { ...readOptions, limitInputPixels: 36000000 } : readOptions);
   const meta = await input.metadata();
   if (!uploadFormats.has(meta.format) || !meta.width || !meta.height || (meta.pages || 1) !== 1) {
     throw new Error('invalid_document');
@@ -33,7 +36,8 @@ export async function prepareReferralDocument(base64) {
   const lowResolution = Math.min(width, height) < 500 || Math.max(width, height) < 1000;
   // Even a 1200×1600 sheet can contain ten handwritten cards. The detail
   // views give the vision model a separate view of each area at native scale.
-  if (Math.max(width, height) >= 900 && Math.min(width, height) >= 450) {
+  const detailResolution = whatsapp ? [600, 360] : [900, 450];
+  if (Math.max(width, height) >= detailResolution[0] && Math.min(width, height) >= detailResolution[1]) {
     const cropWidth = Math.ceil(width * 0.59);
     const cropHeight = Math.ceil(height * 0.6);
     for (const [topLabel, top] of [['superior', 0], ['inferior', height - cropHeight]]) {

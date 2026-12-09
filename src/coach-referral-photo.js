@@ -135,9 +135,14 @@ function reviewExtraction(raw, lowResolution) {
   } };
 }
 
-export async function analyzeCoachReferralImage(photo, { fetchImpl = fetch, apiKey = process.env.OPENAI_API_KEY } = {}) {
+export async function analyzeCoachReferralImage(bytes, { fetchImpl = fetch, apiKey = process.env.OPENAI_API_KEY } = {}) {
   if (!apiKey) throw new Error('ai_unavailable');
-  const prepared = await prepareReferralDocument(photo);
+  let prepared;
+  try {
+    prepared = await prepareReferralDocument(bytes);
+  } catch (cause) {
+    throw Object.assign(new Error('invalid_referral_photo', { cause }), { code: 'invalid_referral_photo' });
+  }
   const raw = await extractPhoto(prepared.content, { signal: AbortSignal.timeout(95000), fetchImpl, apiKey });
   return reviewExtraction(raw, prepared.lowResolution);
 }

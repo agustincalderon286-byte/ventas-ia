@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
+import { randomBytes } from 'node:crypto';
 import sharp from 'sharp';
 import { prepareReferralDocument } from '../src/coach-referral-document-image.js';
 import { COACH_REFERRAL_PHOTO_PATH, FOURTEEN_SHEET_MAX_REFERRALS, createCoachReferralPhotoHandler } from '../src/coach-referral-photo.js';
@@ -62,6 +63,18 @@ test('photo route and save use the same 11 rows as the 4-in-14 editor', async ()
   assert.equal(Number(ui.match(/const FOURTEEN_SHEET_MAX_REFERRALS = (\d+)/)?.[1]), FOURTEEN_SHEET_MAX_REFERRALS);
   assert.match(server, /app\.post\(COACH_REFERRAL_PHOTO_PATH, createCoachReferralPhotoHandler\(\{ requireActive: requireOwnPhotoSession/);
   assert.match(server, /payload\.referrals\.map\(limpiarCoachProgramReferral\).*?FOURTEEN_SHEET_MAX_REFERRALS/);
+});
+
+test('WhatsApp can prepare a photo over the web form limit and a smaller compressed document', async () => {
+  const large = await sharp(randomBytes(1000 * 1000 * 3), { raw: { width: 1000, height: 1000, channels: 3 } }).png().toBuffer();
+  assert.ok(large.length > 2 * 1024 * 1024 && large.length < 5 * 1024 * 1024);
+  assert.equal((await prepareReferralDocument(large)).content.length, 10);
+  await assert.rejects(prepareReferralDocument(large.toString('base64')));
+  await assert.rejects(prepareReferralDocument(Buffer.alloc(5 * 1024 * 1024 + 1)), /invalid_document/);
+  const compressed = await sharp({ create: { width: 400, height: 650, channels: 3, background: 'white' } }).jpeg({ quality: 55 }).toBuffer();
+  const prepared = await prepareReferralDocument(compressed);
+  assert.equal(prepared.lowResolution, true);
+  assert.equal(prepared.content.length, 10);
 });
 
 test('private transcription receives only sanitized pixels and returns a reviewable draft', async () => {

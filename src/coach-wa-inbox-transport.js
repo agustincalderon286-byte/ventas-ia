@@ -1,4 +1,5 @@
 import { jorgeSpeechDocument, speechText, VOICE_MAX_BYTES } from './coach-voice.js';
+import { WA_REFERRAL_IMAGE_MAX_BYTES } from './coach-referral-document-image.js';
 
 const api = 'https://api.twilio.com';
 const types = new Set(['audio/ogg', 'audio/mpeg', 'audio/mp4']);
@@ -6,7 +7,7 @@ const failure = () => new Error('WhatsApp media or messaging request failed');
 
 async function readMedia(response, allowed, limit) {
   if (!response.ok || !response.body) throw failure();
-  const mime = (response.headers.get('content-type') || '').split(';')[0];
+  const mime = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
   // WhatsApp may return an octet stream. Only accept real Ogg in that case.
   if (!allowed.has(mime)) {
     await response.body.cancel();
@@ -21,7 +22,7 @@ async function readMedia(response, allowed, limit) {
     size += value.length;
     if (size > limit) {
       await reader.cancel();
-      throw failure();
+      throw Object.assign(failure(), { code: 'media_too_large' });
     }
     chunks.push(value);
   }
@@ -107,7 +108,7 @@ export function coachWaInboxTransport(config, { env = process.env, fetcher = fet
     async audio(media) {
       return readMedia(await download(media), audioTypes, VOICE_MAX_BYTES);
     },
-    async image(media) { return readMedia(await download(media), imageTypes, 2 * 1024 * 1024); },
+    async image(media) { return readMedia(await download(media), imageTypes, WA_REFERRAL_IMAGE_MAX_BYTES); },
     async voice(text) { return speak(text, 'ogg', 12000); },
     // La voz de Jorge para la llamada: mp3, con poco tiempo de espera para que Twilio no cuelgue.
     async callVoice(text) { return speak(text, 'mp3', 5000); },

@@ -240,10 +240,21 @@ export function createCoachWaInbox({ config, bindings, jobs, transport, voice, v
       { $set: { lastInbound: new Date(event.at), phone: sealToken(event.from, config.key, phoneAad(binding._id)) } });
     const done = result => ({ ...result, voice: Boolean(event.audio), owner: binding._id, contact });
     if (event.image && media) {
+      let photo;
       try {
-        const photo = await transport.image(event.image);
+        photo = await transport.image(event.image);
+      } catch (error) {
+        if (error?.code === 'media_too_large') return done({ text: 'La imagen supera los 5 MB. Reenvíala como foto en WhatsApp para que la comprima.' });
+        console.warn('[mi-coach-whatsapp] Could not download referral photo.');
+        return done({ text: 'No pude descargar la foto de WhatsApp. Puedes reenviar la misma imagen.' });
+      }
+      try {
         return done({ text: await media.photo({ owner: binding._id, photo, message: event.id }) });
-      } catch { return done({ text: 'No pude leer esa foto. Envía una sola imagen JPG, PNG o WebP de hasta 2 MB con la hoja completa y buena luz.' }); }
+      } catch (error) {
+        if (error?.code === 'invalid_referral_photo') return done({ text: 'Abrió la descarga, pero no pude decodificar la foto. Prueba enviarla como JPG o PNG.' });
+        console.warn('[mi-coach-whatsapp] Could not finish referral photo recognition or save its draft.');
+        return done({ text: 'Recibí tu foto, pero no pude terminar de leer la hoja. Puedes reenviar la misma imagen.' });
+      }
     }
     let text;
     try {

@@ -82,10 +82,10 @@ export function createCoachWaFiles({ model, key, owns, activeBinding, transcribe
   async function photo({ owner, photo, message }) {
     const id = hash('whatsapp-photo:' + owner + ':' + message);
     if (await model.exists({ ...usable(id), owner, phase: 'ready' })) return 'Tu hoja está lista para revisar. ' + link(id);
-    const data = 'data:' + photo.mime + ';base64,' + photo.buffer.toString('base64');
-    const sheet = await analyzePhoto(data);
+    const sheet = await analyzePhoto(photo.buffer);
     if (!sheet?.referrals?.length && !sheet?.hostName) return 'No pude distinguir contactos en esa hoja. Toma otra foto de cerca, con buena luz.';
     if (!await activeBinding(owner)) return 'Vuelve a vincular tu WhatsApp en Mis conexiones.';
+    const data = 'data:' + photo.mime + ';base64,' + photo.buffer.toString('base64');
     await model.updateOne({ _id: id }, { $set: { owner: String(owner), kind: 'photo', phase: 'ready', createdAt: time(),
       expiresAt: new Date(now() + reviewAge), sealed: encrypt(id, { sheet, data }) } }, { upsert: true });
     return 'Leí ' + sheet.referrals.length + ' contactos. Revisa los campos marcados, corrige y elige CSV, Excel o PDF. ' + link(id);

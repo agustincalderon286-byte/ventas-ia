@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import express from 'express';
+import sharp from 'sharp';
 import { createCoachWaFiles } from '../src/coach-wa-files.js';
 import { coachWaResource } from '../src/coach-wa-resources.js';
 import { waInboxMessage } from '../src/coach-wa-inbox.js';
+import { analyzeCoachReferralImage } from '../src/coach-referral-photo.js';
 
 function fixture() {
   const records = new Map();
@@ -64,8 +66,16 @@ test('foto y grabación tienen revisión privada, cambios persistentes y carga d
   const notices = [];
   const feature = createCoachWaFiles({
     key: Buffer.alloc(32, 1), model: fixture(), owns: req => req.get('x-test-seller'), activeBinding: owner => owner === 'a',
-    analyzePhoto: async () => ({ hostName: '', hostPhone: '', review: { uncertainHostFields: [] },
-      referrals: [{ fullName: 'Prueba', phone: '', uncertainFields: ['phone'] }] }),
+    analyzePhoto: bytes => {
+      assert.ok(Buffer.isBuffer(bytes), 'WhatsApp debe pasar los bytes, no una URL de datos');
+      return analyzeCoachReferralImage(bytes, { apiKey: 'test', fetchImpl: async (_url, init) => {
+        const request = JSON.parse(init.body);
+        assert.equal(request.messages[1].content.filter(part => part.type === 'image_url').length, 5);
+        const content = JSON.stringify({ documentType: 'referrals', hostName: '', hostPhone: '', uncertainHostFields: [], overflow: false,
+          referrals: [{ fullName: 'Prueba', phone: '', uncertainFields: ['phone'], location: 'Izquierda', address: '', city: '', relationship: '' }] });
+        return Response.json({ choices: [{ finish_reason: 'stop', message: { content } }] });
+      } });
+    },
     transcribe: async (buffer, mime) => { assert.equal(buffer.length, 100); assert.equal(mime, 'audio/mpeg'); return 'Contenido de grabación para una prueba de TEC.'; },
     summarize: async () => ({ summary: 'Un resumen', nextSteps: ['Llamar el lunes'] }),
     notify: async (owner, message) => notices.push({ owner, message })
@@ -79,7 +89,8 @@ test('foto y grabación tienen revisión privada, cambios persistentes y carga d
   const auth = { 'x-test-seller': 'a' };
   const origin = { origin: 'https://totalelitecoaching.com' };
 
-  const photo = fromLink(await feature.photo({ owner: 'a', photo: { mime: 'image/png', buffer: Buffer.from('fake-photo') }, message: 'MM-demo' }));
+  const buffer = await sharp({ create: { width: 420, height: 630, channels: 3, background: 'white' } }).jpeg().toBuffer();
+  const photo = fromLink(await feature.photo({ owner: 'a', photo: { mime: 'image/jpeg', buffer }, message: 'MM-demo' }));
   assert.equal((await fetch(photo)).status, 401);
   assert.equal((await fetch(photo + '/foto', { headers: { 'x-test-seller': 'b' } })).status, 404);
   assert.match(await (await fetch(photo, { headers: auth })).text(), /Revisar en la foto/);
