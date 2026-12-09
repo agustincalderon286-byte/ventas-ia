@@ -6,6 +6,7 @@ import { createCoachWaFiles } from '../src/coach-wa-files.js';
 import { coachWaResource } from '../src/coach-wa-resources.js';
 import { waInboxMessage } from '../src/coach-wa-inbox.js';
 import { analyzeCoachReferralImage } from '../src/coach-referral-photo.js';
+import { buildContactAttachment } from '../src/coach-wa-contact-attachment.js';
 import { unzipSync, strFromU8 } from 'fflate';
 import { PDFDocument } from 'pdf-lib';
 
@@ -102,7 +103,9 @@ test('foto y grabación tienen revisión privada, cambios persistentes y carga d
   assert.equal(head.status, 200);
   assert.equal(head.headers.get('content-type'), 'application/pdf');
   assert.match(head.headers.get('cache-control'), /no-store/);
-  await PDFDocument.load(await (await fetch(file)).arrayBuffer());
+  const attachedPdf = await PDFDocument.load(await (await fetch(file)).arrayBuffer());
+  assert.match(attachedPdf.getTitle(), /Programa de Regalos 4 en 14/);
+  assert.equal(attachedPdf.getPageCount(), 1);
   assert.equal(await feature.contactAttachment('b', received.attachment), '');
   assert.equal((await fetch(file.replace(/\.pdf$/, '.xlsx'))).status, 404);
   const photo = fromLink((await feature.latestPhoto('a', 'review')).text);
@@ -145,4 +148,21 @@ test('foto y grabación tienen revisión privada, cambios persistentes y carga d
   assert.equal((await fetch(file)).status, 404);
   assert.equal((await fetch(xlsxUrl)).status, 404);
   assert.equal((await fetch(photo, { headers: auth })).status, 200);
+});
+
+test('el PDF 4 en 14 agrega hojas para contactos adicionales y campos largos; las boletas usan la lista', async () => {
+  const positions = ['Izquierda', 'Derecha'].flatMap(column =>
+    Array.from({ length: 5 }, (_, index) => column + ' · fila ' + (index + 1)));
+  const referrals = positions.map(location => ({
+    location, fullName: 'Nombre ficticio', phone: '3125550100', uncertainFields: []
+  }));
+  referrals.push({ ...referrals[0], location: '' });
+  const sheet = { documentType: 'referrals', hostName: 'Anfitrión ficticio', referrals,
+    review: { uncertainHostFields: [], overflow: false, lowResolution: false } };
+  const render = async () => PDFDocument.load(await buildContactAttachment({ sheet }, 'pdf'));
+  assert.equal((await render()).getPageCount(), 2);
+  referrals[1].address = 'Una dirección de prueba con detalles adicionales extensos. '.repeat(4);
+  assert.equal((await render()).getPageCount(), 3);
+  sheet.documentType = 'tickets';
+  assert.match((await render()).getTitle(), /Hoja de contactos/);
 });

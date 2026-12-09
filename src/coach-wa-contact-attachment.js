@@ -13,7 +13,7 @@ export function contactPhotoRows(sheet) {
   const review = sheet.review;
   const host = sheet.hostName || sheet.hostPhone || review.uncertainHostFields.length;
   return host ? [{
-    fullName: sheet.hostName, phone: sheet.hostPhone, location: 'Anfitrión',
+    fullName: sheet.hostName, phone: sheet.hostPhone, location: 'Anfitrión', isHost: true,
     uncertainFields: review.uncertainHostFields.map(field => field === 'hostName' ? 'fullName' : 'phone')
   }, ...sheet.referrals] : sheet.referrals;
 }
@@ -34,12 +34,18 @@ function exportRows({ sheet, edits }) {
     const cells = contactColumns.map(([key], column) => cleanText(edit?.cells?.[column] ?? row[key]));
     const pending = contactColumns.flatMap(([key, label], column) =>
       ((row.uncertainFields.includes(key) && (!edit || !cells[column])) || (column < 2 && !cells[column])) ? [label] : []);
-    return [{ location: cleanText(row.location) || 'Renglón ' + (index + 1), cells, pending }];
+    return [{ location: cleanText(row.location) || 'Renglón ' + (index + 1), cells, pending, isHost: row.isHost }];
   });
 }
 
 const fontPath = new URL('../public/coach/vendor/pdfjs/6.4.299/standard_fonts/LiberationSans-Regular.ttf', import.meta.url);
+const boldFontPath = new URL('../public/coach/vendor/pdfjs/6.4.299/standard_fonts/LiberationSans-Bold.ttf', import.meta.url);
 let fontBytes;
+let boldFontBytes;
+const ink = rgb(.08, .14, .25);
+const muted = rgb(.26, .31, .41);
+const attention = rgb(.48, .24, .05);
+const rule = rgb(.67, .71, .77);
 
 function wrap(value, font, size, width) {
   const lines = [];
@@ -64,15 +70,17 @@ function wrap(value, font, size, width) {
   return lines;
 }
 
-async function exportPdf(rows, notice) {
+async function createContactPdf(title) {
   const pdf = await PDFDocument.create();
-  pdf.setTitle('TEC Coach · Hoja de contactos');
+  pdf.setTitle(title);
   pdf.registerFontkit(fontkit);
   fontBytes ||= readFile(fontPath);
   const font = await pdf.embedFont(await fontBytes, { subset: true });
-  const ink = rgb(.08, .14, .25);
-  const muted = rgb(.26, .31, .41);
-  const attention = rgb(.48, .24, .05);
+  return { pdf, font };
+}
+
+async function exportPdf(rows, notice) {
+  const { pdf, font } = await createContactPdf('TEC Coach · Hoja de contactos');
   let page, y;
   function addPage() {
     page = pdf.addPage([612, 792]);
@@ -100,6 +108,139 @@ async function exportPdf(rows, notice) {
     y -= 8;
     page.drawLine({ start: { x: 36, y }, end: { x: 576, y }, color: rgb(.84, .88, .93), thickness: .7 });
     y -= 18;
+  }
+  return Buffer.from(await pdf.save());
+}
+
+function referralSlot(location) {
+  const position = /^(izquierda|derecha)[\s·:,-]+fila\s+([1-5])$/iu.exec(location);
+  if (!position) return null;
+  return Number(position[2]) - 1 + (position[1].toLowerCase() === 'derecha' ? 5 : 0);
+}
+
+function placeReferrals(rows) {
+  const contacts = rows.filter(row => !row.isHost).map(row => ({ ...row, slot: referralSlot(row.location) }));
+  const counts = new Map();
+  for (const { slot } of contacts) counts.set(slot, (counts.get(slot) || 0) + 1);
+  const slots = Array(10).fill(null);
+  const unplaced = [];
+  for (const contact of contacts) {
+    if (contact.slot !== null && counts.get(contact.slot) === 1) slots[contact.slot] = contact;
+    else unplaced.push({ ...contact, checkLocation: true });
+  }
+  for (const contact of unplaced) {
+    const open = slots.indexOf(null);
+    if (open === -1) slots.push(contact);
+    else slots[open] = contact;
+  }
+  return slots;
+}
+
+async function exportReferralSheet(rows, notice) {
+  const { pdf, font } = await createContactPdf('TEC Coach · Programa de Regalos 4 en 14');
+  boldFontBytes ||= readFile(boldFontPath);
+  const bold = await pdf.embedFont(await boldFontBytes, { subset: true });
+  const host = rows.find(row => row.isHost);
+  const slots = placeReferrals(rows);
+  const appendix = [];
+  let page;
+
+  function draw(value, x, y, { size = 9, color = ink, face = font } = {}) {
+    page.drawText(value, { x, y, font: face, size, color });
+  }
+
+  function line(x, y, width) {
+    page.drawLine({ start: { x, y }, end: { x: x + width, y }, color: rule, thickness: .55 });
+  }
+
+  function field(label, value, x, y, width, needsReview, reference) {
+    let size = 10;
+    let lines = wrap(value, font, size, width);
+    if (lines.length > 1) {
+      size = 8.5;
+      lines = wrap(value, font, size, width);
+    }
+    const overflow = lines.length > 1;
+    if (overflow) appendix.push({ reference, label, value, needsReview });
+    draw(label + (needsReview ? ' *' : ''), x, y, { size: 7.5, color: needsReview ? attention : muted, face: bold });
+    line(x, y - 13, width);
+    if (value) draw(overflow ? 'Ver anexo' : lines[0], x + 1, y - 10.5, { size, color: needsReview ? attention : ink });
+  }
+
+  function checkbox(x, y) {
+    page.drawRectangle({ x, y, width: 6, height: 6, borderColor: rule, borderWidth: .55 });
+  }
+
+  function card(row, number, x, top) {
+    const width = 265;
+    const left = x + 10;
+    const reference = 'Contacto ' + number;
+    const [name = '', phone = '', address = '', city = '', relationship = ''] = row?.cells ?? [];
+    const pending = row?.pending ?? [];
+    page.drawRectangle({ x, y: top - 115, width, height: 115, borderColor: ink, borderWidth: .65 });
+    draw(reference, left, top - 12, { size: 8, face: bold });
+    if (row?.checkLocation) draw('Ubicación por revisar', x + 165, top - 12, { size: 8, color: attention });
+    field('Nombre', name, left, top - 23, 245, pending.includes('Nombre'), reference);
+    field('Dirección', address, left, top - 42, 245, pending.includes('Dirección'), reference);
+    field('Ciudad', city, left, top - 61, 128, pending.includes('Ciudad'), reference);
+    field('Teléfono', phone, x + 148, top - 61, 107, pending.includes('Teléfono'), reference);
+    field('Relación con el cliente', relationship, left, top - 80, 245, pending.includes('Relación'), reference);
+    draw('Trabaja  Sí', left, top - 103, { size: 7.5, color: muted });
+    draw('No', left + 47, top - 103, { size: 7.5, color: muted });
+    draw('Horario  Día', left + 75, top - 103, { size: 7.5, color: muted });
+    draw('Noche', left + 128, top - 103, { size: 7.5, color: muted });
+    draw('Dueño', left + 174, top - 103, { size: 7.5, color: muted });
+    draw('Renta', left + 216, top - 103, { size: 7.5, color: muted });
+    for (const offset of [36, 59, 115, 152, 198, 239]) checkbox(left + offset, top - 104);
+    draw('Conoce Royal Prestige', left, top - 112, { size: 7.5, color: muted });
+    line(left + 79, top - 112, 82);
+    draw('Crédito', left + 174, top - 112, { size: 7.5, color: muted });
+    line(left + 201, top - 112, 44);
+  }
+
+  for (let offset = 0; offset < slots.length; offset += 10) {
+    page = pdf.addPage([612, 792]);
+    page.drawRectangle({ x: 36, y: 729, width: 540, height: 32, color: ink });
+    draw('PROGRAMA DE REGALOS', 47, 740, { size: 16, color: rgb(1, 1, 1), face: bold });
+    draw('4 EN 14 · TEC COACH', 465, 741, { size: 9, color: rgb(1, 1, 1), face: bold });
+    const [hostName = '', hostPhone = ''] = host?.cells ?? [];
+    field('Nombre del cliente', hostName, 36, 716, 340, host?.pending.includes('Nombre'), 'Cliente');
+    field('Teléfono del cliente', hostPhone, 389, 716, 187, host?.pending.includes('Teléfono'), 'Cliente');
+    field('Regalo', '', 36, 693, 145);
+    field('Representante', '', 194, 693, 182);
+    field('Tel. del representante', '', 389, 693, 187);
+    field('Fecha de inicio', '', 36, 670, 170);
+    field('Fecha de vencimiento', '', 219, 670, 157);
+    if (offset) draw('Continuación', 389, 656, { size: 10, face: bold });
+    const count = offset ? slots.length - offset : 10;
+    for (let index = 0; index < count; index++) {
+      card(slots[offset + index], offset + index + 1, 36 + Math.floor(index / 5) * 275, 645 - (index % 5) * 120);
+    }
+    let y = 38;
+    for (const note of [...wrap(notice, font, 9, 540), '* Campo por revisar.']) {
+      draw(note, 36, y, { color: muted });
+      y -= 12;
+    }
+  }
+  if (appendix.length) {
+    let y = 0;
+    // The only repeated fields across pages are from the customer header.
+    const uniqueFields = new Map(appendix.map(item => [item.reference + ' · ' + item.label, item]));
+    for (const [label, { value, needsReview }] of uniqueFields) {
+      const lines = wrap(value, font, 11, 540);
+      if (y - lines.length * 15 < 52) {
+        page = pdf.addPage([612, 792]);
+        draw('Anexo · Campos completos', 36, 738, { size: 18, face: bold });
+        y = 707;
+      }
+      draw(label + (needsReview ? ' *' : ''), 36, y, { size: 10, face: bold });
+      y -= 17;
+      for (const valueLine of lines) {
+        draw(valueLine, 36, y, { size: 11, color: needsReview ? attention : ink });
+        y -= 15;
+      }
+      y -= 13;
+    }
   }
   return Buffer.from(await pdf.save());
 }
@@ -138,5 +279,6 @@ export async function buildContactAttachment(photo, format) {
   const notice = photo.edits
     ? 'Revisión guardada en TEC. Comprueba los campos marcados antes de usar la lista.' + quality
     : 'Borrador de la foto. Verifica nombres y teléfonos antes de usar esta lista.' + quality;
-  return format === 'xlsx' ? exportXlsx(rows, notice) : exportPdf(rows, notice);
+  if (format === 'xlsx') return exportXlsx(rows, notice);
+  return photo.sheet.documentType === 'referrals' ? exportReferralSheet(rows, notice) : exportPdf(rows, notice);
 }
