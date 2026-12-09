@@ -145,7 +145,8 @@ test('foto y grabación tienen revisión privada, cambios persistentes y carga d
   assert.equal(image.status, 200);
   assert.equal(image.headers.get('content-type'), 'image/jpeg');
   assert.match(image.headers.get('cache-control'), /private, no-store/);
-  assert.equal((await sharp(Buffer.from(await image.arrayBuffer())).metadata()).format, 'jpeg');
+  const imageLayout = await sharp(Buffer.from(await image.arrayBuffer())).metadata();
+  assert.deepEqual([imageLayout.format, imageLayout.width, imageLayout.height], ['jpeg', 1224, 1584]);
 
   const upload = fromLink(await feature.uploadLink('a'));
   const body = Buffer.alloc(100, 1);

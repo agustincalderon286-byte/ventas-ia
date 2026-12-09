@@ -6,6 +6,8 @@ El canal usa la biblioteca de TEC. Las citas, fichas de clientes y cambios de cu
 
 Los vendedores pueden enviar una foto de la hoja 4 en 14 o una nota de voz por MMS. El servidor valida la firma, el vínculo del vendedor y el identificador del adjunto antes de descargarlo. Las notas se convierten a WAV para transcribirlas y la respuesta hablada se adjunta en MP3. El texto sigue llegando por SMS. La hoja se adjunta como JPEG y se puede volver a pedir con «Mándame la hoja».
 
+El JPEG de 4 en 14 y su PDF usan la misma plantilla vertical del Programa de Regalos. Se conserva el encabezado azul, la cabecera del cliente y la distribución de cinco recuadros a la izquierda y cinco a la derecha, con asteriscos en los campos que necesitan revisión.
+
 Cada captura se guarda en la hoja personal del vendedor. Solo se importan filas con nombre y teléfono legibles. Si ya seleccionó una hoja de Google, se copian los referidos nuevos a su pestaña de referidos y se reportan por separado los fallos de esa copia.
 
 ## Activación
