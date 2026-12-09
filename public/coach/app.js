@@ -1377,6 +1377,7 @@ function syncCoachManagerUi(user = null) {
   document.documentElement.dataset.coachPortalMode = portalMode;
   document.documentElement.dataset.coachTeamManager = canManageTeam ? "true" : "false";
   document.documentElement.dataset.coachTeamViewer = canViewTeam ? "true" : "false";
+  document.documentElement.dataset.coachTeamSeatCreator = !isTelemarketing && (canManageTeam || user?.canCreateDirectSeller) ? "true" : "false";
   document.title = isTelemarketing ? "Telemarketing | TEC" : "Coach Privado | TEC Total Elite Coaching";
 
   document.querySelectorAll("[data-coach-home-link]").forEach(node => {
@@ -1700,7 +1701,8 @@ function initCoachWorkspaceTabs() {
     workspaceSections.forEach(section => {
       const managerOnly = section.hasAttribute("data-team-manager-only") && document.documentElement.dataset.coachTeamManager !== "true";
       const viewerOnly = section.hasAttribute("data-team-viewer-only") && document.documentElement.dataset.coachTeamViewer !== "true";
-      section.hidden = section.dataset.coachWorkspaceSection !== safeTab || managerOnly || viewerOnly;
+      const creatorOnly = section.hasAttribute("data-team-seat-creator-only") && document.documentElement.dataset.coachTeamSeatCreator !== "true";
+      section.hidden = section.dataset.coachWorkspaceSection !== safeTab || managerOnly || viewerOnly || creatorOnly;
     });
 
     window.sessionStorage.setItem(COACH_WORKSPACE_TAB_KEY, safeTab);
@@ -10909,7 +10911,7 @@ function initCoachTeamWorkspace(user = null) {
 
   form.addEventListener("submit", async event => {
     event.preventDefault();
-    if (!user.managesTeam) return;
+    if (!user.managesTeam && !user.canCreateDirectSeller) return;
     clearMessage(feedbackNode);
     setButtonLoading(submitButton, true, "Creando...");
 
@@ -10918,6 +10920,7 @@ function initCoachTeamWorkspace(user = null) {
       const data = await apiRequest("/api/coach/team/seats", {
         method: "POST",
         body: {
+          accountId: user.id,
           name: formData.get("name"),
           email: formData.get("email"),
           seatLabel: formData.get("seatLabel"),

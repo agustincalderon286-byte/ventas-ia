@@ -5,6 +5,17 @@ export const canReadDownline=user=>Boolean(user?._id&&(
 ));
 export const canManageTeamSeats=user=>Boolean(user?._id&&['owner','leader'].includes(user.accountType||'owner'));
 
+export function canCreateDirectSeller(user, allowedEmails) {
+  return Boolean(
+    user?.accountType === 'seat' &&
+    user.seatStatus === 'active' &&
+    user.teamOwnerUserId &&
+    String(user.teamOwnerUserId) !== String(user._id) &&
+    canReadDownline(user) &&
+    allowedEmails.includes(String(user.email || '').trim().toLowerCase())
+  );
+}
+
 export async function downlineMembers(user,users,{maxMembers=10000,maxDepth=64}={}){
  if(!canReadDownline(user))return [];
  const seen=new Set([String(user._id)]),members=[];

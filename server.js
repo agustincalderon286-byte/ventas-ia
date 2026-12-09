@@ -60,7 +60,7 @@ import { createLiveRecordReader } from "./src/coach-live-records.js";
 import { createLiveCoach, createLiveLedger, liveTurnBody, liveTurnPath, registerLiveJorge } from "./src/coach-live-jorge.js";
 import "express-async-errors";
 import { createCoachRequestGuard, scopeCoachChat, securityHeaders, securityErrorHandler } from "./src/tec-security.js";
-import { canReadDownline, downlineScope, downlineMembers, analysisViewerIds } from "./src/tec-team-supervision.js";
+import { canCreateDirectSeller, canReadDownline, downlineScope, downlineMembers, analysisViewerIds } from "./src/tec-team-supervision.js";
 import { secureWebhookFetch, validateDestination } from "./src/secure-outbound.js";
 import cors from "cors";
 import crypto from "crypto";
@@ -293,6 +293,7 @@ const REDIS_COACH_WORKSPACE_VERSION_TTL_SECONDS = Math.max(
   Number(process.env.REDIS_COACH_WORKSPACE_VERSION_TTL_SECONDS || 7 * 24 * 60 * 60)
 );
 const COACH_TEST_ACCESS_EMAILS = parseCoachEmailList(process.env.COACH_TEST_ACCESS_EMAILS || "");
+const COACH_DOWNLINE_SEAT_CREATOR_EMAILS = parseCoachEmailList(process.env.COACH_DOWNLINE_SEAT_CREATOR_EMAILS || "");
 const CONTROL_TOWER_ACCESS_EMAILS = parseCoachEmailList(
   [process.env.CONTROL_TOWER_ACCESS_EMAILS || "agustincalderon286@gmail.com", "calderonrigoberto51@gmail.com"].join(",")
 );
@@ -5795,6 +5796,7 @@ function limpiarCoachUser(userDoc) {
     territoryId: userDoc.territoryId || "",
     managesTeam: accountType === "owner" || accountType === "leader",
     canViewTeam: canReadDownline(userDoc),
+    canCreateDirectSeller: canCreateDirectSeller(userDoc, COACH_DOWNLINE_SEAT_CREATOR_EMAILS),
     canViewControlTower: usuarioPuedeVerTorreControl(userDoc),
     subscriptionStatus: obtenerCoachStatusVisible(userDoc),
     subscriptionActive: coachTieneAccesoTotal(userDoc),
@@ -29672,16 +29674,20 @@ app.get("/api/coach/team/seats/:userId/activity", async (req, res) => {
 });
 
 app.post("/api/coach/team/seats", async (req, res) => {
-  const auth = await requireCoachTeamManager(req, res);
+  const auth = await requireCoachActivo(req, res);
+  if (!auth) return;
 
-  if (!auth) {
-    return;
+  const managesTeam = esCoachTeamManager(auth.user);
+  if (!managesTeam &&
+      !(canCreateDirectSeller(auth.user, COACH_DOWNLINE_SEAT_CREATOR_EMAILS) &&
+        isOwnCaptureSession(req, auth, String(auth.user._id)))) {
+    return responderCoachError(res, 403, "Esta acción requiere permiso para crear vendedores desde tu propia cuenta.");
   }
 
   const name = String(req.body?.name || "").trim().slice(0, 120);
   const email = normalizarEmail(req.body?.email || "");
   const seatLabel = limpiarCoachSeatLabel(req.body?.seatLabel || "");
-  const teamRole = normalizarCoachSeatManagedRole(req.body?.teamRole || "");
+  const teamRole = managesTeam ? normalizarCoachSeatManagedRole(req.body?.teamRole || "") : "novato";
 
   if (!name) {
     return responderCoachError(res, 400, "El nombre de la subcuenta es requerido.");
@@ -29765,6 +29771,11 @@ app.post("/api/coach/team/seats", async (req, res) => {
       applications: 0
     });
 
+    if (!managesTeam) {
+      delete cleanedSeat.chef;
+      delete cleanedSeat.contactShare;
+    }
+
     res.json({
       seat: cleanedSeat,
       credentials: {
@@ -29773,6 +29784,9 @@ app.post("/api/coach/team/seats", async (req, res) => {
       }
     });
   } catch (error) {
+    if (error.code === 11000 && error.keyPattern?.email) {
+      return responderCoachError(res, 409, "Ese correo ya tiene una cuenta creada.");
+    }
     console.error("Error creando subcuenta del Coach:", error.message);
     responderCoachError(res, 500, "No pude crear la subcuenta en este momento.");
   }
