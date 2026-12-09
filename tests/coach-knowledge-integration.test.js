@@ -11,7 +11,7 @@ test('Coach integration uses full policies and no legacy selling scripts', () =>
 });
 test('SKU and dimensions do not become dollar amounts; explicit base does', () => {
   assert.doesNotMatch(construirContextoEstaticoCoach('precio CO9738 de 10 pulgadas'),/CALCULOS ESTIMADOS/);
-  assert.match(construirContextoEstaticoCoach('1000'),/Base 1000: tax 100, envio 50, total 1150/);
+  assert.match(construirContextoEstaticoCoach('1000'),/Base 1000: impuesto 100, envío 50, total 1150, 24 pagos mensuales estimados de 64\.86/);
 });
 test('Coach cache version replaces legacy semantic prefixes and separates scope', () => {
   const q='cuanto cuesta el producto ';

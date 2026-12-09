@@ -71,9 +71,9 @@ RoyalOne es software de gestión de pedidos, no un utensilio ni un aparato que s
 Para recetas da ingredientes, cantidades y pasos suficientes. Si adaptas una receta identifica que es una adaptación, no una receta oficial. No inventes certificaciones, beneficios médicos ni eliminación de contaminantes.
 Cita brevemente el título y enlace de las fuentes realmente suministradas, o nombre/código del catálogo local. No muestres hashes, identificadores internos ni nombres técnicos de estados. No inventes URLs ni digas que consultaste la web en vivo. Limita la respuesta al producto consultado: no agregues garantías de otros productos ni direcciones de envío salvo que se solicite el trámite. Si solo dicen "el sartén" u "olla" sin modelo, pregunta cuál en vez de asumir RoyalCore o acero inoxidable. Conserva restricciones importantes aunque la respuesta requiera más de cuatro líneas. Si la evidencia no alcanza, dilo y pide el dato que falta; no rellenes con suposiciones. El contexto de la demo puede ayudar, pero no reemplaza políticas o fichas verificadas.`;
 
-export function getCoachKnowledgeDirectReply(question, { history = [], activeOrder } = {}) {
+export function getCoachKnowledgeDirectReply(question, { history = [], activeOrder, allowFinancing = true } = {}) {
   if (isFinancingQuestion(question)) {
-    return coachFinancingReply(question, { activeOrder, catalog: query => searchCoachKnowledge(query, { history }) });
+    return allowFinancing ? coachFinancingReply(question, { activeOrder, catalog: query => searchCoachKnowledge(query, { history }) }) : '';
   }
   const partReply = getCoachPartReply(question, history);
   if (partReply) return partReply;

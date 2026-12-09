@@ -18,7 +18,7 @@ export const COACH_FINANCING_RULE = 'Cuando pidan mensualidades o pagos de un pr
   + 'Si solo tienes precio base, suma 10% de impuesto y 5% de envío estimados y resta los anticipos y descuentos que te dieron. '
   + 'La mensualidad es el saldo a financiar multiplicado por el factor del plazo; el factor de cuota no se presenta como tasa de interés. '
   + 'Usa esta tabla de porcentajes por cuota: ' + Object.entries(installmentRates).map(([count, rate]) => count + '=' + (rate / 100).toFixed(2) + '%').join(', ') + '. '
-  + 'Nombra el plazo y el pago mensual estimado. Aclara siempre: «'+confirmation+'» Si solo falta el monto o modelo, pídelo. Nunca prometas aprobación ni tasas.';
+  + 'Nombra el plazo y el pago mensual estimado. Aclara siempre: «'+confirmation+'» Si solo falta el monto o modelo, pídelo. Nunca prometas aprobación y nunca inventes tasas de interés.';
 
 export function isFinancingQuestion(text) {
   return installmentQuestion.test(fold(text));
