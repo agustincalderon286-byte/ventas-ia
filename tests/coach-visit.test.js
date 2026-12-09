@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import sift from 'sift';
 import { amountsIn, createVisit, emptyVisit, visitQuestions } from '../src/coach-visit.js';
+import { openToken } from '../src/coach-hycite-gmail.js';
 
 // Fictitious people and 555-01xx phones only.
 function model() {
@@ -21,8 +22,9 @@ function model() {
 const wednesday = Date.parse('2026-11-25T20:00:00Z'); // 2 pm in Chicago
 function fixture({ answers, receipts = [] } = {}) {
   const analyses = model(), calls = { save: [], outcome: [], host: [], survey: [] };
+  const key = randomBytes(32);
   let time = wednesday;
-  const visit = createVisit({ analyses, key: randomBytes(32), now: () => time, active: async () => true,
+  const visit = createVisit({ analyses, key, now: () => time, active: async () => true,
     connections: async () => ({ calendarGrant: 'cal-now', sheetsGrant: 'sheets-now' }),
     async save(doc, facts, contact) {
       calls.save.push({ doc, facts: structuredClone(facts), contact: structuredClone(contact) });
@@ -38,7 +40,7 @@ function fixture({ answers, receipts = [] } = {}) {
   const doc = { _id: 'b'.repeat(24), ownerUserId: 'seller', status: 'completed', startedAt: new Date(wednesday - 3600_000), chunks: [],
     autoClose: { zone: 'America/Chicago', calendarGrant: '', sheetsGrant: '' }, autoCloseReceipt: {} };
   analyses.rows.push(doc);
-  return { visit, analyses, calls, doc, advance: ms => { time += ms; } };
+  return { visit, analyses, calls, doc, key, advance: ms => { time += ms; } };
 }
 
 test('amounts said in an answer are read as numbers', () => {
@@ -64,7 +66,7 @@ test('Jorge asks only what is missing, the most important first', () => {
 test('one audio answers several questions and each answer is saved in its place', async () => {
   const spoken = 'Fue en casa de Silvia Prueba, su número es 773 555 0101. El teléfono de Ana Soto es 312 555 0109. ' +
     'Con Julia quedamos el viernes a las 6 de la tarde. Y sí, la venta quedó en 2 mil 500.';
-  const { visit, analyses, calls, doc } = fixture({ answers: ({ preguntas }) => ({ later: false, answers: preguntas.map(({ id }) => ({
+  const { visit, analyses, calls, doc, key } = fixture({ answers: ({ preguntas }) => ({ later: false, answers: preguntas.map(({ id }) => ({
     id, fullName: id.startsWith('host') ? 'Silvia Prueba' : '', phone: id.startsWith('host') ? '7735550101' : id.startsWith('refPhone') ? '3125550109' : '',
     when: id.startsWith('apptTime') ? 'el viernes a las 6 de la tarde' : '', amount: id.startsWith('sale') ? '2500' : '', choice: id.startsWith('sale') ? 'si' : '',
     quote: id.startsWith('host') ? 'Fue en casa de Silvia Prueba' : id.startsWith('refPhone') ? 'El teléfono de Ana Soto es 312 555 0109'
@@ -76,7 +78,12 @@ test('one audio answers several questions and each answer is saved in its place'
   Object.assign(doc, await visit.begin(doc, { facts, contact: {}, closeFacts: { outcome: 'venta' },
     receipt: { referrals: { state: 'host', saved: 0, pending: 1 } } }));
   assert.equal(doc.visitQuestions, 4);
-  assert.doesNotMatch(doc.visit.sealed, /Julia|Ana|3125550147/, 'names and phones are sealed at rest');
+  assert.deepEqual(Object.keys(doc.visit).sort(), ['expiresAt', 'sealed']);
+  const scope = 'visit:' + doc._id + ':';
+  const unsealed = JSON.parse(openToken(doc.visit.sealed, key, scope + doc.ownerUserId));
+  assert.deepEqual(unsealed.facts.referrals, facts.referrals);
+  assert.ok(unsealed.review.some(({ label }) => label === 'Ana Soto'));
+  assert.throws(() => openToken(doc.visit.sealed, key, scope + 'another-seller'));
   const [item] = await visit.pending('seller');
   assert.deepEqual(item.questions.map(question => question.kind), ['host', 'refPhone', 'apptTime', 'sale']);
 
