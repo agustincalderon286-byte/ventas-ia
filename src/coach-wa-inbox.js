@@ -80,7 +80,9 @@ export function waInboxMessage(body, config, at, mediaEnabled = false) {
   const from = /^whatsapp:\+([1-9]\d{6,14})$/.exec(body.From || '')?.[1];
   const id = body.MessageSid;
   if (!from || from === config.phone || typeof id !== 'string' || !/^(?:SM|MM)[a-f0-9]{32}$/i.test(id)) return null;
-  const text = typeof body.Body === 'string' ? body.Body.trim().slice(0, 2000) : '';
+  const message = typeof body.Body === 'string' ? body.Body.trim().slice(0, 2000) : '';
+  const formattedCode = /^VINCULAR\s+([a-f0-9]{16})[\s\u00ad-]*([a-f0-9]{16})$/i.exec(message);
+  const text = formattedCode ? 'VINCULAR ' + formattedCode[1] + formattedCode[2] : message;
   const path = '/2010-04-01/Accounts/' + config.accountSid + '/Messages/' + id + '/Media/';
   const media = typeof body.MediaUrl0 === 'string' && body.MediaUrl0.startsWith('https://api.twilio.com' + path)
     ? body.MediaUrl0.slice(('https://api.twilio.com' + path).length) : '';

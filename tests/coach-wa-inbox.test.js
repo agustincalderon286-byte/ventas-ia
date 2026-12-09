@@ -46,6 +46,19 @@ test('acepta texto y audio de la línea configurada en la cuenta de Twilio', () 
   assert.equal(waInboxMessage({ ...audio, MediaUrl0: 'https://example.com/audio' }, config, now), null);
 });
 
+test('normaliza códigos de vinculación partidos en WhatsApp sin modificar otros mensajes', () => {
+  const first = '0123456789abcdef';
+  const second = 'fedcba9876543210';
+  const expected = 'VINCULAR ' + first + second;
+  for (const code of [expected, `VINCULAR ${first}-${second}`, `VINCULAR\n${first}-\n${second}`]) {
+    assert.equal(waInboxMessage(msg({ Body: code }), config, now).text, expected);
+  }
+  const invalid = `VINCULAR ${first}-${second.slice(1)}`;
+  assert.equal(waInboxMessage(msg({ Body: invalid }), config, now).text, invalid);
+  assert.equal(waInboxMessage(msg({ Body: 'Usa una llamada de 10-15 minutos' }), config, now).text,
+    'Usa una llamada de 10-15 minutos');
+});
+
 test('el formulario aparece para el piloto y el estado vinculado permite revocar', () => {
   const pending = connectionsPage({ personalCoach: { linked: false }, csrf: 'test' });
   assert.match(pending, /Vincular WhatsApp/);
