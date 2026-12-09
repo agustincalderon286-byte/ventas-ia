@@ -12,10 +12,18 @@ Cada captura se guarda en la hoja personal del vendedor. Solo se importan filas 
 
 ## Activación
 
-1. Confirmar que el registro A2P del servicio de mensajería del número esté verificado. El registro de la línea terminada en 7201 estaba en FAILED con el código 30896. Revisar el flujo de consentimiento, las muestras y los enlaces de privacidad y términos antes de reenviar la solicitud.
+1. Confirmar que el registro A2P del servicio de mensajería del número esté verificado. El registro de la línea terminada en 7201 se verificó el 9 de diciembre de 2026 con la vinculación mediante WhatsApp.
 2. Activar `COACH_SMS_ENABLED=1` en el servidor existente, con la misma cuenta y línea Twilio que usa Mi Coach. Comprobar la salud del despliegue.
 3. En la configuración de mensajería de esa línea, apuntar el método POST a `https://cmwf-crm-api.onrender.com/webhooks/coach/sms`. Registrar la URL y el método anteriores para poder restaurarlos. Revisar las respuestas a HELP y las bajas por STOP en el servicio de mensajería.
 4. Desde el móvil de un vendedor vinculado, enviar «¿Qué le digo a un cliente cuando dice que está caro?». Confirmar que llega una sola respuesta identificada como TEC Coach, que el número emisor es el mismo y que Twilio informa la entrega.
+
+## Vinculación directa por SMS
+
+`COACH_SMS_LINK_ENABLED=1` habilita **Mis conexiones → Vincular por SMS** para cuentas activas. La aplicación muestra un código de un solo uso que vence a los diez minutos. El vendedor debe enviarlo desde el mismo número que escribió en su cuenta. El servidor confirma la vinculación dentro de TEC, sin responder al código. La primera consulta enviada voluntariamente es la que inicia la conversación.
+
+La vinculación mediante WhatsApp sigue habilitando SMS hasta que el vendedor vincule un número por SMS o se desvincule de ese canal. **Desvincular SMS** revoca las respuestas de SMS para esa cuenta sin afectar WhatsApp ni las llamadas.
+
+Antes de habilitar la vinculación directa, confirmar con Twilio cómo reflejar este método de verificación en el registro A2P aprobado. El registro actual describe la verificación por WhatsApp. Mantener el mismo número, servicio de mensajería y webhook de SMS.
 
 ## Texto para revisar antes de reenviar el registro
 

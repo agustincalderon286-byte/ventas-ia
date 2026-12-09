@@ -8,7 +8,7 @@ export function createCoachSmsResponder({ transport, files, transcribe, knowledg
     if (mediaUrl) return { text: result.text, mediaUrl };
     return result.text + ' El adjunto falló. Escribe «Mándame la hoja» para pedirlo otra vez.';
   }
-  return async function respond({ media, owner, from, text }) {
+  return async function respond({ media, owner, from, grant = '', text }) {
     if (media?.kind === 'multiple') return 'Envíame una sola foto de la hoja o una nota de voz por mensaje.';
     if (media?.kind === 'unsupported') return 'No pude abrir ese adjunto. Envía una foto JPG o PNG de la hoja, una nota de voz breve o tu pregunta por escrito.';
     if (media?.kind === 'image') {
@@ -16,7 +16,7 @@ export function createCoachSmsResponder({ transport, files, transcribe, knowledg
       try {
         const photo = await transport.mmsImage(media);
         const result = await files.photo({ owner, photo, message: media.message, format: 'jpg', source: 'sms',
-          ...(bindingIsCurrent && { isCurrent: () => bindingIsCurrent(from, owner) }) });
+          ...(bindingIsCurrent && { isCurrent: () => bindingIsCurrent(from, owner, grant) }) });
         return attach(owner, result);
       } catch (error) {
         if (error?.code === 'media_too_large') return 'La imagen supera los 5 MB. Envía una foto más ligera de la hoja completa.';
@@ -41,7 +41,7 @@ export function createCoachSmsResponder({ transport, files, transcribe, knowledg
       /\b(?:hoja|referidos|4 en 14)\b.*\bpdf\b/.test(phrase);
     if (files && (requestsReview || requestsSheet || requestsSave)) {
       const draft = await files.latestPhoto(owner, 'jpg', { save: requestsSave,
-        ...(bindingIsCurrent && { isCurrent: () => bindingIsCurrent(from, owner) }) });
+        ...(bindingIsCurrent && { isCurrent: () => bindingIsCurrent(from, owner, grant) }) });
       return draft ? attach(owner, draft) : 'Envíame una foto de tu hoja 4 en 14 para leerla y guardarla en TEC.';
     }
     return knowledge({ text, owner, channel: 'sms' });

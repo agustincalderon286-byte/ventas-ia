@@ -27,6 +27,7 @@ import { COACH_META_WEBHOOK_PATH, createCoachMetaInboundModel, createCoachMetaWe
 import { createCoachWaInbox, createWaInboxAudio, createWaInboxModels, waInboxConfig } from "./src/coach-wa-inbox.js";
 import { coachWaInboxTransport } from "./src/coach-wa-inbox-transport.js";
 import { coachSmsEnabled, createCoachSmsInbox, createCoachSmsJobs } from "./src/coach-sms-inbox.js";
+import { createCoachSmsBindingModel, createCoachSmsConnections } from "./src/coach-sms-connections.js";
 import { createCoachSmsResponder } from "./src/coach-sms-media.js";
 import { createCoachPhotoCapture } from "./src/coach-photo-capture.js";
 import { createCoachWaFiles, createCoachWaFilesModel } from "./src/coach-wa-files.js";
@@ -2636,14 +2637,23 @@ coachWaFiles?.register(app);
 const coachCallTransport = waInboxConfigValues.ready ? coachWaInboxTransport(waInboxConfigValues, { storeAudio: waInboxAudio.store }) : null;
 const miCoachSmsEnabled = coachSmsEnabled(process.env, waInboxConfigValues);
 const coachSmsJobs = miCoachSmsEnabled ? createCoachSmsJobs(mongoose) : null;
+const coachSmsBindings = miCoachSmsEnabled ? createCoachSmsBindingModel(mongoose) : null;
+const coachSmsConnections = coachSmsBindings ? createCoachSmsConnections({
+  config: waInboxConfigValues, bindings: coachSmsBindings, legacyCaller: coachWaInbox.caller,
+  allowLinking: process.env.COACH_SMS_LINK_ENABLED === "1", getUser: id => CoachUser.findById(id).lean(), eligible: coachTieneAccesoOperativo
+}) : null;
+const coachSmsCaller = coachSmsConnections?.caller || coachWaInbox.caller;
 const coachSmsVoice = createCoachVoiceProvider({ timeoutMs: 30000 });
 const coachSmsInbox = createCoachSmsInbox({
   config: waInboxConfigValues, enabled: miCoachSmsEnabled, jobs: coachSmsJobs, acceptMedia: true,
   validate: req => validarFirmaTwilioWebhook(req, waInboxConfigValues.authToken),
-  caller: coachWaInbox.caller,
+  caller: coachSmsCaller, handleLink: coachSmsConnections?.handleLink,
   answer: createCoachSmsResponder({ transport: coachCallTransport, files: coachWaFiles,
     transcribe: (bytes, mime) => coachSmsVoice.transcribe(bytes, mime), knowledge: miCoachKnowledge,
-    bindingIsCurrent: async (from, owner) => String((await coachWaInbox.caller(from.slice(1)))?.user?._id || "") === String(owner) }),
+    bindingIsCurrent: async (from, owner, grant) => {
+      const seller = await coachSmsCaller(from.slice(1));
+      return String(seller?.user?._id || "") === String(owner) && (seller?.grant || "") === grant;
+    } }),
   speak: text => coachCallTransport.smsVoice(text),
   send: (to, text, mediaUrl) => coachCallTransport.sendSms(to, text, mediaUrl)
 });
@@ -26055,7 +26065,7 @@ const runCoachConnectedAgent = registerCoachConnections(app, {
     proactiveOn: email => coachProactiveAllowed({ email }) },
   // A WhatsApp request carries its own seller session (src/coach-wa-agent.js); web requests use the cookie.
   readSheetsSession: waAwareSession(req => obtenerCoachAuth(req)),
-  config: personalConnectionsConfig, followups: personalFollowups, waInbox: coachWaInbox,
+  config: personalConnectionsConfig, followups: personalFollowups, waInbox: coachWaInbox, smsConnections: coachSmsConnections,
   requireActive: requireCoachActivo,
   ...personalCalendarCrm({ users: CoachUser, records: CoachCrmRecord, viewerQuery: construirCoachCrmViewerQuery,
     applySources: aplicarCoachCrmActualizacionAFuentes, invalidate: invalidarCoachWorkspaceCaches }),
@@ -35921,6 +35931,7 @@ async function iniciarServidor() {
     await coachDayPush.initialize();
     await Promise.all(Object.values(waInboxModels).map(model => model.init()));
     if (coachSmsJobs) await coachSmsJobs.init();
+    if (coachSmsBindings) await coachSmsBindings.init();
     if (coachWaFilesModel) await coachWaFilesModel.init();
     console.log("MongoDB Atlas conectado");
     // La memoria rápida se conecta al arrancar (y lo anota en el registro); si no responde, TEC sigue sin ella.

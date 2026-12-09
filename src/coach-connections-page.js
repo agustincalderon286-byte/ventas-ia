@@ -34,6 +34,10 @@ export const notices = {
   waInboxPersonalPhone: 'Escribe el número de tu WhatsApp personal, desde el que le vas a escribir a tu Coach.',
   waInboxUnavailable: 'La línea de tu Coach todavía no está disponible. Vuelve a intentar más tarde.',
   waInboxAlreadyLinked: 'Mi Coach ya está vinculado a esta cuenta.',
+  smsInvalidPhone: 'Escribe tu número de celular con el signo + y el prefijo del país.',
+  smsAlreadyLinked: 'Tu número ya está vinculado por SMS. Desvincúlalo para cambiarlo.',
+  smsLinkCancelled: 'Cancelaste el código de vinculación por SMS.',
+  smsUnlinked: 'Desvinculaste los SMS de tu Coach.',
   waInboxUnlinked: 'Desvinculaste tu WhatsApp de Mi Coach.',
   waPhoneInvalid: 'Escribe un solo número de WhatsApp con el signo + y el prefijo del país.',
   waProfileFailed: 'No se pudo actualizar tu número de referencia. Vuelve a intentarlo.',
@@ -82,7 +86,7 @@ function businessSection(line, coachEmail, template) {
     <a href="/coach/app/?abrirCoach=1">Preparar un WhatsApp en el Coach</a></section>`;
 }
 
-export function connectionsPage({ doc, cal, pilot, calendarPilot = pilot, ready, calendarReady, contacts, contactsReady, contactsPilot, sheets, sheetsReady, sheetsPilot, personalWhatsAppReady, senderPhone, businessLine, businessPending = false, businessTemplate = false, personalCoach = null, assistant = null, coachEmail, csrf, message }) {
+export function connectionsPage({ doc, cal, pilot, calendarPilot = pilot, ready, calendarReady, contacts, contactsReady, contactsPilot, sheets, sheetsReady, sheetsPilot, personalWhatsAppReady, senderPhone, businessLine, businessPending = false, businessTemplate = false, personalCoach = null, personalSms = null, assistant = null, coachEmail, csrf, message }) {
   // Alta de la línea Business incompleta: se mantiene el flujo manual y se avisa sin datos de la configuración.
   const pendingNote = businessPending ? '<p class="notice">TEC todavía no completó la conexión de tu línea de WhatsApp Business con Meta. Mientras tanto, prepara tus borradores aquí y envíalos desde tu app.</p>' : '';
   const form = (action, label, secondary = false, prefix = actions, fields = '') => `<form method="post" action="${prefix}${action}"><input type="hidden" name="csrf" value="${esc(csrf)}">${fields}<button class="${secondary ? 'secondary' : ''}" type="submit">${label}</button></form>`;
@@ -95,6 +99,19 @@ export function connectionsPage({ doc, cal, pilot, calendarPilot = pilot, ready,
         coachWhatsAppForm('link','Vincular WhatsApp',false,
          '<label>Tu número personal de WhatsApp con prefijo de país <input name="phone" type="tel" autocomplete="tel" placeholder="+1 202 555 0100" required></label>' +
          '<label>Zona horaria <select name="zone"><option value="America/Chicago">Centro</option><option value="America/New_York">Este</option><option value="America/Denver">Montaña</option><option value="America/Los_Angeles">Pacífico</option><option value="America/Mexico_City">Ciudad de México</option></select></label>')}
+    </section>` : '';
+  const smsApi = '/api/coach/conexiones/mi-coach-sms/';
+  const personalSmsPanel = personalSms ? `<section id="mi-coach-sms"><h2>Mi Coach por SMS</h2>
+    ${personalSms.linked ? '<p>Tu número está vinculado. Ya puedes escribirle a tu Coach.</p>' +
+      `<p><a href="sms:${esc(personalSms.line)}">Escribir al Coach</a></p>` +
+      form('unlink', 'Desvincular SMS', true, smsApi) :
+      (personalSms.pending ? '<p role="status">Esperando el mensaje de verificación. Si ya lo enviaste, vuelve a cargar esta página.</p>' : '') +
+      '<p>Escríbele a tu Coach desde Mensajes en iPhone o Android. Confirma tu número enviando un SMS desde tu propio teléfono.</p>' +
+      form('link', personalSms.pending ? 'Generar otro código' : 'Vincular por SMS', false, smsApi,
+        '<label>Tu número de celular con prefijo de país <input type="tel" autocomplete="tel" name="phone" placeholder="+1 202 555 0100" maxlength="35" required></label>') +
+      (personalSms.pending ? form('cancel', 'Cancelar código', true, smsApi) : '') +
+      (personalCoach?.linked && !personalSms.fallbackDisabled ? form('unlink', 'Desvincular SMS', true, smsApi) : '')}
+    <p>TEC responde cuando tú escribes. Tu operador puede aplicar cargos. Responde STOP para dejar de recibir mensajes. <a href="/coach/terminos/#sms">Términos de SMS</a> · <a href="/coach/privacidad/#sms">Privacidad</a></p>
     </section>` : '';
   const calForm = (action,label,secondary,fields) => form(action,label,secondary,'/api/coach/conexiones/calendar/',fields);
   function rows(title, items, empty) {
@@ -160,7 +177,16 @@ export function connectionsPage({ doc, cal, pilot, calendarPilot = pilot, ready,
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mis conexiones · Coach TEC</title><link rel="stylesheet" href="/coach/connections.css"></head><body><main>
     <a href="/coach/app/?abrirCoach=1">← Volver al chat del Coach</a><h1>Mis conexiones</h1>
     ${message ? '<p role="status" class="notice">' + esc(message) + '</p>' : ''}
-    ${personalCoachPanel}${personalWhatsApp}<section><h2>Gmail y ventas de Hy Cite</h2>${content}</section>${calendar}${contactsPane}${sheetsPilot ? sheetsSection({form,profile:sheets,ready:sheetsReady,email:coachEmail,needsGoogleAuthorization:message===notices.sheetsReconnect}) : ''}${assistant ? assistantSection({form,assistant}) : ''}${results}</main></body></html>`;
+    ${personalCoachPanel}${personalSmsPanel}${personalWhatsApp}<section><h2>Gmail y ventas de Hy Cite</h2>${content}</section>${calendar}${contactsPane}${sheetsPilot ? sheetsSection({form,profile:sheets,ready:sheetsReady,email:coachEmail,needsGoogleAuthorization:message===notices.sheetsReconnect}) : ''}${assistant ? assistantSection({form,assistant}) : ''}${results}</main></body></html>`;
+}
+
+export function coachSmsLinkPage({ line, instruction }) {
+  return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Vincular por SMS · Coach TEC</title><link rel="stylesheet" href="/coach/connections.css"></head><body><main>
+    <a href="/mis-conexiones/#mi-coach-sms">← Mis conexiones</a><h1>Vincular por SMS</h1>
+    <section><p>Copia este mensaje y envíalo desde tu celular al <strong>${esc(line)}</strong>. El código vence en 10 minutos.</p>
+    <label>Mensaje de verificación <input value="${esc(instruction)}" readonly></label>
+    <p><a href="sms:${esc(line)}">Abrir Mensajes</a></p>
+    <p>Después de enviarlo, vuelve a <a href="/mis-conexiones/#mi-coach-sms">Mis conexiones</a> para ver si tu número quedó vinculado. Tu Coach responderá cuando le envíes tu primera consulta.</p></section></main></body></html>`;
 }
 
 // Permiso para el asistente con ciclo de herramientas. El texto debe describir exactamente lo que

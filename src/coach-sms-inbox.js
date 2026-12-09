@@ -34,7 +34,7 @@ export function createCoachSmsJobs(mongoose) {
   return mongoose.models.CoachSmsJob || mongoose.model('CoachSmsJob', job);
 }
 
-export function createCoachSmsInbox({ config, enabled, jobs, validate, caller, answer, send, speak, acceptMedia = false, now = Date.now }) {
+export function createCoachSmsInbox({ config, enabled, jobs, validate, caller, handleLink, answer, send, speak, acceptMedia = false, now = Date.now }) {
   const line = '+' + config.phone;
   let timer;
   let running = false;
@@ -51,10 +51,14 @@ export function createCoachSmsInbox({ config, enabled, jobs, validate, caller, a
       if (typeof from === 'string' && phone.test(from) && from !== line && /^(?:SM|MM)[a-f\d]{32}$/i.test(sid || '') &&
           !body.OptOutType && (text || media) && !carrierKeyword.test(text)) {
         try {
+          if (/^VINCULAR\s+SMS(?:\s|$)/i.test(text)) {
+            await handleLink?.(from, text, body.NumMedia);
+            return res.type('text/xml').send('<Response/>');
+          }
           const who = await caller(from.slice(1));
           if (who) {
             const at = now();
-            const event = { from, owner: String(who.user._id), text, ...(media && { media }) };
+            const event = { from, owner: String(who.user._id), grant: who.grant || '', text, ...(media && { media }) };
             await jobs.updateOne({ _id: sid }, {
               $setOnInsert: { encrypted: sealToken(JSON.stringify(event), config.key, sid), phase: 'queued',
                 at: new Date(at), expiresAt: new Date(at + retention) }
@@ -82,7 +86,7 @@ export function createCoachSmsInbox({ config, enabled, jobs, validate, caller, a
       const event = JSON.parse(openToken(job.encrypted, config.key, job._id));
       const stillLinked = async () => {
         const who = await caller(event.from.slice(1));
-        return who && String(who.user._id) === event.owner;
+        return who && String(who.user._id) === event.owner && (who.grant || '') === (event.grant || '');
       };
       if (!await stillLinked()) return await finish('unlinked');
       const reply = await Promise.resolve().then(() => answer(event)).catch(() => null);

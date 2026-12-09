@@ -44,6 +44,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import mongoose from 'mongoose';
 import { connectionsPage, notices } from './coach-connections-page.js';
 import { COACH_WA_INBOX_PATH } from './coach-wa-inbox.js';
+import { COACH_SMS_CONNECTION_PATH } from './coach-sms-connections.js';
 import { gmailClient, openToken, sealToken, gmailScope, gmailSendScope } from './coach-hycite-gmail.js';
 
 const page = '/mis-conexiones/';
@@ -107,7 +108,7 @@ export function registerCoachConnections(app, { requireActive, switched, config 
   // Gmail time offers need the real Mongo stores unless a test injects its own.
   offers,
   // «Mi día»: null lo apaga (pruebas); por defecto usa los modelos de TEC.
-  myDayDependencies = {}, waInbox = null, flyers = createFlyers() }) {
+  myDayDependencies = {}, waInbox = null, smsConnections = null, flyers = createFlyers() }) {
   const followupStore = followups || createFollowupStore({key:config.key});
   const offerStore = offers !== undefined ? offers : store === Store ? createMailOffers({key:config.key,
     rememberEvent:(b,receipt) => followupStore.rememberEvent(b,receipt)}) : null;
@@ -148,11 +149,11 @@ export function registerCoachConnections(app, { requireActive, switched, config 
       if (sheetsRequest && !sheetsPilot) return res.status(403).send('Abre Google Sheets desde tu propia cuenta del piloto.');
       const assistantPilot = direct && Boolean(config.loopPilot?.some(value => value==='*' || value===email));
       const assistantRequest = req.path.startsWith(assistantApi);
-      const waInboxRequest = req.path.startsWith(COACH_WA_INBOX_PATH);
+      const personalMessagingRequest = req.path.startsWith(COACH_WA_INBOX_PATH) || req.path.startsWith(COACH_SMS_CONNECTION_PATH);
       if (assistantRequest && !assistantPilot) return res.status(403).send('Esta cuenta aún no participa en el piloto del asistente.');
-      if (!calendarRequest && !sheetsRequest && !contactsRequest && !assistantRequest && !waInboxRequest && req.path !== page && req.path !== '/mis-conexiones' && req.path !== connectionsSummaryPath && !req.path.startsWith(FLYER_PATH) && !pilot) return res.status(403).send('Esta cuenta aún no participa en el piloto.');
+      if (!calendarRequest && !sheetsRequest && !contactsRequest && !assistantRequest && !personalMessagingRequest && req.path !== page && req.path !== '/mis-conexiones' && req.path !== connectionsSummaryPath && !req.path.startsWith(FLYER_PATH) && !pilot) return res.status(403).send('Esta cuenta aún no participa en el piloto.');
       if (req.method === 'POST' && req.body?.csrf !== session) return res.status(403).send('La sesión cambió. Vuelve a abrir Mis conexiones.');
-      if (req.method === 'POST' && (sheetsRequest || contactsRequest || assistantRequest || waInboxRequest || req.path.startsWith(waProfileApi))) {
+      if (req.method === 'POST' && (sheetsRequest || contactsRequest || assistantRequest || personalMessagingRequest || req.path.startsWith(waProfileApi))) {
         const site = req.get('Sec-Fetch-Site');
         const fromPanel = site ? site === 'same-origin' : req.get('Origin') === req.protocol + '://' + req.get('host');
         if (!fromPanel) return res.status(403).send('Abre el formulario desde Mis conexiones.');
@@ -183,6 +184,7 @@ export function registerCoachConnections(app, { requireActive, switched, config 
   };
 
   waInbox?.registerConnections(app, own, back);
+  smsConnections?.register(app, own, back);
   // Flyers del piloto de marketing: la tarjeta del chat pregunta si ya está y luego pide la imagen, solo su dueño.
   flyers?.register(app, own, email => Boolean(config.marketingPilot?.some(item => item === '*' || item === email)));
   calendar.register(app, own, back);
@@ -230,13 +232,14 @@ export function registerCoachConnections(app, { requireActive, switched, config 
       assistantPilot ? agentConsent.state(id) : null
     ]);
     const personalCoach = direct && waInbox ? await waInbox.state(id, email) : null;
+    const personalSms = direct && smsConnections ? await smsConnections.state(id) : null;
     const message = Object.hasOwn(notices, req.query.estado) ? notices[req.query.estado] : '';
     // Keep the origin on same-site form POSTs for the existing Coach request guard.
     res.set('Referrer-Policy', 'same-origin');
     // Chromium applies form-action to the redirect from our POST to Google as well.
     res.set('Content-Security-Policy', "default-src 'none'; style-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self' https://accounts.google.com" + (personalCoach ? " https://wa.me https://api.whatsapp.com https://web.whatsapp.com" : ""));
     res.send(connectionsPage({ doc, cal, pilot, calendarPilot, contacts:contactsProfile, contactsPilot, contactsReady:config.contactsReady, sheets:sheetProfile, sheetsPilot, sheetsReady:config.sheetsReady, ready: config.ready, calendarReady:config.calendarReady,
-      personalWhatsAppReady, senderPhone, businessLine, businessPending, personalCoach,
+      personalWhatsAppReady, senderPhone, businessLine, businessPending, personalCoach, personalSms,
       businessTemplate: Boolean(businessSeller && waTemplates?.settings?.ready), assistant: assistantPilot ? assistantAccepted : null, coachEmail:email, csrf:session, message }));
   }));
 

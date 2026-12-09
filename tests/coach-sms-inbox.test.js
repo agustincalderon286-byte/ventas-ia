@@ -4,6 +4,8 @@ import { COACH_SMS_WEBHOOK, coachSmsEnabled, createCoachSmsInbox } from '../src/
 import { coachWaInboxTransport } from '../src/coach-wa-inbox-transport.js';
 import { createWaKnowledge } from '../src/coach-wa-knowledge.js';
 import { createCoachSmsResponder } from '../src/coach-sms-media.js';
+import { createCoachSmsConnections, COACH_SMS_CONNECTION_PATH } from '../src/coach-sms-connections.js';
+import { connectionsPage } from '../src/coach-connections-page.js';
 
 const config = { ready: true, accountSid: 'AC' + '1'.repeat(32), phone: '12025550111',
   authToken: 'test-token', key: Buffer.alloc(32, 1) };
@@ -11,7 +13,7 @@ const from = '+12025550122';
 const sid = 'SM' + '2'.repeat(32);
 const outboundSid = 'SM' + '3'.repeat(32);
 
-function setup({ sendError, answerError, responder, speak } = {}) {
+function setup({ sendError, answerError, responder, speak, connections } = {}) {
   const jobs = new Map();
   const sent = [];
   let handler;
@@ -21,7 +23,8 @@ function setup({ sendError, answerError, responder, speak } = {}) {
   const inbox = createCoachSmsInbox({
     config, enabled: true, now: () => now, acceptMedia: Boolean(responder),
     validate: req => req.signed,
-    caller: async digits => selectedOwner && digits === from.slice(1) ? { user: { _id: selectedOwner } } : null,
+    handleLink: connections?.handleLink,
+    caller: connections?.caller || (async digits => selectedOwner && digits === from.slice(1) ? { user: { _id: selectedOwner } } : null),
     answer: async event => {
       reads++;
       if (answerError) throw new Error('model unavailable');
@@ -72,6 +75,7 @@ test('SMS requiere activación, firma, cuenta y número de destino correctos', a
   assert.equal(await h.receive({ AccountSid: 'AC' + '9'.repeat(32) }), 403);
   await h.receive({ Body: 'STOP', OptOutType: 'STOP' });
   await h.receive({ Body: 'BAJA' });
+  await h.receive({ Body: 'VINCULAR SMS 0123456789ABCDEF' });
   await h.receive({ From: '+12025550198' });
   assert.equal(h.jobs.size, 0);
 });
@@ -220,4 +224,131 @@ test('un mensaje escrito sigue recibiendo texto aunque la voz esté disponible',
   await h.receive();
   await h.inbox.tick();
   assert.deepEqual(h.sent, [{ to: from, reply: '¿Qué le digo si está caro?' }]);
+});
+
+function setupLinking({ allowLinking = true } = {}) {
+  const records = new Map();
+  const routes = new Map();
+  const legacy = new Map();
+  const users = new Map(['seller1', 'seller2'].map(id => [id, { _id: id, email: id + '@example.test', active: true }]));
+  let now = 1_800_000_000_000;
+  const duplicate = () => Object.assign(new Error('duplicate'), { code: 11000 });
+  const matches = (record, filter) => Object.entries(filter).every(([key, value]) => {
+    if (value?.$gt) return record[key] > value.$gt;
+    if (value?.$exists === false) return !Object.hasOwn(record, key);
+    return record[key] === value;
+  });
+  const query = record => ({ lean: async () => record, select: () => query(record) });
+  const service = createCoachSmsConnections({
+    config, allowLinking, now: () => now,
+    getUser: async id => users.get(id),
+    eligible: async user => user.active,
+    legacyCaller: async digits => legacy.has(digits) ? { user: users.get(legacy.get(digits)) } : null,
+    bindings: {
+      findById: id => query(records.get(id)),
+      findOne: filter => query([...records.values()].find(record => matches(record, filter))),
+      async updateOne(filter, change, options) {
+        let record = records.get(filter._id);
+        if (!record || !matches(record, filter)) {
+          if (!options?.upsert) return { modifiedCount: 0 };
+          if (record) throw duplicate();
+          record = { _id: filter._id };
+        }
+        const contact = change.$set?.contact;
+        if (contact && [...records.values()].some(other => other._id !== record._id && other.contact === contact)) throw duplicate();
+        Object.assign(record, change.$set);
+        for (const field of Object.keys(change.$unset || {})) delete record[field];
+        records.set(record._id, record);
+        return { modifiedCount: 1 };
+      }
+    }
+  });
+  service.register({ post: (path, handler) => routes.set(path, handler) }, handler => handler, (_res, result) => result);
+  return {
+    service, legacy, records, users,
+    advance: ms => { now += ms; },
+    form: (action, { owner = 'seller1', phone = from, direct = true } = {}) =>
+      routes.get(COACH_SMS_CONNECTION_PATH + action)({ body: { phone } }, { set() {}, send: html => html, sendStatus: code => code }, { id: owner, direct })
+  };
+}
+
+test('vincula por SMS al vendedor correcto sin WhatsApp, sin responder al código y con revocación de la cola', async () => {
+  const h = setupLinking();
+  const chat = setup({ connections: h.service });
+  assert.equal(await h.form('link', { direct: false }), 403);
+  assert.equal(await h.form('link', { phone: '+' + config.phone }), 'smsInvalidPhone');
+  const html = await h.form('link');
+  assert.match(html, /href="sms:\+12025550111"/);
+  const code = html.match(/VINCULAR SMS [0-9A-F]{16}/)[0];
+  assert.ok(h.records.get('seller1').challenge);
+  assert.ok(!JSON.stringify(h.records.get('seller1')).includes(code.slice(-16)));
+  assert.equal((await h.service.state('seller1')).pending, true);
+  assert.equal(await chat.receive({ Body: code }, false), 403);
+  await chat.receive({ Body: code, From: '+12025550198' });
+  await chat.receive({ Body: code, NumMedia: '1' });
+  assert.equal((await h.service.state('seller1')).linked, false);
+  await chat.receive({ Body: code, NumMedia: '0' });
+  await chat.receive({ Body: code });
+  assert.equal(chat.jobs.size, 0);
+  assert.equal((await h.service.state('seller1')).linked, true);
+  const panel = connectionsPage({ personalSms: await h.service.state('seller1'), csrf: 'test-csrf' });
+  assert.match(panel, /Desvincular SMS/);
+  await chat.receive();
+  await chat.inbox.tick();
+  assert.equal(chat.sent.length, 1);
+  assert.equal(chat.sent[0].to, from);
+  const newSid = 'SM' + 'b'.repeat(32);
+  await chat.receive({ MessageSid: newSid });
+  assert.equal(await h.form('unlink'), 'smsUnlinked');
+  const newCode = (await h.form('link')).match(/VINCULAR SMS [0-9A-F]{16}/)[0];
+  await chat.receive({ Body: newCode });
+  await chat.inbox.tick();
+  assert.equal(chat.jobs.get(newSid).phase, 'unlinked');
+  assert.equal(chat.sent.length, 1);
+});
+
+test('rechaza códigos vencidos, cuentas inactivas y números ya verificados en otra cuenta', async () => {
+  const h = setupLinking();
+  const readCode = async (...args) => (await h.form('link', ...args)).match(/VINCULAR SMS [0-9A-F]{16}/)[0];
+  const old = await readCode();
+  h.advance(10 * 60 * 1000);
+  await h.service.handleLink(from, old, '0');
+  assert.equal((await h.service.state('seller1')).linked, false);
+
+  const code = await readCode();
+  h.users.get('seller1').active = false;
+  await h.service.handleLink(from, code, '0');
+  assert.equal((await h.service.state('seller1')).linked, false);
+  h.users.get('seller1').active = true;
+  h.legacy.set(from.slice(1), 'seller2');
+  await h.service.handleLink(from, code, '0');
+  assert.equal((await h.service.state('seller1')).linked, false);
+
+  h.legacy.delete(from.slice(1));
+  const second = await readCode({ owner: 'seller2' });
+  await h.service.handleLink(from, code, '0');
+  await h.service.handleLink(from, second, '0');
+  assert.equal((await h.service.state('seller2')).linked, false);
+  assert.equal((await h.service.caller(from.slice(1))).user._id, 'seller1');
+});
+
+test('una vinculación pendiente se puede cancelar sin desconectar el acceso por WhatsApp', async () => {
+  const h = setupLinking();
+  h.legacy.set(from.slice(1), 'seller1');
+  await h.form('link');
+  assert.equal(await h.form('cancel'), 'smsLinkCancelled');
+  assert.equal((await h.service.state('seller1')).pending, false);
+  assert.equal((await h.service.caller(from.slice(1))).user._id, 'seller1');
+  await h.form('unlink');
+  assert.equal(await h.service.caller(from.slice(1)), null);
+});
+
+test('se puede pausar el alta directa sin desactivar los SMS de los vendedores vinculados', async () => {
+  const h = setupLinking({ allowLinking: false });
+  h.legacy.set(from.slice(1), 'seller1');
+  assert.equal(await h.service.state('seller1'), null);
+  assert.equal(await h.form('link'), 403);
+  assert.equal((await h.service.caller(from.slice(1))).user._id, 'seller1');
+  h.records.set('seller1', { _id: 'seller1', fallbackDisabled: true });
+  assert.equal(await h.service.caller(from.slice(1)), null);
 });
