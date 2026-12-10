@@ -11,6 +11,7 @@ import { registerMetalworksCrmAgendaRoutes } from "./metalworks-crm/agenda-route
 import { registerMetalworksCrmCalendarRoutes } from "./metalworks-crm/calendar-routes.js";
 import { registerMetalworksCrmLeadRoutes } from "./metalworks-crm/lead-routes.js";
 import { registerMetalworksCrmLeadOperationRoutes } from "./metalworks-crm/lead-operation-routes.js";
+import { registerMetalworksMessaging } from "./metalworks-crm/messaging.js";
 import {
   createMetalworksAdminCredentialModel,
   METALWORKS_RECOVERY_PATH,
@@ -8591,7 +8592,7 @@ async function buildProspectorAdminSnapshot(
   };
 }
 
-export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, recovery = {} }) {
+export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, recovery = {}, validateMessageWebhook }) {
   const trackingSchema = new mongoose.Schema(
     {
       gclid: String,
@@ -9344,6 +9345,20 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     },
     clearCookies: (req, res) => clearSessionCookie(res, req),
     onPasswordChanged: (email, ip) => clearCrmLoginFailures({ ip }, email),
+  });
+
+  const messageAssistant = registerMetalworksMessaging(app, {
+    mongoose,
+    validate: validateMessageWebhook,
+    getAllowedEmails,
+    request: requestMetalworksResponse,
+    leads: MetalworksLead,
+    activities: MetalworksLeadActivity,
+    normalizePhone,
+    labelStatus,
+    formatDate: (value) => value ? formatDateTimeLabel(value) : "",
+    sourceLabel: (lead) => labelLeadSourceGroup(getLeadSourceGroup(lead)),
+    getTodayRange: (now) => getMetalworksJobMapWindow("today", now),
   });
 
   app.get(METALWORKS_RECOVERY_PATH, (_req, res) => {
@@ -14911,5 +14926,5 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
       respondError(res, 500, "I could not answer right now.");
     }
   });
-  return adminPasswordRecovery;
+  return { adminPasswordRecovery, messageAssistant };
 }

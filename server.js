@@ -2757,10 +2757,11 @@ const tecSendMail = createTecMailer({
 const recoveryDeliverySecret =
   process.env.COACH_RECOVERY_SECRET || process.env.TEC_HOSTINGER_MAIL_TOKEN || AUDIO_RESEND_API_KEY;
 const chicagoRecoveryJobs = recoveryJobModel(mongoose, "MetalworksRecoveryJob");
-const chicagoRecoveryService = registerMetalworksCrm(app, {
+const { adminPasswordRecovery: chicagoRecoveryService, messageAssistant: chicagoMessageAssistant } = registerMetalworksCrm(app, {
   mongoose,
   publicDir: PUBLIC_DIR,
   privateDir: PRIVATE_DIR,
+  validateMessageWebhook: validarFirmaTwilioWebhook,
   recovery: {
     jobs: chicagoRecoveryJobs,
     deliverySecret: recoveryDeliverySecret,
@@ -35937,6 +35938,7 @@ async function iniciarServidor() {
     await Promise.all(Object.values(waInboxModels).map(model => model.init()));
     if (coachSmsJobs) await coachSmsJobs.init();
     if (coachSmsBindings) await coachSmsBindings.init();
+    await chicagoMessageAssistant?.init();
     if (coachWaFilesModel) await coachWaFilesModel.init();
     console.log("MongoDB Atlas conectado");
     // La memoria rápida se conecta al arrancar (y lo anota en el registro); si no responde, TEC sigue sin ella.
@@ -35959,6 +35961,7 @@ async function iniciarServidor() {
     coachDayPush.start();
     coachWaInbox.start();
     coachSmsInbox.start();
+    chicagoMessageAssistant?.start();
     coachWaFiles?.start();
     // Cada 10 minutos revisa a quién ya le tocan las 7:30 (una revisión por vendedor al día).
     const coachWorkTimer = setInterval(() => { revisarTrabajoDelCoach().catch(() => console.warn("[coach-trabajo] Vuelta pendiente")); }, 10 * 60 * 1000);
@@ -35972,8 +35975,8 @@ async function iniciarServidor() {
       if (coachCallLive) console.info("[mi-coach-llamada] Live audio ready");
     }
     installGracefulShutdown({ server, setDraining: () => { serverDraining = true; },
-      stopWorker: () => { clearInterval(followupTimer); clearInterval(chatPurgeTimer); clearInterval(recoveryTimer); coachTeamPush.stop(); coachDayPush.stop(); teamChatWorker.stop(); coachWaInbox.stop(); coachSmsInbox.stop(); coachWaFiles?.stop(); clearInterval(coachAsyncJobWorkerInterval); clearTimeout(coachAsyncJobWakeTimer); },
-      workerBusy: () => expiringFollowups || purgingChats || recoveryService.busy() || chicagoRecoveryService.busy() || coachAsyncJobWorkerRunning || teamChatWorker.busy() || coachTeamPush.busy() || coachWaInbox.busy() || coachSmsInbox.busy() || coachWaFiles?.busy(), disconnect: () => mongoose.disconnect() });
+      stopWorker: () => { clearInterval(followupTimer); clearInterval(chatPurgeTimer); clearInterval(recoveryTimer); coachTeamPush.stop(); coachDayPush.stop(); teamChatWorker.stop(); coachWaInbox.stop(); coachSmsInbox.stop(); chicagoMessageAssistant?.stop(); coachWaFiles?.stop(); clearInterval(coachAsyncJobWorkerInterval); clearTimeout(coachAsyncJobWakeTimer); },
+      workerBusy: () => expiringFollowups || purgingChats || recoveryService.busy() || chicagoRecoveryService.busy() || chicagoMessageAssistant?.busy() || coachAsyncJobWorkerRunning || teamChatWorker.busy() || coachTeamPush.busy() || coachWaInbox.busy() || coachSmsInbox.busy() || coachWaFiles?.busy(), disconnect: () => mongoose.disconnect() });
   } catch (error) {
     console.error("Error conectando MongoDB Atlas:", error.message);
     process.exit(1);
