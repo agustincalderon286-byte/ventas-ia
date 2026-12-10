@@ -2,11 +2,10 @@ export function registerMetalworksCrmAccessRoutes(app, dependencies) {
   const {
     normalizeEmail,
     getAllowedEmails,
-    getMetalworksPasswordForEmail,
+    verifyMetalworksCrmPassword,
     getCrmLoginThrottle,
     metalworksCrmConfigured,
     respondError,
-    compareSecrets,
     recordCrmLoginFailure,
     createSession,
     clearCrmLoginFailures,
@@ -18,7 +17,6 @@ export function registerMetalworksCrmAccessRoutes(app, dependencies) {
     const email = normalizeEmail(req.body?.email || "");
     const password = String(req.body?.password || "");
     const allowedEmails = getAllowedEmails();
-    const expectedPassword = getMetalworksPasswordForEmail(email);
     const throttle = getCrmLoginThrottle(req, email);
 
     if (throttle.blocked) {
@@ -30,7 +28,7 @@ export function registerMetalworksCrmAccessRoutes(app, dependencies) {
       return respondError(
         res,
         503,
-        "Primero configura METALWORKS_CRM_PASSWORD o METALWORKS_CRM_USER_PASSWORDS_JSON en el backend.",
+        "El acceso al CRM no está configurado en el backend.",
       );
     }
 
@@ -38,7 +36,7 @@ export function registerMetalworksCrmAccessRoutes(app, dependencies) {
       return respondError(res, 400, "Correo y password son requeridos.");
     }
 
-    if (!allowedEmails.includes(email) || !expectedPassword || !compareSecrets(password, expectedPassword)) {
+    if (!allowedEmails.includes(email) || !verifyMetalworksCrmPassword(email, password)) {
       const failedAttempt = recordCrmLoginFailure(req, email);
 
       if (failedAttempt.blocked) {

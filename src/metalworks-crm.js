@@ -754,6 +754,32 @@ function requestHasSearchKingsSmsEmailAccess(req) {
   return compareSecrets(token, SEARCHKINGS_SMS_EMAIL_TOKEN);
 }
 
+function getManagedMetalworksAdmins() {
+  const settings = parseJsonObject(process.env.METALWORKS_CRM_MANAGED_ADMINS_JSON || "");
+  const admins = new Map();
+
+  for (const [email, account] of Object.entries(settings)) {
+    const safeEmail = normalizeEmail(email);
+    const { displayName, salt, hash } = account || {};
+
+    if (
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(safeEmail) ||
+      typeof displayName !== "string" ||
+      !cleanText(displayName, 120) ||
+      typeof salt !== "string" ||
+      !/^[a-f0-9]{32}$/.test(salt) ||
+      typeof hash !== "string" ||
+      !/^[a-f0-9]{128}$/.test(hash)
+    ) {
+      continue;
+    }
+
+    admins.set(safeEmail, { displayName: cleanText(displayName, 120), salt, hash });
+  }
+
+  return admins;
+}
+
 function getAllowedEmails() {
   const passwordOverrides = Object.keys(getMetalworksUserPasswordOverrides());
 
@@ -762,6 +788,7 @@ function getAllowedEmails() {
       METALWORKS_CRM_DEFAULT_EMAIL,
       ...Object.keys(METALWORKS_CRM_USER_PROFILES),
       ...passwordOverrides,
+      ...getManagedMetalworksAdmins().keys(),
       ...parseEmailList(process.env.METALWORKS_CRM_ALLOWED_EMAILS || ""),
     ]),
   ).filter(Boolean);
@@ -800,10 +827,22 @@ function getMetalworksPasswordForEmail(email = "") {
   return getMetalworksPassword();
 }
 
+function verifyMetalworksCrmPassword(email, password) {
+  const admin = getManagedMetalworksAdmins().get(normalizeEmail(email));
+
+  if (admin) {
+    return verifySecurePasswordHash(password, admin.salt, admin.hash);
+  }
+
+  const expected = getMetalworksPasswordForEmail(email);
+  return Boolean(expected && compareSecrets(password, expected));
+}
+
 function metalworksCrmConfigured() {
   return Boolean(
-    getAllowedEmails().length &&
-      (getMetalworksPassword() || Object.keys(getMetalworksUserPasswordOverrides()).length),
+    getMetalworksPassword() ||
+      Object.keys(getMetalworksUserPasswordOverrides()).length ||
+      getManagedMetalworksAdmins().size,
   );
 }
 
@@ -849,10 +888,11 @@ function prospectorPasswordIsValid(password = "") {
 function getMetalworksCrmProfile(email = "") {
   const safeEmail = normalizeEmail(email || "");
   const preset = METALWORKS_CRM_USER_PROFILES[safeEmail] || {};
+  const managed = getManagedMetalworksAdmins().get(safeEmail);
 
   return {
     email: safeEmail,
-    displayName: preset.displayName || (safeEmail ? safeEmail.split("@")[0] : "CMWF Admin"),
+    displayName: managed?.displayName || preset.displayName || (safeEmail ? safeEmail.split("@")[0] : "CMWF Admin"),
     skin: preset.skin || "executive-steel",
     themeLabel: preset.themeLabel || "",
   };
@@ -12566,11 +12606,10 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir }) 
   registerMetalworksCrmAccessRoutes(app, {
     normalizeEmail,
     getAllowedEmails,
-    getMetalworksPasswordForEmail,
+    verifyMetalworksCrmPassword,
     getCrmLoginThrottle,
     metalworksCrmConfigured,
     respondError,
-    compareSecrets,
     recordCrmLoginFailure,
     createSession,
     clearCrmLoginFailures,
