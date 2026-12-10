@@ -17,37 +17,70 @@
         </p>
         <p class="crm-login-alias" data-crm-login-alias hidden></p>
 
-        <form class="crm-login-form" data-crm-login-form>
-          <label>
-            <span>Correo</span>
-            <input
-              type="email"
-              name="email"
-              placeholder="agustincalderon286@gmail.com"
-              autocomplete="username"
-              required
-            />
-          </label>
+        <div data-crm-sign-in>
+          <form class="crm-login-form" data-crm-login-form>
+            <label>
+              <span>Correo</span>
+              <input
+                type="email"
+                name="email"
+                placeholder="correo@ejemplo.com"
+                autocomplete="username"
+                required
+              />
+            </label>
 
-          <label>
-            <span>Password</span>
-            <input
-              type="password"
-              name="password"
-              placeholder="Tu password del CRM"
-              autocomplete="current-password"
-              required
-            />
-          </label>
+            <label>
+              <span>Contraseña</span>
+              <input
+                type="password"
+                name="password"
+                placeholder="Tu contraseña del CRM"
+                autocomplete="current-password"
+                required
+              />
+            </label>
 
-          <button type="submit" class="crm-primary-button">
-            Entrar al CRM
-          </button>
-          <p class="crm-form-result" data-crm-login-feedback></p>
-        </form>
+            <button type="submit" class="crm-primary-button">
+              Entrar al CRM
+            </button>
+            <p class="crm-form-result" data-crm-login-feedback role="status"></p>
+          </form>
+          <a href="/metalworks-crm/recuperar/">Olvidé mi contraseña</a>
+        </div>
+
+        <div data-crm-password-recovery hidden>
+          <h2 data-crm-recovery-title>Recuperar acceso</h2>
+          <div data-crm-request-panel>
+            <p>Escribe el correo de tu cuenta para recibir un enlace.</p>
+            <form class="crm-login-form" data-crm-recovery-request>
+              <label>
+                <span>Correo</span>
+                <input name="email" type="email" autocomplete="email" maxlength="254" required />
+              </label>
+              <button class="crm-primary-button" type="submit">Enviar enlace</button>
+            </form>
+          </div>
+          <div data-crm-reset-panel hidden>
+            <form class="crm-login-form" data-crm-recovery-reset>
+              <label>
+                <span>Nueva contraseña</span>
+                <input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required />
+              </label>
+              <label>
+                <span>Confirma tu nueva contraseña</span>
+                <input name="passwordConfirmation" type="password" autocomplete="new-password" minlength="12" maxlength="128" required />
+              </label>
+              <button class="crm-primary-button" type="submit">Guardar contraseña</button>
+            </form>
+            <p><a href="/metalworks-crm/recuperar/">Solicitar un enlace nuevo</a></p>
+          </div>
+          <p class="crm-form-result" data-crm-recovery-feedback role="status"></p>
+          <a href="/metalworks-crm/login/">Volver a iniciar sesión</a>
+        </div>
       </section>
     </main>
 
-    <script src="/metalworks-crm/login.js"></script>
+    <script src="/metalworks-crm/login.js?v=recovery-1"></script>
   </body>
 </html>

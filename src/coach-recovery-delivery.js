@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 
-export function recoveryJobModel(mongoose) {
+export function recoveryJobModel(mongoose, modelName = 'CoachRecoveryJob') {
   const schema = new mongoose.Schema({
     _id:String, email:String, createdAt:Date, purgeAt:Date, dueAt:Date,
     status:{type:String,enum:['queued','sending','sent','skipped','failed']},
@@ -8,7 +8,7 @@ export function recoveryJobModel(mongoose) {
   }, {versionKey:false});
   schema.index({status:1,dueAt:1});
   schema.index({purgeAt:1},{expireAfterSeconds:0});
-  return mongoose.models.CoachRecoveryJob || mongoose.model('CoachRecoveryJob',schema);
+  return mongoose.models[modelName] || mongoose.model(modelName,schema);
 }
 
 // Only the address and work state are persisted. A fresh worker can resume an expired lease.

@@ -36,19 +36,20 @@ export function registerMetalworksCrmAccessRoutes(app, dependencies) {
       return respondError(res, 400, "Correo y password son requeridos.");
     }
 
-    if (!allowedEmails.includes(email) || !verifyMetalworksCrmPassword(email, password)) {
-      const failedAttempt = recordCrmLoginFailure(req, email);
-
-      if (failedAttempt.blocked) {
-        res.set("Retry-After", String(failedAttempt.retryAfterSeconds));
-        return respondError(res, 429, "Demasiados intentos. Intenta de nuevo en unos minutos.");
+    try {
+      const credentials = allowedEmails.includes(email)
+        ? await verifyMetalworksCrmPassword(email, password)
+        : null;
+      if (!credentials) {
+        const failedAttempt = recordCrmLoginFailure(req, email);
+        if (failedAttempt.blocked) {
+          res.set("Retry-After", String(failedAttempt.retryAfterSeconds));
+          return respondError(res, 429, "Demasiados intentos. Intenta de nuevo en unos minutos.");
+        }
+        return respondError(res, 401, "Correo o contraseña incorrectos.");
       }
 
-      return respondError(res, 401, "Correo o password incorrectos.");
-    }
-
-    try {
-      await createSession(req, res, email);
+      await createSession(req, res, email, credentials.credentialVersion);
       clearCrmLoginFailures(req, email);
       res.json({ ok: true, email, profile: getMetalworksCrmProfile(email) });
     } catch (error) {
