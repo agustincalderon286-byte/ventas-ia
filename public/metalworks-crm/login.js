@@ -280,4 +280,69 @@ if (loginForm) {
   });
 }
 
-init();
+function initRecovery() {
+  const signIn = document.querySelector("[data-crm-sign-in]");
+  const recovery = document.querySelector("[data-crm-password-recovery]");
+  const requestPanel = recovery.querySelector("[data-crm-request-panel]");
+  const resetPanel = recovery.querySelector("[data-crm-reset-panel]");
+  const title = recovery.querySelector("[data-crm-recovery-title]");
+  const status = recovery.querySelector("[data-crm-recovery-feedback]");
+  const token = new URLSearchParams(window.location.hash.slice(1)).get("token");
+
+  document.querySelector(".crm-login-copy").hidden = true;
+  signIn.hidden = true;
+  recovery.hidden = false;
+
+  if (token) {
+    window.history.replaceState(null, "", window.location.pathname);
+    requestPanel.hidden = true;
+    resetPanel.hidden = false;
+    title.textContent = "Elige tu contraseña";
+  }
+
+  function setStatus(message, tone) {
+    status.textContent = message;
+    status.dataset.tone = tone;
+  }
+
+  function bind(form, operation, buildBody, onSuccess) {
+    const button = form.querySelector("button[type=submit]");
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      button.disabled = true;
+      setStatus("Procesando…", "muted");
+
+      try {
+        const response = await apiRequest(`/api/metalworks-crm/password/${operation}`, {
+          method: "POST",
+          body: buildBody(new FormData(form)),
+        });
+        form.reset();
+        setStatus(response.message, "success");
+        onSuccess?.();
+      } catch (error) {
+        setStatus(error.message, "error");
+      } finally {
+        button.disabled = false;
+      }
+    });
+  }
+
+  bind(requestPanel.querySelector("form"), "request", (fields) => ({
+    email: fields.get("email"),
+  }));
+  bind(resetPanel.querySelector("form"), "reset", (fields) => ({
+    token,
+    password: fields.get("password"),
+    passwordConfirmation: fields.get("passwordConfirmation"),
+  }), () => {
+    resetPanel.hidden = true;
+    title.textContent = "Contraseña actualizada";
+  });
+}
+
+if (window.location.pathname.replace(/\/$/, "") === "/metalworks-crm/recuperar") {
+  initRecovery();
+} else {
+  void init();
+}

@@ -11,6 +11,11 @@ import { registerMetalworksCrmAgendaRoutes } from "./metalworks-crm/agenda-route
 import { registerMetalworksCrmCalendarRoutes } from "./metalworks-crm/calendar-routes.js";
 import { registerMetalworksCrmLeadRoutes } from "./metalworks-crm/lead-routes.js";
 import { registerMetalworksCrmLeadOperationRoutes } from "./metalworks-crm/lead-operation-routes.js";
+import {
+  createMetalworksAdminCredentialModel,
+  METALWORKS_RECOVERY_PATH,
+  registerMetalworksAdminRecovery,
+} from "./metalworks-crm/password-recovery.js";
 import { registerMetalworksSearchKingsRoutes } from "./metalworks-crm/searchkings-routes.js";
 
 const METALWORKS_CRM_SESSION_COOKIE = "cmwf_crm_session";
@@ -825,17 +830,6 @@ function getMetalworksPasswordForEmail(email = "") {
   }
 
   return getMetalworksPassword();
-}
-
-function verifyMetalworksCrmPassword(email, password) {
-  const admin = getManagedMetalworksAdmins().get(normalizeEmail(email));
-
-  if (admin) {
-    return verifySecurePasswordHash(password, admin.salt, admin.hash);
-  }
-
-  const expected = getMetalworksPasswordForEmail(email);
-  return Boolean(expected && compareSecrets(password, expected));
 }
 
 function metalworksCrmConfigured() {
@@ -8597,7 +8591,7 @@ async function buildProspectorAdminSnapshot(
   };
 }
 
-export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir }) {
+export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, recovery = {} }) {
   const trackingSchema = new mongoose.Schema(
     {
       gclid: String,
@@ -8818,6 +8812,7 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir }) 
 
   const metalworksCrmSessionSchema = new mongoose.Schema({
     adminEmail: { type: String, required: true, index: true },
+    credentialVersion: String,
     tokenHash: { type: String, required: true, unique: true, index: true },
     ipAddress: String,
     userAgent: String,
@@ -8980,6 +8975,7 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir }) 
   const MetalworksCrmSession =
     mongoose.models.MetalworksCrmSession ||
     mongoose.model("MetalworksCrmSession", metalworksCrmSessionSchema);
+  const MetalworksAdminCredential = createMetalworksAdminCredentialModel(mongoose);
   const MetalworksProspectorUser =
     mongoose.models.MetalworksProspectorUser ||
     mongoose.model("MetalworksProspectorUser", metalworksProspectorUserSchema);
@@ -9087,6 +9083,27 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir }) 
     return res.status(statusCode).json({ error: message });
   }
 
+  async function getManagedCredentials(email) {
+    const admin = getManagedMetalworksAdmins().get(email);
+    if (!admin) return null;
+
+    const stored = await MetalworksAdminCredential.findById(email).lean();
+    return stored || { passwordSalt: admin.salt, passwordHash: admin.hash };
+  }
+
+  async function verifyMetalworksCrmPassword(email, password) {
+    const managed = await getManagedCredentials(email);
+    if (managed) {
+      const { passwordSalt, passwordHash, credentialVersion = "" } = managed;
+      return verifySecurePasswordHash(password, passwordSalt, passwordHash)
+        ? { credentialVersion }
+        : null;
+    }
+
+    const expected = getMetalworksPasswordForEmail(email);
+    return expected && compareSecrets(password, expected) ? { credentialVersion: "" } : null;
+  }
+
   async function getAuth(req, { touch = true } = {}) {
     const cookies = parseCookies(req.headers.cookie || "");
     const token = String(cookies[METALWORKS_CRM_SESSION_COOKIE] || "").trim();
@@ -9106,8 +9123,14 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir }) 
 
     // A user removed from the allowed list loses access right away, not when the session expires.
     const allowedEmails = new Set(getAllowedEmails().map((item) => normalizeEmail(item)));
-    if (!allowedEmails.has(normalizeEmail(session.adminEmail))) {
+    const email = normalizeEmail(session.adminEmail);
+    if (!allowedEmails.has(email)) {
       await MetalworksCrmSession.deleteOne({ _id: session._id }).catch(() => null);
+      return { session: null, email: "" };
+    }
+
+    const managed = await getManagedCredentials(email);
+    if ((session.credentialVersion || "") !== (managed?.credentialVersion || "")) {
       return { session: null, email: "" };
     }
 
@@ -9158,7 +9181,7 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir }) 
     return auth;
   }
 
-  async function createSession(req, res, email) {
+  async function createSession(req, res, email, credentialVersion) {
     const token = generateToken();
     const expiresAt = new Date(
       Date.now() + METALWORKS_CRM_SESSION_DAYS * 24 * 60 * 60 * 1000,
@@ -9166,6 +9189,7 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir }) 
 
     await MetalworksCrmSession.create({
       adminEmail: email,
+      credentialVersion,
       tokenHash: hashToken(token),
       ipAddress: getClientIp(req),
       userAgent: cleanText(req.headers["user-agent"] || "", 400),
@@ -9307,6 +9331,23 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir }) 
   app.use("/api/metalworks-crm", (req, res, next) => {
     res.set("Cache-Control", "no-store");
     next();
+  });
+
+  const adminPasswordRecovery = registerMetalworksAdminRecovery(app, {
+    ...recovery,
+    credentials: MetalworksAdminCredential,
+    sessions: MetalworksCrmSession,
+    findManagedAdmin: (email) => getManagedMetalworksAdmins().get(email),
+    createPassword: (password) => {
+      const { salt, hash } = createSecurePasswordHash(password);
+      return { passwordSalt: salt, passwordHash: hash };
+    },
+    clearCookies: (req, res) => clearSessionCookie(res, req),
+    onPasswordChanged: (email, ip) => clearCrmLoginFailures({ ip }, email),
+  });
+
+  app.get(METALWORKS_RECOVERY_PATH, (_req, res) => {
+    res.sendFile(path.join(publicDir, "metalworks-crm", "login.html"));
   });
 
   async function sendMetalworksPushAlert({
@@ -14870,4 +14911,5 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir }) 
       respondError(res, 500, "I could not answer right now.");
     }
   });
+  return adminPasswordRecovery;
 }

@@ -2718,7 +2718,7 @@ app.post(COACH_REFERRAL_PHOTO_PATH, express.json({ limit: "3mb" }));
 app.post(liveTurnPath, liveTurnBody);
 app.use(express.json({ limit: "15mb" }));
 app.use(express.urlencoded({ extended: true, limit: "15mb" }));
-app.use(["/api/coach", "/api/control", "/chat"], createCoachRequestGuard({ requireActive: requireCoachActivo, publicOrigin: process.env.APP_BASE_URL }));
+app.use(["/api/coach", "/api/control", "/chat", "/api/metalworks-crm/password"], createCoachRequestGuard({ requireActive: requireCoachActivo, publicOrigin: process.env.APP_BASE_URL }));
 registerTecUsage(app, { model: createUsageModel(mongoose), requireAdmin: requireControlTowerAccess });
 const coachAdminPasskeys = registerAdminPasskeys(app, {
   ...createAdminPasskeyModels(mongoose), getAuth: obtenerCoachAuth,
@@ -2750,10 +2750,22 @@ registerTecChef(app, {
   syncCrm: sincronizarCoachLeadInboxACrmRecord, isChefMode: mode => normalizarModoChat(mode) !== "coach"
 });
 app.use("/api/public/metalworks", limitarSolicitudesPublicasMetalworks);
-registerMetalworksCrm(app, {
+const tecSendMail = createTecMailer({
+  hostingerToken: String(process.env.TEC_HOSTINGER_MAIL_TOKEN || "").trim(),
+  resendApiKey: AUDIO_RESEND_API_KEY, resendFrom: AUDIO_RESEND_FROM_EMAIL
+});
+const recoveryDeliverySecret =
+  process.env.COACH_RECOVERY_SECRET || process.env.TEC_HOSTINGER_MAIL_TOKEN || AUDIO_RESEND_API_KEY;
+const chicagoRecoveryJobs = recoveryJobModel(mongoose, "MetalworksRecoveryJob");
+const chicagoRecoveryService = registerMetalworksCrm(app, {
   mongoose,
   publicDir: PUBLIC_DIR,
-  privateDir: PRIVATE_DIR
+  privateDir: PRIVATE_DIR,
+  recovery: {
+    jobs: chicagoRecoveryJobs,
+    deliverySecret: recoveryDeliverySecret,
+    sendMail: tecSendMail,
+  },
 });
 
 const COACH_ASYNC_JOB_POLL_MS = 4000;
@@ -33846,14 +33858,10 @@ registerTecAudiobooks(app, {
   requireActive: requireCoachActivo, requireAdmin: requireControlTowerAccess,
   ...audiobookModels, getBucket: getAudiobookBucket, r2: audiobookR2
 });
-const tecSendMail = createTecMailer({
-  hostingerToken: String(process.env.TEC_HOSTINGER_MAIL_TOKEN || "").trim(),
-  resendApiKey: AUDIO_RESEND_API_KEY, resendFrom: AUDIO_RESEND_FROM_EMAIL
-});
 const recoveryJobs = recoveryJobModel(mongoose);
 const recoveryService = registerCoachPasswordRecovery(app, {
   jobs: recoveryJobs,
-  deliverySecret: process.env.COACH_RECOVERY_SECRET || process.env.TEC_HOSTINGER_MAIL_TOKEN || AUDIO_RESEND_API_KEY,
+  deliverySecret: recoveryDeliverySecret,
   users: CoachUser, sessions: CoachSession,
   createPassword: async password => {
     const credentials = await crearPasswordSeguro(password);
@@ -35914,9 +35922,13 @@ async function iniciarServidor() {
     chatPurgeTimer.unref();
     let recoveryTimer;
     if (tecSendMail) {
-      await recoveryJobs.init();
-      void recoveryService.resume();
-      recoveryTimer = setInterval(recoveryService.resume, 15000);
+      await Promise.all([recoveryJobs.init(), chicagoRecoveryJobs.init()]);
+      const resumeRecovery = () => {
+        void recoveryService.resume();
+        void chicagoRecoveryService.resume();
+      };
+      resumeRecovery();
+      recoveryTimer = setInterval(resumeRecovery, 15000);
       recoveryTimer.unref();
     }
     await Promise.all([...Object.values(coachTeamChatModels),...Object.values(coachPushModels),...Object.values(chefPublicModels),...Object.values(raffleLeadModels),CoachLeadInbox,CoachDemoOutcome,CoachPersonalProgramSheet,coachDayPushDevices,...(runCoachConnectedAgent.myDay ? Object.values(runCoachConnectedAgent.myDay.models) : [])].map(model => model.init()));
@@ -35961,7 +35973,7 @@ async function iniciarServidor() {
     }
     installGracefulShutdown({ server, setDraining: () => { serverDraining = true; },
       stopWorker: () => { clearInterval(followupTimer); clearInterval(chatPurgeTimer); clearInterval(recoveryTimer); coachTeamPush.stop(); coachDayPush.stop(); teamChatWorker.stop(); coachWaInbox.stop(); coachSmsInbox.stop(); coachWaFiles?.stop(); clearInterval(coachAsyncJobWorkerInterval); clearTimeout(coachAsyncJobWakeTimer); },
-      workerBusy: () => expiringFollowups || purgingChats || recoveryService.busy() || coachAsyncJobWorkerRunning || teamChatWorker.busy() || coachTeamPush.busy() || coachWaInbox.busy() || coachSmsInbox.busy() || coachWaFiles?.busy(), disconnect: () => mongoose.disconnect() });
+      workerBusy: () => expiringFollowups || purgingChats || recoveryService.busy() || chicagoRecoveryService.busy() || coachAsyncJobWorkerRunning || teamChatWorker.busy() || coachTeamPush.busy() || coachWaInbox.busy() || coachSmsInbox.busy() || coachWaFiles?.busy(), disconnect: () => mongoose.disconnect() });
   } catch (error) {
     console.error("Error conectando MongoDB Atlas:", error.message);
     process.exit(1);

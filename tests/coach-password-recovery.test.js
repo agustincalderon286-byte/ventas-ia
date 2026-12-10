@@ -7,6 +7,7 @@ import express from 'express';
 import mongoose from 'mongoose';
 import {createCoachPasswordRecovery,registerCoachPasswordRecovery,coachSessionCredentialsMatch,coachPreviousSessionsQuery,COACH_RECOVERY_MESSAGE} from '../src/coach-password-recovery.js';
 import {createCoachRequestGuard} from '../src/tec-security.js';
+import {registerMetalworksAdminRecovery} from '../src/metalworks-crm/password-recovery.js';
 const hash=value=>crypto.createHash('sha256').update(value).digest('hex');
 function matches(doc,query){return Object.entries(query).every(([key,expected])=>{if(key==='$or')return expected.some(q=>matches(doc,q));const actual=doc[key];if(expected&&typeof expected==='object'&&!(expected instanceof Date)){return Object.entries(expected).every(([op,value])=>op==='$exists'?(actual!==undefined)===value:op==='$gt'?actual>value:op==='$lte'?actual<=value:actual===expected);}return actual===expected;});}
 const lean=value=>({select(){return this;},async lean(){return value?structuredClone(value):null;}});
@@ -95,4 +96,61 @@ test('HTTP routes enforce JSON, same-origin guard, generic status, no-store and 
  const h=harness(),app=express();let clears=0;app.use(express.json());app.use('/api/coach',createCoachRequestGuard({requireActive:async()=>null}));const service=registerCoachPasswordRecovery(app,{...h.deps,clearCookies:()=>{clears++;}});const server=await new Promise(resolve=>{const s=app.listen(0,'127.0.0.1',()=>resolve(s));});t.after(()=>{server.closeAllConnections();server.close();});const base=`http://127.0.0.1:${server.address().port}`;const post=(route,body,origin='https://totalelitecoaching.com',type='application/json')=>fetch(base+'/api/coach/password/'+route,{method:'POST',headers:{Origin:origin,'Content-Type':type},body:JSON.stringify(body)});
  assert.equal((await post('request',{email:'owner@example.test'},'https://evil.test')).status,403);assert.equal((await post('request',{email:'owner@example.test'},'https://totalelitecoaching.com','text/plain')).status,415);
  const response=await post('request',{email:'owner@example.test'});assert.equal(response.status,202);assert.equal(response.headers.get('cache-control'),'private, no-store');assert.equal((await response.json()).message,COACH_RECOVERY_MESSAGE);await service.drain();const reset=await post('reset',{token:h.token(),password:'new password',passwordConfirmation:'new password'});assert.equal(reset.status,200);assert.equal(reset.headers.get('set-cookie'),null);assert.equal(clears,1);
+});
+
+test('Chicago CRM recovery provisions only authorized admins and rotates credentials once', async () => {
+ const h = harness();
+ const email = 'managed@example.test';
+ const resetApi = '/api/metalworks-crm/password/reset';
+ const routes = new Map();
+ const admins = new Map([[email, { salt: 'initial-salt', hash: 'initial-hash' }]]);
+ const oldUpdate = h.deps.users.updateOne.bind(h.deps.users);
+ h.deps.users.updateOne = async (query, update, options) => {
+   if (options?.upsert && !h.records.some((doc) => matches(doc, query))) {
+     h.records.push({ ...query, ...update.$setOnInsert });
+   } else {
+     await oldUpdate(query, update);
+   }
+ };
+ let cleared;
+ const recovery = registerMetalworksAdminRecovery({
+   get() {},
+   post: (path, handler) => routes.set(path, handler),
+ }, {
+   credentials: h.deps.users,
+   sessions: h.deps.sessions,
+   createPassword: h.deps.createPassword,
+   sendMail: h.deps.sendMail,
+   findManagedAdmin: (address) => admins.get(address),
+   onPasswordChanged: (address, ip) => { cleared = [address, ip]; },
+ });
+
+ const results = await Promise.all([
+   recovery.requestRecovery('owner@example.test', 'test-ip'),
+   recovery.requestRecovery(email, 'test-ip'),
+ ]);
+ await recovery.drain();
+ assert.deepEqual(results[0], results[1]);
+ assert.equal(h.mail.length, 1);
+ assert.deepEqual(h.mail[0].to, [email]);
+ assert.equal(h.records.find((record) => record.email === email).passwordHash, 'initial-hash');
+ const link = new URL(h.mail[0].text.match(/https:\/\/[^\s]+/)[0]);
+ assert.equal(link.pathname, '/metalworks-crm/recuperar/');
+ assert.equal(link.search, '');
+ assert.ok(routes.has(resetApi));
+ const token = new URLSearchParams(link.hash.slice(1)).get('token');
+ const password = 'a new secure password';
+ await assert.rejects(recovery.resetPassword({ token, password: 'short', passwordConfirmation: 'short' }, 'test-ip'),
+   (error) => error.field === 'password');
+ admins.delete(email);
+ await assert.rejects(recovery.resetPassword({ token, password, passwordConfirmation: password }, 'test-ip'),
+   (error) => error.status === 400);
+ admins.set(email, { salt: 'initial-salt', hash: 'initial-hash' });
+ await recovery.resetPassword({ token, password, passwordConfirmation: password }, 'test-ip');
+ await assert.rejects(recovery.resetPassword({ token, password, passwordConfirmation: password }, 'test-ip'),
+   (error) => error.status === 400);
+ assert.deepEqual(cleared, [email, 'test-ip']);
+ assert.deepEqual(h.deleted, [{ adminEmail: email, $or: coachPreviousSessionsQuery(email, '').$or }]);
+ assert.equal(h.records.find((record) => record.email === email).passwordHash, hash(password));
+ assert.equal(h.records.find((record) => record.email === 'owner@example.test').passwordHash, 'old-hash');
 });
