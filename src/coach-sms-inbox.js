@@ -24,38 +24,45 @@ export function coachSmsEnabled(env, coachLine) {
   return coachLine.ready && env.COACH_SMS_ENABLED === '1';
 }
 
-export function createCoachSmsJobs(mongoose) {
+export function createCoachSmsJobs(mongoose, modelName = 'CoachSmsJob') {
   const job = new mongoose.Schema({
     _id: String, encrypted: String, at: Date, lease: Date, expiresAt: Date, phase: String,
     outboundSid: String
   });
   job.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
   job.index({ phase: 1, at: 1 });
-  return mongoose.models.CoachSmsJob || mongoose.model('CoachSmsJob', job);
+  return mongoose.models[modelName] || mongoose.model(modelName, job);
 }
 
-export function createCoachSmsInbox({ config, enabled, jobs, validate, caller, handleLink, answer, send, speak, acceptMedia = false, now = Date.now }) {
+export function createCoachSmsInbox({
+  config, enabled, jobs, validate, caller, handleLink, answer, send, speak, acceptMedia = false,
+  webhookPath = COACH_SMS_WEBHOOK, acceptWhatsApp = false, fallbackReply = unavailable,
+  logPrefix = '[mi-coach-sms]', now = Date.now,
+}) {
   const line = '+' + config.phone;
+  const senderPhone = address => address.replace(/^whatsapp:/, '');
   let timer;
   let running = false;
 
   function register(app) {
     if (!enabled) return;
-    app.post(COACH_SMS_WEBHOOK, express.urlencoded({ extended: false, limit: '32kb' }), async (req, res) => {
+    app.post(webhookPath, express.urlencoded({ extended: false, limit: '32kb' }), async (req, res) => {
       const body = req.body || {};
-      if (!validate(req) || body.To !== line || body.AccountSid !== config.accountSid) return res.sendStatus(403);
+      const prefix = acceptWhatsApp && body.To === 'whatsapp:' + line ? 'whatsapp:' : '';
+      if (body.To !== prefix + line || body.AccountSid !== config.accountSid || !validate(req)) return res.sendStatus(403);
       const from = body.From;
       const sid = body.MessageSid;
-      const text = typeof body.Body === 'string' ? body.Body.trim().slice(0, 600) : '';
+      const sender = typeof from === 'string' && from.startsWith(prefix) ? from.slice(prefix.length) : '';
+      const text = typeof body.Body === 'string' ? body.Body.trim().slice(0, prefix ? 1200 : 600) : '';
       const media = acceptMedia ? incomingMedia(body, config) : null;
-      if (typeof from === 'string' && phone.test(from) && from !== line && /^(?:SM|MM)[a-f\d]{32}$/i.test(sid || '') &&
+      if (phone.test(sender) && sender !== line && /^(?:SM|MM)[a-f\d]{32}$/i.test(sid || '') &&
           !body.OptOutType && (text || media) && !carrierKeyword.test(text)) {
         try {
-          if (/^VINCULAR\s+SMS(?:\s|$)/i.test(text)) {
+          if (!prefix && /^VINCULAR\s+SMS(?:\s|$)/i.test(text)) {
             await handleLink?.(from, text, body.NumMedia);
             return res.type('text/xml').send('<Response/>');
           }
-          const who = await caller(from.slice(1));
+          const who = await caller(sender.slice(1));
           if (who) {
             const at = now();
             const event = { from, owner: String(who.user._id), grant: who.grant || '', text, ...(media && { media }) };
@@ -85,12 +92,12 @@ export function createCoachSmsInbox({ config, enabled, jobs, validate, caller, h
       if (now() - job.at.getTime() >= replyWindow) return await finish('expired');
       const event = JSON.parse(openToken(job.encrypted, config.key, job._id));
       const stillLinked = async () => {
-        const who = await caller(event.from.slice(1));
+        const who = await caller(senderPhone(event.from).slice(1));
         return who && String(who.user._id) === event.owner && (who.grant || '') === (event.grant || '');
       };
       if (!await stillLinked()) return await finish('unlinked');
-      const reply = await Promise.resolve().then(() => answer(event)).catch(() => null);
-      let text = (typeof reply === 'object' ? reply?.text : reply) || unavailable;
+      const reply = await Promise.resolve().then(() => answer(event, job._id)).catch(() => null);
+      let text = (typeof reply === 'object' ? reply?.text : reply) || fallbackReply;
       let mediaUrl = reply?.mediaUrl || null;
       if (event.media?.kind === 'audio' && !mediaUrl && speak) {
         mediaUrl = await Promise.resolve().then(() => speak(text)).catch(() => null);
@@ -109,13 +116,13 @@ export function createCoachSmsInbox({ config, enabled, jobs, validate, caller, h
         outboundSid = await send(event.from, text, mediaUrl);
       } catch (error) {
         await jobs.updateOne({ _id: job._id, phase: 'sending' }, { $set: { phase: 'send-failed' } });
-        console.warn('[mi-coach-sms] Reply not confirmed:', Number.isInteger(error?.status) ? error.status : 'connection');
+        console.warn(logPrefix, 'Reply not confirmed:', Number.isInteger(error?.status) ? error.status : 'connection');
         return;
       }
       await jobs.updateOne({ _id: job._id, phase: 'sending' }, { $set: { phase: 'accepted', outboundSid } });
     } catch {
       await finish('failed');
-      console.warn('[mi-coach-sms] Could not finish message processing.');
+      console.warn(logPrefix, 'Could not finish message processing.');
     }
   }
 
@@ -130,7 +137,7 @@ export function createCoachSmsInbox({ config, enabled, jobs, validate, caller, h
     register, tick,
     start() {
       if (!enabled || timer) return;
-      timer = setInterval(() => tick().catch(() => console.warn('[mi-coach-sms] Queue temporarily unavailable.')), 1000);
+      timer = setInterval(() => tick().catch(() => console.warn(logPrefix, 'Queue temporarily unavailable.')), 1000);
       timer.unref();
     },
     stop() { clearInterval(timer); timer = undefined; },

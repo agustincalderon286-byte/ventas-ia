@@ -13,7 +13,7 @@ const from = '+12025550122';
 const sid = 'SM' + '2'.repeat(32);
 const outboundSid = 'SM' + '3'.repeat(32);
 
-function setup({ sendError, answerError, responder, speak, connections } = {}) {
+function setup({ sendError, answerError, responder, speak, connections, acceptWhatsApp = false } = {}) {
   const jobs = new Map();
   const sent = [];
   let handler;
@@ -21,7 +21,7 @@ function setup({ sendError, answerError, responder, speak, connections } = {}) {
   let reads = 0;
   let now = 1_800_000_000_000;
   const inbox = createCoachSmsInbox({
-    config, enabled: true, now: () => now, acceptMedia: Boolean(responder),
+    config, enabled: true, now: () => now, acceptMedia: Boolean(responder), acceptWhatsApp,
     validate: req => req.signed,
     handleLink: connections?.handleLink,
     caller: connections?.caller || (async digits => selectedOwner && digits === from.slice(1) ? { user: { _id: selectedOwner } } : null),
@@ -93,6 +93,19 @@ test('el webhook confirma rápido y dos entregas del mismo SID producen una sola
   assert.equal(h.jobs.get(sid).outboundSid, outboundSid);
   assert.equal(h.jobs.get(sid).phase, 'accepted');
   assert.equal(h.jobs.get(sid).encrypted, undefined);
+});
+
+test('un buzón configurado para ambos canales valida el origen y responde por WhatsApp', async () => {
+  const h = setup({ acceptWhatsApp: true });
+  const to = 'whatsapp:+' + config.phone;
+  await h.receive({ To: to, From: from });
+  await h.receive({ From: 'whatsapp:' + from });
+  assert.equal(h.jobs.size, 0);
+  await h.receive({ To: to, From: 'whatsapp:' + from });
+  await h.receive({ To: to, From: 'whatsapp:' + from });
+  await h.inbox.tick();
+  assert.deepEqual(h.sent, [{ to: 'whatsapp:' + from, reply: 'Respuesta a: ¿Qué le digo si está caro?' }]);
+  assert.equal(await setup().receive({ To: to, From: 'whatsapp:' + from }), 403);
 });
 
 test('ignora un mensaje si cambió el vendedor vinculado o si la cola quedó atrasada', async () => {
