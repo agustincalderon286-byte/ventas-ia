@@ -4731,15 +4731,26 @@ function renderGoogleCalendarStatus(status = null) {
   if (!status.configured) {
     tone = "muted";
     text = "Google Calendar sin configurar";
-    title = "Las citas no se copian a Google Calendar.";
+    title = "Las citas no se copian a Google Calendar. Toca para conectar una cuenta.";
   } else if (status.healthy === false) {
     tone = "error";
     text = status.lastOkAt
       ? `Google Calendar sin sincronizar desde ${formatStampTime(status.lastOkAt)}`
       : "Google Calendar con error";
     title = status.lastError
-      ? `Último error: ${status.lastError}. Hay que volver a conectar la cuenta de Google.`
-      : "Hay que volver a conectar la cuenta de Google.";
+      ? `Último error: ${status.lastError.replace(/\.+$/, "")}. Toca para volver a conectar la cuenta de Google.`
+      : "Toca para volver a conectar la cuenta de Google.";
+  }
+
+  const needsConnection = tone !== "success";
+  if (needsConnection) {
+    text += " · Conectar";
+    googleCalendarStatusLabel.href = "/api/metalworks-crm/google-calendar/connect";
+  } else {
+    googleCalendarStatusLabel.removeAttribute("href");
+    if (status.connectedEmail) {
+      title = `Cuenta: ${status.connectedEmail}. ${title}`.trim();
+    }
   }
 
   googleCalendarStatusLabel.hidden = false;

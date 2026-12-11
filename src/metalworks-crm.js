@@ -29,6 +29,10 @@ import {
 } from "./metalworks-crm/api-keys.js";
 import { registerMetalworksCrmApiRoutes } from "./metalworks-crm/api-routes.js";
 import { createMetalworksMediaStore, getMediaKind } from "./metalworks-crm/media.js";
+import {
+  createGoogleCalendarConnectionStore,
+  registerMetalworksGoogleCalendarConnectionRoutes,
+} from "./metalworks-crm/google-calendar-connection.js";
 
 const METALWORKS_CRM_SESSION_COOKIE = "cmwf_crm_session";
 const METALWORKS_CRM_SESSION_DAYS = 30;
@@ -1403,11 +1407,21 @@ function parseDateOnly(value = "") {
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
 
+// Set when the CRM registers; holds a Google account reconnected from the CRM screen.
+let metalworksCalendarConnection = null;
+
+export function setMetalworksCalendarConnectionForTests(store = null) {
+  metalworksCalendarConnection = store;
+}
+
 function getGoogleCalendarConfig() {
   const calendarId = cleanText(process.env.METALWORKS_GOOGLE_CALENDAR_ID || "", 240);
   const clientId = cleanText(process.env.GOOGLE_CALENDAR_CLIENT_ID || "", 240);
   const clientSecret = String(process.env.GOOGLE_CALENDAR_CLIENT_SECRET || "").trim();
-  const refreshToken = String(process.env.GOOGLE_CALENDAR_REFRESH_TOKEN || "").trim();
+  // A token saved by «Conectar Google Calendar» wins over the one in Render.
+  const refreshToken = String(
+    metalworksCalendarConnection?.current?.()?.refreshToken || process.env.GOOGLE_CALENDAR_REFRESH_TOKEN || "",
+  ).trim();
 
   if (!calendarId || !clientId || !clientSecret || !refreshToken) {
     return {
@@ -2026,6 +2040,10 @@ async function syncLeadGoogleCalendarEvent(
     return { status: "ignored", changed: false };
   }
 
+  if (!configOverride) {
+    await metalworksCalendarConnection?.ensureLoaded?.();
+  }
+
   const config = configOverride || getGoogleCalendarConfig();
 
   if (!config.configured) {
@@ -2067,8 +2085,17 @@ async function syncLeadGoogleCalendarEvent(
     return { status: "skipped", changed: true };
   }
 
-  const savedEvent = eventId
-    ? await googleCalendarRequest(
+  const createEvent = () =>
+    googleCalendarRequest(config, accessToken, `/calendars/${calendarId}/events`, {
+      method: "POST",
+      body: JSON.stringify(event),
+    });
+  let created = !eventId;
+  let savedEvent;
+
+  if (eventId) {
+    try {
+      savedEvent = await googleCalendarRequest(
         config,
         accessToken,
         `/calendars/${calendarId}/events/${encodeURIComponent(eventId)}`,
@@ -2076,16 +2103,23 @@ async function syncLeadGoogleCalendarEvent(
           method: "PATCH",
           body: JSON.stringify(event),
         },
-      )
-    : await googleCalendarRequest(config, accessToken, `/calendars/${calendarId}/events`, {
-        method: "POST",
-        body: JSON.stringify(event),
-      });
+      );
+    } catch (error) {
+      // The old event was deleted in Google (or lives in another account): make a new one.
+      if (!isGoogleCalendarEventMissingError(error)) {
+        throw error;
+      }
+      savedEvent = await createEvent();
+      created = true;
+    }
+  } else {
+    savedEvent = await createEvent();
+  }
 
   leadDoc.googleCalendarEventId = savedEvent.id || eventId;
   leadDoc.googleCalendarEventHtmlLink = savedEvent.htmlLink || "";
   leadDoc.googleCalendarLastSyncedAt = new Date();
-  leadDoc.googleCalendarSyncStatus = eventId ? "updated" : "created";
+  leadDoc.googleCalendarSyncStatus = created ? "created" : "updated";
   leadDoc.googleCalendarSyncError = "";
 
   return { status: leadDoc.googleCalendarSyncStatus, changed: true };
@@ -2096,11 +2130,24 @@ let googleCalendarHealthCache = { checkedAt: 0, value: null };
 
 // Status for the CRM header: is the Google account still connected, and when did a lead last sync?
 // The token check is cached so dashboard reloads do not hit Google every time.
-export async function getGoogleCalendarHealth(LeadModel, { now = Date.now(), tokenCheck = getGoogleCalendarAccessToken } = {}) {
+export async function getGoogleCalendarHealth(
+  LeadModel,
+  {
+    now = Date.now(),
+    tokenCheck = getGoogleCalendarAccessToken,
+    calendarCheck = (config, accessToken) =>
+      googleCalendarRequest(
+        config,
+        accessToken,
+        `/calendars/${encodeURIComponent(config.calendarId)}/events?maxResults=1`,
+      ),
+  } = {},
+) {
   if (googleCalendarHealthCache.value && now - googleCalendarHealthCache.checkedAt < GOOGLE_CALENDAR_HEALTH_TTL_MS) {
     return googleCalendarHealthCache.value;
   }
 
+  await metalworksCalendarConnection?.ensureLoaded?.();
   const config = getGoogleCalendarConfig();
   const findLatest = async (filter) => {
     if (!LeadModel?.findOne) return null;
@@ -2118,16 +2165,29 @@ export async function getGoogleCalendarHealth(LeadModel, { now = Date.now(), tok
   let lastError = "";
 
   if (config.configured) {
+    let accessToken = "";
     try {
-      await tokenCheck(config);
+      accessToken = await tokenCheck(config);
     } catch (error) {
       healthy = false;
       lastError = cleanText(error?.message || "No se pudo conectar con Google.", 160);
     }
+
+    if (healthy && calendarCheck) {
+      try {
+        await calendarCheck(config, accessToken);
+      } catch (error) {
+        healthy = false;
+        lastError = cleanText(`La cuenta no puede usar el calendario del CRM: ${error?.message || "sin acceso"}`, 160);
+      }
+    }
   }
 
+  const connection = metalworksCalendarConnection?.current?.() || null;
   const value = {
     configured: Boolean(config.configured),
+    connectedEmail: connection?.email || "",
+    connectedAt: connection?.connectedAt || null,
     healthy,
     lastError: lastError || (lastAttempt?.googleCalendarSyncStatus === "error" ? cleanText(lastAttempt.googleCalendarSyncError || "", 160) : ""),
     lastSyncAt: lastAttempt?.googleCalendarLastSyncedAt || null,
@@ -15487,5 +15547,95 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
       respondError(res, 500, "I could not answer right now.");
     }
   });
+  const MetalworksGoogleCalendarConnection =
+    mongoose.models.MetalworksGoogleCalendarConnection ||
+    mongoose.model(
+      "MetalworksGoogleCalendarConnection",
+      new mongoose.Schema(
+        {
+          _id: { type: String, default: "default" },
+          refreshTokenEncrypted: { type: String, default: "" },
+          email: { type: String, default: "" },
+          connectedBy: { type: String, default: "" },
+          connectedAt: { type: Date, default: null },
+        },
+        { timestamps: true, collection: "metalworks_google_calendar_connections" },
+      ),
+    );
+  metalworksCalendarConnection = createGoogleCalendarConnectionStore({ Model: MetalworksGoogleCalendarConnection });
+  registerMetalworksGoogleCalendarConnectionRoutes(app, {
+    requireAuth,
+    connectionStore: metalworksCalendarConnection,
+    onConnected: async () => {
+      resetGoogleCalendarHealthCache();
+      // Copy the active appointments right away; it takes a few seconds per lead, so do not block the page.
+      resyncMetalworksGoogleCalendar(MetalworksLead).catch((error) =>
+        console.warn("Metal Works Google Calendar resync failed:", error?.message || error),
+      );
+    },
+  });
+
+  app.post("/api/metalworks-crm/google-calendar/resync", async (req, res) => {
+    const auth = await requireAuth(req, res);
+    if (!auth) return;
+
+    try {
+      const result = await resyncMetalworksGoogleCalendar(MetalworksLead);
+      res.json({ ok: result.errors === 0, ...result });
+    } catch (error) {
+      respondError(res, 500, `No pude sincronizar Google Calendar: ${cleanText(error?.message || "", 160)}`);
+    }
+  });
+
   return { adminPasswordRecovery, messageAssistant };
+}
+
+let metalworksCalendarResyncRunning = null;
+
+// Brings Google Calendar in line with the CRM after a reconnect: removes events of closed leads and
+// copies upcoming appointments. Old jobs without an event are left alone so the calendar is not flooded.
+export async function resyncMetalworksGoogleCalendar(
+  LeadModel,
+  { now = Date.now(), sync = syncAndSaveLeadGoogleCalendarEvent, pauseMs = 350 } = {},
+) {
+  if (metalworksCalendarResyncRunning) {
+    return metalworksCalendarResyncRunning;
+  }
+
+  metalworksCalendarResyncRunning = (async () => {
+    const recentLimit = new Date(now - 24 * 60 * 60 * 1000);
+    const leads = await LeadModel.find({
+      $or: [
+        { googleCalendarEventId: { $exists: true, $nin: ["", null] } },
+        { nextActionAt: { $gte: recentLimit } },
+        { clientDocumentWorkDate: { $gte: recentLimit } },
+      ],
+    });
+    const counts = { checked: 0, created: 0, updated: 0, removed: 0, ignored: 0, errors: 0, firstError: "" };
+
+    for (const leadDoc of leads) {
+      counts.checked += 1;
+      const result = await sync(leadDoc);
+      if (result?.status === "created") counts.created += 1;
+      else if (result?.status === "updated") counts.updated += 1;
+      else if (result?.status === "skipped") counts.removed += 1;
+      else if (result?.status === "error") {
+        counts.errors += 1;
+        counts.firstError ||= cleanText(result.error?.message || "", 160);
+      } else counts.ignored += 1;
+
+      if (pauseMs && result?.status && result.status !== "ignored") {
+        await new Promise((resolve) => setTimeout(resolve, pauseMs));
+      }
+    }
+
+    resetGoogleCalendarHealthCache();
+    return counts;
+  })();
+
+  try {
+    return await metalworksCalendarResyncRunning;
+  } finally {
+    metalworksCalendarResyncRunning = null;
+  }
 }

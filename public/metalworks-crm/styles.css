@@ -4062,3 +4062,16 @@ body[data-crm-skin="executive-steel"] .crm-header h1 {
     font-size: 1.35rem;
   }
 }
+
+a.crm-gcal-status {
+  text-decoration: none;
+}
+
+a.crm-gcal-status[href] {
+  cursor: pointer;
+}
+
+a.crm-gcal-status[href]:hover {
+  filter: brightness(0.95);
+  text-decoration: underline;
+}
