@@ -286,7 +286,7 @@ const METALWORKS_CONTACT = {
   companyName: "Chicago Metal Works & Fencing",
   phoneDisplay: "708 731 6762",
   phoneDigits: "7087316762",
-  email: "agustincalderon286@gmail.com",
+  email: "info@cmwnf.com",
   website: "https://www.chicagometalworksandfencing.com/",
 };
 const DEFAULT_CLIENT_DOCUMENT_WARRANTY =
