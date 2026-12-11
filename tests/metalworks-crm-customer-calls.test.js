@@ -70,7 +70,7 @@ test("customer call routes keep the internal assistant line and unsigned request
 test("each notice finishes before recording starts and the staff needs no keypress", async () => {
   const testCall = setup();
   const opening = await testCall.call(hook);
-  assert.match(opening.xml, /<Play>.*\/caller\.wav<\/Play><Pause length="3"\/>.*\/connect/);
+  assert.match(opening.xml, /<Play>.*\/caller-short\.wav<\/Play><Pause length="3"\/><Redirect method="POST">.*\/connect\/short<\/Redirect>/);
   assert.doesNotMatch(opening.xml, /<Dial|<Record/);
   assert.equal(testCall.writes.length, 0);
 
@@ -78,7 +78,8 @@ test("each notice finishes before recording starts and the staff needs no keypre
   assert.equal((await testCall.call(hook + "/staff/:sid", staffLeg)).status, 403);
   await testCall.call(hook + "/record/:sid", staffLeg);
   assert.equal(testCall.twilioRequests.length, 0);
-  const connect = await testCall.call(hook + "/connect");
+  const connect = await testCall.call(hook + "/connect/short");
+  assert.equal(testCall.writes[0].$setOnInsert.notice, "This call will be recorded for training and follow-up.");
   assert.match(connect.xml, /<Dial.*<Number.*\/staff/);
   assert.doesNotMatch(connect.xml, / record=/);
   assert.equal(testCall.twilioRequests.length, 0);
@@ -90,4 +91,11 @@ test("each notice finishes before recording starts and the staff needs no keypre
   assert.equal(testCall.twilioRequests.length, 1);
   assert.ok(testCall.twilioRequests[0].url.endsWith(`/Calls/${callId}/Recordings.json`));
   assert.equal(testCall.twilioRequests[0].body.RecordingTrack, "both");
+});
+
+test("calls in progress retain the previous notice text", async () => {
+  const testCall = setup();
+  const connect = await testCall.call(hook + "/connect");
+  assert.match(connect.xml, /<Dial/);
+  assert.match(testCall.writes[0].$setOnInsert.notice, /recorded and transcribed/);
 });
