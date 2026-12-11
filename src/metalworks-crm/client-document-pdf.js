@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { CHICAGO_DOCUMENT_EMAIL } from "./client-document.js";
 
-const logoFile = new URL("../../public/metalworks-crm/assets/brand/invoice-estimate-logo-white-card.png", import.meta.url);
+const logoFile = new URL("../../public/metalworks-crm/assets/brand/invoice-estimate-logo-trimmed.png", import.meta.url);
 const ink = rgb(0.12, 0.17, 0.22);
 const muted = rgb(0.30, 0.37, 0.43);
 const accent = rgb(0.62, 0.11, 0.14);
@@ -62,14 +62,14 @@ export async function buildChicagoDocumentPdf(snapshot, now = new Date()) {
   function addPage() {
     page = pdf.addPage([width, height]);
     page.drawRectangle({ x: 0, y: height - 8, width, height: 8, color: accent });
-    if (logo) {
-      const dimensions = logo.scaleToFit(126, 54);
-      page.drawImage(logo, { x: margin, y: height - 51 - dimensions.height, ...dimensions });
-    }
-    y = height - 61;
-    write("Chicago Metal Works & Fencing", { x: logo ? 196 : margin, font: bold, size: 16 });
-    write("708 731 6762  |  " + CHICAGO_DOCUMENT_EMAIL, { x: logo ? 196 : margin, color: muted, size: 10 });
-    y = height - 127;
+    // The logo sits on its own at the top left; the business name and contact line up beside it.
+    const logoSize = logo ? logo.scaleToFit(170, 85) : { width: 0, height: 0 };
+    if (logo) page.drawImage(logo, { x: margin, y: height - 34 - logoSize.height, ...logoSize });
+    const textX = logo ? margin + logoSize.width + 24 : margin;
+    y = height - 34 - logoSize.height / 2 + 6;
+    write("Chicago Metal Works & Fencing", { x: textX, font: bold, size: 16 });
+    write("708 731 6762  |  " + CHICAGO_DOCUMENT_EMAIL, { x: textX, color: muted, size: 10 });
+    y = height - 34 - Math.max(logoSize.height, 40) - 46;
   }
 
   function section(title, content) {
