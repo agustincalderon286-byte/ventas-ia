@@ -13,10 +13,12 @@ const statusOrder = ["sending", "accepted", "queued", "sent", "delivered"];
 const failedStatuses = ["failed", "undelivered", "canceled"];
 const customerPhone = (value) => /^\+1[2-9]\d{9}$/.test(value || "") ? value : "";
 const messageText = (value) => typeof value === "string" ? value.trim() : "";
-// A customer can be texted after texting START, after checking the consent box on the
-// website form, or (once the Twilio campaign says so) after texting the business first.
-const canText = (contact, replyToInbound = false) =>
-  Boolean(contact && !contact.optedOut && (contact.optInAt || (replyToInbound && contact.lastInboundAt)));
+// The registered Twilio campaign only describes START. Texting the business first and
+// the website form's consent box count too once the campaign says so (the switch).
+const canText = (contact, campaignAllowsMore = false) =>
+  Boolean(contact && !contact.optedOut && (contact.optInAt
+    || (campaignAllowsMore && (contact.lastInboundAt || contact.formConsentAt))));
+const consentTextPattern = /STOP/;
 
 export function customerSmsCommand(value, providerStatus) {
   const normalized = messageText(value).toUpperCase();
@@ -49,7 +51,10 @@ function statusUpdateFilter(status) {
 
 function defineModels(mongoose) {
   const contact = new mongoose.Schema({
-    _id: String, optedOut: Boolean, lastInboundAt: Date, optInAt: Date, optInSource: String, optInText: String,
+    _id: String, optedOut: Boolean, lastInboundAt: Date, optInAt: Date, optInSource: String,
+    formConsentAt: Date, formConsentText: String, formConsentPageUrl: String,
+    // Every opt-in and opt-out, oldest first, so the record of consent is never overwritten.
+    history: [{ _id: false, at: Date, event: String, source: String, text: String, pageUrl: String, leadId: String }],
   }, { versionKey: false });
   const message = new mongoose.Schema({
     _id: String, phone: String, direction: String, text: String, actor: String,
@@ -62,16 +67,20 @@ function defineModels(mongoose) {
   };
 }
 
-function publicSmsPage(phone) {
+function publicSmsPage(phone, campaignAllowsMore) {
   const display = phone.replace(/^\+1(\d{3})(\d{3})(\d{4})$/, "($1) $2-$3");
   const site = "https://www.chicagometalworksandfencing.com";
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Customer texts | Chicago Metal Works &amp; Fencing</title><style>body{font-family:system-ui,sans-serif;color:#172b46;margin:0;padding:2rem 1.25rem;line-height:1.5}main{max-width:40rem;margin:auto}a{color:#204e9a}</style><body><main>
 <h1>Text Chicago Metal Works &amp; Fencing</h1>
-<p>Text us at <a href="sms:${phone}">${display}</a> with your question or photos of your project. When you text us first, you agree to receive replies from Chicago Metal Works &amp; Fencing about your request, estimate, scheduling, or project. You can also text START to that number, or check the text-message box on our quote form.</p>
+${campaignAllowsMore
+    ? `<p>Text us at <a href="sms:${phone}">${display}</a> with your question or photos of your project. When you text us first, you agree to receive replies from Chicago Metal Works &amp; Fencing about your request, estimate, scheduling, or project. You can also text START to that number, or check the text-message box on our quote form.</p>`
+    : `<p>Text START to <a href="sms:${phone}">${display}</a> to agree to receive customer care texts from Chicago Metal Works &amp; Fencing about your estimate, scheduling, or project. After that, text us your question or project details.</p>`}
 <p>Message frequency varies. Message and data rates may apply. Reply STOP to opt out and HELP for help. Consent is not a condition of purchase.</p>
 <p>For help, email <a href="mailto:info@cmwnf.com">info@cmwnf.com</a>. <a href="${site}/privacy.html">Privacy Policy</a> · <a href="${site}/terms.html">Terms of Service</a></p>
 <h2 lang="es">Atención por texto en español</h2>
-<p lang="es">Escríbenos al ${display} con tu pregunta o fotos de tu proyecto. Al escribirnos primero, aceptas recibir respuestas sobre tu solicitud, tu estimado, tus citas o tu proyecto. También puedes enviar START a ese número o marcar la casilla de mensajes de texto en nuestro formulario. La frecuencia varía. Pueden aplicarse tarifas de mensajes y datos. Responde STOP para cancelar o HELP para ayuda. Tu consentimiento no es un requisito de compra.</p>
+<p lang="es">${campaignAllowsMore
+    ? "Escríbenos al " + display + " con tu pregunta o fotos de tu proyecto. Al escribirnos primero, aceptas recibir respuestas sobre tu solicitud, tu estimado, tus citas o tu proyecto. También puedes enviar START a ese número o marcar la casilla de mensajes de texto en nuestro formulario."
+    : "Envía START al " + display + " para aceptar mensajes sobre tu estimado, tus citas o tu proyecto."} La frecuencia varía. Pueden aplicarse tarifas de mensajes y datos. Responde STOP para cancelar o HELP para ayuda. Tu consentimiento no es un requisito de compra.</p>
 </main></body></html>`;
 }
 
@@ -86,7 +95,7 @@ export function registerMetalworksCustomerSms(app, {
   const error = (res, status, message) => res.status(status).json({ error: message });
   const empty = (res) => res.type("text/xml").send(emptyTwiml);
 
-  app.get(publicPath, (_req, res) => config ? res.type("html").send(publicSmsPage(config.phone)) : res.sendStatus(404));
+  app.get(publicPath, (_req, res) => config ? res.type("html").send(publicSmsPage(config.phone, config.replyToInbound)) : res.sendStatus(404));
 
   function signed(req) {
     return config && req.body?.AccountSid === config.accountSid && validate(req, config.authToken);
@@ -109,7 +118,10 @@ export function registerMetalworksCustomerSms(app, {
         await messages.create([{ _id: sid, phone, text, direction: "incoming", status: "received", createdAt: now }], { session });
         const flags = command === "stop" ? { optedOut: true }
           : command === "start" ? { optedOut: false, optInAt: now, optInSource: "start_keyword" } : {};
-        await contacts.updateOne({ _id: phone }, { $set: { ...flags, lastInboundAt: now } }, { upsert: true, session });
+        const change = command === "stop" || command === "start"
+          ? { $push: { history: { at: now, event: command === "stop" ? "opt_out" : "opt_in", source: `${command}_keyword` } } }
+          : {};
+        await contacts.updateOne({ _id: phone }, { $set: { ...flags, lastInboundAt: now }, ...change }, { upsert: true, session });
         if (command === "stop") return;
         const lead = await findOpenLead(phone, now, session);
         const activity = { updatedAt: now, lastContactAt: now, lastUserMessage: text };
@@ -228,7 +240,8 @@ export function registerMetalworksCustomerSms(app, {
       media: (media || []).map((id) => ({ id, url: `/api/metalworks-crm/assets/${encodeURIComponent(id)}/content` })),
     }));
     return res.json({ enabled: true, sender: config.phone, recipient: phone, canSend: config.canSend,
-      hasConsent: canText(contact, config.replyToInbound), replyToInbound: config.replyToInbound, optedOut: Boolean(contact?.optedOut), messages: thread });
+      hasConsent: canText(contact, config.replyToInbound), replyToInbound: config.replyToInbound,
+      formConsentAt: contact?.formConsentAt || null, optedOut: Boolean(contact?.optedOut), messages: thread });
   }
 
   async function sendToLead(req, res) {
@@ -289,24 +302,26 @@ export function registerMetalworksCustomerSms(app, {
   app.get(apiLeadPath, readThread);
   app.post(apiLeadPath, sendToLead);
 
-  // The website quote form's text-message box. A customer who texted STOP keeps it:
-  // only texting START turns texts back on.
-  async function recordFormConsent(rawPhone, { text = "", at = new Date() } = {}) {
+  // The website quote form's text-message box. The exact wording, date and page are kept
+  // in the history; a customer who texted STOP stays opted out (only START undoes it).
+  async function recordFormConsent(rawPhone, { text = "", at = new Date(), pageUrl = "", leadId = "" } = {}) {
     const digits = String(rawPhone || "").replace(/\D/g, "");
     const phone = customerPhone(digits.length === 10 ? `+1${digits}` : `+${digits}`);
     const consentText = messageText(text).slice(0, 600);
-    if (!config || !phone || phone === config.phone || !consentText) return false;
-    try {
-      const result = await contacts.updateOne(
-        { _id: phone, optedOut: { $ne: true } },
-        { $set: { optInAt: at, optInSource: "website_form", optInText: consentText } },
-        { upsert: true },
-      );
-      return Boolean(result?.matchedCount || result?.upsertedCount);
-    } catch (err) {
-      if (err?.code === 11000) return false;
-      throw err;
+    if (!config || !phone || phone === config.phone || consentText.length < 40 || !consentTextPattern.test(consentText)) {
+      return { saved: false };
     }
+    const page = messageText(pageUrl).slice(0, 500);
+    const existing = await contacts.findById(phone).select("optedOut").lean();
+    const afterStop = Boolean(existing?.optedOut);
+    const entry = {
+      at, event: afterStop ? "form_consent_after_stop" : "opt_in", source: "website_form",
+      text: consentText, pageUrl: page, leadId: leadId ? String(leadId) : "",
+    };
+    const update = { $push: { history: entry } };
+    if (!afterStop) update.$set = { formConsentAt: at, formConsentText: consentText, formConsentPageUrl: page };
+    await contacts.updateOne({ _id: phone }, update, { upsert: true });
+    return { saved: true, afterStop };
   }
 
   return { recordFormConsent };

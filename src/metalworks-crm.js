@@ -14244,18 +14244,22 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
       // The quote form's optional text-message box: the exact wording the customer saw is kept.
       if (req.body?.smsConsent === true) {
         try {
-          const consented = await customerSms.recordFormConsent(phone, {
+          const consent = await customerSms.recordFormConsent(phone, {
             text: req.body?.smsConsentText,
             at: now,
+            pageUrl: pageUrl || pagePath,
+            leadId: leadDoc._id,
           });
 
-          if (consented) {
+          if (consent.saved) {
             await appendActivity({
               leadId: leadDoc._id,
               activityType: "sms_consent",
-              title: "Aceptó recibir textos",
-              body: "Marcó la casilla de mensajes de texto en el formulario de la página.",
-              meta: { via: "website_form" },
+              title: consent.afterStop ? "Marcó la casilla de textos después de STOP" : "Aceptó recibir textos",
+              body: consent.afterStop
+                ? "Marcó la casilla de mensajes de texto en el formulario, pero antes había mandado STOP. Sigue dado de baja hasta que mande START."
+                : `Marcó la casilla de mensajes de texto en el formulario de la página: «${cleanText(req.body?.smsConsentText || "", 600)}»`,
+              meta: { via: "website_form", afterStop: consent.afterStop },
               req,
               pagePath,
               pageUrl,

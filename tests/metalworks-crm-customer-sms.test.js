@@ -21,7 +21,7 @@ function setup({ contact = null, sendEnabled = true, deps = {}, items = [], env 
   const sent = [];
   const store = {
     MetalworksCustomerSmsContact: {
-      findById: () => ({ lean: async () => contact }),
+      findById: () => ({ select() { return this; }, lean: async () => contact }),
       updateOne: async (filter, update) => { writes.push({ filter, update }); return { matchedCount: 1 }; },
     },
     MetalworksCustomerSmsMessage: {
@@ -175,15 +175,57 @@ test("a customer who texted first can get a reply only once the reply rule is tu
   assert.equal((await stopped.invoke("post " + thread, { body }, true)).code, 409);
 });
 
-test("the website form box records consent with its wording but never undoes STOP", async () => {
+const formText = "Yes, I agree to receive text messages from Chicago Metal Works & Fencing about my quote request. Reply STOP to opt out, HELP for help.";
+
+test("the website form box keeps the exact wording, date, page and lead in the consent history", async () => {
   const { registered, writes } = setup();
-  const text = "I agree to receive texts from Chicago Metal Works & Fencing about my request. Reply STOP to opt out.";
-  assert.equal(await registered.recordFormConsent("(312) 555-0101", { text }), true);
+  const at = new Date("2026-12-11T18:00:00Z");
+  const result = await registered.recordFormConsent("(312) 555-0101", {
+    text: formText, at, pageUrl: "https://www.chicagometalworksandfencing.com/es/cotizacion", leadId: "lead1",
+  });
+  assert.deepEqual(result, { saved: true, afterStop: false });
   const saved = writes.at(-1);
   assert.equal(saved.filter._id, recipient);
-  assert.deepEqual(saved.filter.optedOut, { $ne: true });
-  assert.equal(saved.update.$set.optInSource, "website_form");
-  assert.equal(saved.update.$set.optInText, text);
-  assert.equal(await registered.recordFormConsent("(312) 555-0101", { text: "" }), false);
-  assert.equal(await registered.recordFormConsent("12", { text }), false);
+  assert.equal(saved.update.$set.formConsentText, formText);
+  assert.equal(saved.update.$set.formConsentAt, at);
+  assert.equal(saved.update.$set.optInAt, undefined);
+  assert.deepEqual(saved.update.$push.history, {
+    at, event: "opt_in", source: "website_form", text: formText,
+    pageUrl: "https://www.chicagometalworksandfencing.com/es/cotizacion", leadId: "lead1",
+  });
+});
+
+test("the form box never undoes STOP and ignores missing or invalid consent text", async () => {
+  const { registered, writes } = setup({ contact: { optedOut: true } });
+  const result = await registered.recordFormConsent("(312) 555-0101", { text: formText });
+  assert.deepEqual(result, { saved: true, afterStop: true });
+  assert.equal(writes.at(-1).update.$set, undefined);
+  assert.equal(writes.at(-1).update.$push.history.event, "form_consent_after_stop");
+  const count = writes.length;
+  assert.equal((await registered.recordFormConsent("(312) 555-0101", { text: "" })).saved, false);
+  assert.equal((await registered.recordFormConsent("(312) 555-0101", { text: "yes" })).saved, false);
+  assert.equal((await registered.recordFormConsent("12", { text: formText })).saved, false);
+  assert.equal(writes.length, count);
+});
+
+test("form consent only allows texting once the campaign switch is on", async () => {
+  const consented = { formConsentAt: new Date(), optedOut: false };
+  const off = setup({ contact: consented });
+  const offView = (await off.invoke("get " + thread, {}, true)).body;
+  assert.equal(offView.hasConsent, false);
+  assert.ok(offView.formConsentAt);
+  const on = setup({ contact: consented, env: { CMWF_CUSTOMER_SMS_REPLY_TO_INBOUND: "1" } });
+  assert.equal((await on.invoke("get " + thread, {}, true)).body.hasConsent, true);
+});
+
+test("STOP and START are added to the consent history, and the public page matches the campaign", async () => {
+  const { invoke, writes } = setup();
+  const body = { AccountSid: account, To: number, From: recipient, MessageSid: smsId, Body: "STOP" };
+  await invoke("post " + webhook, { body, signatureValid: true });
+  assert.equal(writes[1].update.$push.history.event, "opt_out");
+  const page = (await invoke("get /chicago-metalworks/texts/", {})).body;
+  assert.match(page, /Text START to/);
+  assert.doesNotMatch(page, /When you text us first/);
+  const updated = (await setup({ env: { CMWF_CUSTOMER_SMS_REPLY_TO_INBOUND: "1" } }).invoke("get /chicago-metalworks/texts/", {})).body;
+  assert.match(updated, /When you text us first/);
 });

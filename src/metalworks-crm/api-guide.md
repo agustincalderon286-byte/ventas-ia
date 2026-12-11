@@ -112,6 +112,7 @@ Los textos salen por la línea de Twilio del negocio y quedan en la misma conver
 - Antes de mandar, enséñale el texto a la persona y espera su sí.
 - Si se repite con el mismo `requestId`, no se manda dos veces.
 - `409` si el cliente no ha autorizado textos (`hasConsent: false`), si mandó STOP o si cambió su teléfono.
+- Hoy el permiso es mandar START a la línea. Escribir primero o marcar la casilla del formulario todavía no cuenta (`formConsentAt` dice si la marcó); contará cuando la campaña de Twilio lo incluya.
 - El mensaje queda firmado con el nombre de tu clave.
 
 ### Estimados y facturas
