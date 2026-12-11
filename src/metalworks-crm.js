@@ -9755,7 +9755,7 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
         .sort({ updatedAt: -1, _id: -1 }).select("_id").session(session).lean();
     },
   };
-  registerMetalworksCustomerSms(app, {
+  const customerSms = registerMetalworksCustomerSms(app, {
     ...customerLineDependencies,
     assets: MetalworksLeadAsset,
     appendActivity,
@@ -14240,6 +14240,32 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
         pageUrl,
         tracking,
       });
+
+      // The quote form's optional text-message box: the exact wording the customer saw is kept.
+      if (req.body?.smsConsent === true) {
+        try {
+          const consented = await customerSms.recordFormConsent(phone, {
+            text: req.body?.smsConsentText,
+            at: now,
+          });
+
+          if (consented) {
+            await appendActivity({
+              leadId: leadDoc._id,
+              activityType: "sms_consent",
+              title: "Aceptó recibir textos",
+              body: "Marcó la casilla de mensajes de texto en el formulario de la página.",
+              meta: { via: "website_form" },
+              req,
+              pagePath,
+              pageUrl,
+              tracking,
+            });
+          }
+        } catch (error) {
+          console.error("Error saving Metal Works text-message consent:", error.message);
+        }
+      }
 
       let pushDelivery = {
         attempted: false,

@@ -13,7 +13,10 @@ const statusOrder = ["sending", "accepted", "queued", "sent", "delivered"];
 const failedStatuses = ["failed", "undelivered", "canceled"];
 const customerPhone = (value) => /^\+1[2-9]\d{9}$/.test(value || "") ? value : "";
 const messageText = (value) => typeof value === "string" ? value.trim() : "";
-const canText = (contact) => Boolean(contact?.optInAt && !contact.optedOut);
+// A customer can be texted after texting START, after checking the consent box on the
+// website form, or (once the Twilio campaign says so) after texting the business first.
+const canText = (contact, replyToInbound = false) =>
+  Boolean(contact && !contact.optedOut && (contact.optInAt || (replyToInbound && contact.lastInboundAt)));
 
 export function customerSmsCommand(value, providerStatus) {
   const normalized = messageText(value).toUpperCase();
@@ -31,7 +34,11 @@ function smsConfig(env) {
   const serviceSid = env.CMWF_CUSTOMER_SMS_SERVICE_SID?.trim() || "";
   if (!phone || phone === env.CMWF_MESSAGES_PHONE?.trim() || !/^AC[a-f\d]{32}$/i.test(accountSid) || authToken.length < 16) return null;
   if (serviceSid && serviceSid === env.CMWF_MESSAGES_TWILIO_MESSAGING_SERVICE_SID?.trim()) return null;
-  return { phone, accountSid, authToken, serviceSid, canSend: /^MG[a-f\d]{32}$/i.test(serviceSid) && env.CMWF_CUSTOMER_SMS_SEND_ENABLED === "1" };
+  return {
+    phone, accountSid, authToken, serviceSid,
+    canSend: /^MG[a-f\d]{32}$/i.test(serviceSid) && env.CMWF_CUSTOMER_SMS_SEND_ENABLED === "1",
+    replyToInbound: env.CMWF_CUSTOMER_SMS_REPLY_TO_INBOUND === "1",
+  };
 }
 
 function statusUpdateFilter(status) {
@@ -42,7 +49,7 @@ function statusUpdateFilter(status) {
 
 function defineModels(mongoose) {
   const contact = new mongoose.Schema({
-    _id: String, optedOut: Boolean, lastInboundAt: Date, optInAt: Date,
+    _id: String, optedOut: Boolean, lastInboundAt: Date, optInAt: Date, optInSource: String, optInText: String,
   }, { versionKey: false });
   const message = new mongoose.Schema({
     _id: String, phone: String, direction: String, text: String, actor: String,
@@ -60,11 +67,11 @@ function publicSmsPage(phone) {
   const site = "https://www.chicagometalworksandfencing.com";
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Customer texts | Chicago Metal Works &amp; Fencing</title><style>body{font-family:system-ui,sans-serif;color:#172b46;margin:0;padding:2rem 1.25rem;line-height:1.5}main{max-width:40rem;margin:auto}a{color:#204e9a}</style><body><main>
 <h1>Text Chicago Metal Works &amp; Fencing</h1>
-<p>Text START to <a href="sms:${phone}">${display}</a> to agree to receive customer care texts from Chicago Metal Works &amp; Fencing about your estimate, scheduling, or project. After that, text us your question or project details.</p>
+<p>Text us at <a href="sms:${phone}">${display}</a> with your question or photos of your project. When you text us first, you agree to receive replies from Chicago Metal Works &amp; Fencing about your request, estimate, scheduling, or project. You can also text START to that number, or check the text-message box on our quote form.</p>
 <p>Message frequency varies. Message and data rates may apply. Reply STOP to opt out and HELP for help. Consent is not a condition of purchase.</p>
 <p>For help, email <a href="mailto:info@cmwnf.com">info@cmwnf.com</a>. <a href="${site}/privacy.html">Privacy Policy</a> · <a href="${site}/terms.html">Terms of Service</a></p>
 <h2 lang="es">Atención por texto en español</h2>
-<p lang="es">Envía START al ${display} para aceptar mensajes sobre tu estimado, tus citas o tu proyecto. La frecuencia varía. Pueden aplicarse tarifas de mensajes y datos. Responde STOP para cancelar o HELP para ayuda. Tu consentimiento no es un requisito de compra.</p>
+<p lang="es">Escríbenos al ${display} con tu pregunta o fotos de tu proyecto. Al escribirnos primero, aceptas recibir respuestas sobre tu solicitud, tu estimado, tus citas o tu proyecto. También puedes enviar START a ese número o marcar la casilla de mensajes de texto en nuestro formulario. La frecuencia varía. Pueden aplicarse tarifas de mensajes y datos. Responde STOP para cancelar o HELP para ayuda. Tu consentimiento no es un requisito de compra.</p>
 </main></body></html>`;
 }
 
@@ -100,7 +107,8 @@ export function registerMetalworksCustomerSms(app, {
     try {
       await mongoose.connection.transaction(async (session) => {
         await messages.create([{ _id: sid, phone, text, direction: "incoming", status: "received", createdAt: now }], { session });
-        const flags = command === "stop" ? { optedOut: true } : command === "start" ? { optedOut: false, optInAt: now } : {};
+        const flags = command === "stop" ? { optedOut: true }
+          : command === "start" ? { optedOut: false, optInAt: now, optInSource: "start_keyword" } : {};
         await contacts.updateOne({ _id: phone }, { $set: { ...flags, lastInboundAt: now } }, { upsert: true, session });
         if (command === "stop") return;
         const lead = await findOpenLead(phone, now, session);
@@ -220,7 +228,7 @@ export function registerMetalworksCustomerSms(app, {
       media: (media || []).map((id) => ({ id, url: `/api/metalworks-crm/assets/${encodeURIComponent(id)}/content` })),
     }));
     return res.json({ enabled: true, sender: config.phone, recipient: phone, canSend: config.canSend,
-      hasConsent: canText(contact), optedOut: Boolean(contact?.optedOut), messages: thread });
+      hasConsent: canText(contact, config.replyToInbound), replyToInbound: config.replyToInbound, optedOut: Boolean(contact?.optedOut), messages: thread });
   }
 
   async function sendToLead(req, res) {
@@ -234,7 +242,11 @@ export function registerMetalworksCustomerSms(app, {
     const text = messageText(req.body?.message);
     if (typeof id !== "string" || !validRequest.test(id) || !text || text.length > 1450) return error(res, 400, "Escribe entre 1 y 1450 caracteres para el SMS.");
     const contact = await contacts.findById(phone).lean();
-    if (!canText(contact)) return error(res, 409, "El cliente debe enviar START a la línea del negocio para autorizar los SMS.");
+    if (!canText(contact, config.replyToInbound)) {
+      return error(res, 409, config.replyToInbound
+        ? "Este cliente todavía no ha escrito a la línea del negocio ni ha dado permiso para recibir textos."
+        : "El cliente debe enviar START a la línea del negocio para autorizar los SMS.");
+    }
     const track = { _id: id, phone, direction: "outgoing", text, actor: auth.email };
     const agent = req.metalworksApiKey?.label || auth.apiKeyLabel || "";
     try {
@@ -276,4 +288,26 @@ export function registerMetalworksCustomerSms(app, {
   app.post(leadPath, sendToLead);
   app.get(apiLeadPath, readThread);
   app.post(apiLeadPath, sendToLead);
+
+  // The website quote form's text-message box. A customer who texted STOP keeps it:
+  // only texting START turns texts back on.
+  async function recordFormConsent(rawPhone, { text = "", at = new Date() } = {}) {
+    const digits = String(rawPhone || "").replace(/\D/g, "");
+    const phone = customerPhone(digits.length === 10 ? `+1${digits}` : `+${digits}`);
+    const consentText = messageText(text).slice(0, 600);
+    if (!config || !phone || phone === config.phone || !consentText) return false;
+    try {
+      const result = await contacts.updateOne(
+        { _id: phone, optedOut: { $ne: true } },
+        { $set: { optInAt: at, optInSource: "website_form", optInText: consentText } },
+        { upsert: true },
+      );
+      return Boolean(result?.matchedCount || result?.upsertedCount);
+    } catch (err) {
+      if (err?.code === 11000) return false;
+      throw err;
+    }
+  }
+
+  return { recordFormConsent };
 }

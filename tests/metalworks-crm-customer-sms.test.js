@@ -11,7 +11,7 @@ const requestId = "00000000-1111-2222-3333-444444444444";
 const webhook = "/webhooks/metalworks-crm/customer-sms";
 const thread = "/api/metalworks-crm/leads/:leadId/customer-sms";
 
-function setup({ contact = null, sendEnabled = true, deps = {}, items = [] } = {}) {
+function setup({ contact = null, sendEnabled = true, deps = {}, items = [], env = {} } = {}) {
   const handlers = new Map();
   const app = {
     get: (path, ...entries) => handlers.set("get " + path, entries.at(-1)),
@@ -22,7 +22,7 @@ function setup({ contact = null, sendEnabled = true, deps = {}, items = [] } = {
   const store = {
     MetalworksCustomerSmsContact: {
       findById: () => ({ lean: async () => contact }),
-      updateOne: async (filter, update) => { writes.push({ filter, update }); },
+      updateOne: async (filter, update) => { writes.push({ filter, update }); return { matchedCount: 1 }; },
     },
     MetalworksCustomerSmsMessage: {
       create: async (created) => { writes.push(created); },
@@ -36,7 +36,7 @@ function setup({ contact = null, sendEnabled = true, deps = {}, items = [] } = {
     connection: { transaction: (handler) => handler({}) },
     Types: { ObjectId: { isValid: () => true } },
   };
-  registerMetalworksCustomerSms(app, {
+  const registered = registerMetalworksCustomerSms(app, {
     mongoose,
     leads: {
       findById: () => ({ select: () => ({ lean: async () => ({ phone: recipient.slice(2), status: "new" }) }) }),
@@ -51,6 +51,7 @@ function setup({ contact = null, sendEnabled = true, deps = {}, items = [] } = {
       CMWF_CUSTOMER_SMS_PHONE: number,
       CMWF_CUSTOMER_SMS_SERVICE_SID: service,
       CMWF_CUSTOMER_SMS_SEND_ENABLED: sendEnabled ? "1" : "0",
+      ...env,
     },
     fetchImpl: async (_url, { body }) => {
       sent.push(Object.fromEntries(body));
@@ -70,7 +71,7 @@ function setup({ contact = null, sendEnabled = true, deps = {}, items = [] } = {
     await handlers.get(route)({ params: { leadId: "lead" }, ...request }, response);
     return response;
   }
-  return { invoke, sent, writes };
+  return { invoke, sent, writes, registered, store };
 }
 
 test("customer SMS only accepts validated incoming webhooks for the customer line", async () => {
@@ -157,4 +158,32 @@ test("assistants read and send on the same thread through the v1 API", async () 
   assert.equal(sent.length, 1);
   assert.equal(writes.find((entry) => entry.direction === "outgoing").agent, "Atlas");
   assert.equal((await invoke("get " + api, {}, true)).body.enabled, true);
+});
+
+test("a customer who texted first can get a reply only once the reply rule is turned on", async () => {
+  const texted = { lastInboundAt: new Date(), optedOut: false };
+  const body = { message: "Gracias por las fotos.", recipient, requestId };
+  const off = setup({ contact: texted });
+  assert.equal((await off.invoke("get " + thread, {}, true)).body.hasConsent, false);
+  assert.equal((await off.invoke("post " + thread, { body }, true)).code, 409);
+  const on = setup({ contact: texted, env: { CMWF_CUSTOMER_SMS_REPLY_TO_INBOUND: "1" } });
+  const view = (await on.invoke("get " + thread, {}, true)).body;
+  assert.equal(view.hasConsent, true);
+  assert.equal(view.replyToInbound, true);
+  assert.equal((await on.invoke("post " + thread, { body }, true)).body.status, "accepted");
+  const stopped = setup({ contact: { ...texted, optedOut: true }, env: { CMWF_CUSTOMER_SMS_REPLY_TO_INBOUND: "1" } });
+  assert.equal((await stopped.invoke("post " + thread, { body }, true)).code, 409);
+});
+
+test("the website form box records consent with its wording but never undoes STOP", async () => {
+  const { registered, writes } = setup();
+  const text = "I agree to receive texts from Chicago Metal Works & Fencing about my request. Reply STOP to opt out.";
+  assert.equal(await registered.recordFormConsent("(312) 555-0101", { text }), true);
+  const saved = writes.at(-1);
+  assert.equal(saved.filter._id, recipient);
+  assert.deepEqual(saved.filter.optedOut, { $ne: true });
+  assert.equal(saved.update.$set.optInSource, "website_form");
+  assert.equal(saved.update.$set.optInText, text);
+  assert.equal(await registered.recordFormConsent("(312) 555-0101", { text: "" }), false);
+  assert.equal(await registered.recordFormConsent("12", { text }), false);
 });

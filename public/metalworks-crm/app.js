@@ -2224,7 +2224,9 @@ async function refreshCustomerSms() {
       !data.enabled ? "La línea de textos del negocio todavía no está configurada."
         : data.optedOut ? "Este cliente pidió no recibir textos (mandó STOP). Solo él puede volver a activarlos mandando START."
           : !data.canSend ? "El envío de textos espera la activación en Twilio. Los mensajes del cliente sí llegan aquí."
-            : !data.hasConsent ? "Sus textos y fotos llegan aquí. Para contestarle por texto, primero tiene que mandar START a la línea del negocio."
+            : !data.hasConsent ? (data.replyToInbound
+              ? "Este cliente todavía no ha escrito a la línea del negocio ni ha dado permiso en el formulario. Cuando te escriba, ya le puedes contestar."
+              : "Sus textos y fotos llegan aquí. Para contestarle por texto, primero tiene que mandar START a la línea del negocio.")
               : "",
     );
     renderPhoneThread();
