@@ -86,8 +86,10 @@ ${campaignAllowsMore
 
 export function registerMetalworksCustomerSms(app, {
   mongoose, leads, requireAuth, validate, findOpenLead, env = process.env, fetchImpl = fetch,
-  assets = null, appendActivity = null, staffName = () => "",
+  assets = null, appendActivity = null, staffName = () => "", notifyTeam = null, notifyQuietMs = 90000,
 }) {
+  // A customer who sends several texts or photos in a row produces one alert, not five.
+  const lastAlertByPhone = new Map();
   const config = smsConfig(env);
   const { contacts, messages } = defineModels(mongoose);
   const parseForm = express.urlencoded({ extended: false, limit: "16kb" });
@@ -124,7 +126,7 @@ export function registerMetalworksCustomerSms(app, {
         await contacts.updateOne({ _id: phone }, { $set: { ...flags, lastInboundAt: now }, ...change }, { upsert: true, session });
         if (command === "stop") return;
         const lead = await findOpenLead(phone, now, session);
-        const activity = { updatedAt: now, lastContactAt: now, lastUserMessage: text };
+        const activity = { updatedAt: now, lastContactAt: now, lastCustomerSmsAt: now, lastUserMessage: text };
         if (lead) {
           leadId = lead._id;
           await leads.updateOne({ _id: lead._id }, { $set: activity }, { session });
@@ -136,6 +138,16 @@ export function registerMetalworksCustomerSms(app, {
           leadId = created?._id || null;
         }
       });
+      if (leadId && command !== "stop" && notifyTeam) {
+        const lastAlert = lastAlertByPhone.get(phone) || 0;
+        if (now.getTime() - lastAlert >= notifyQuietMs) {
+          if (lastAlertByPhone.size > 500) lastAlertByPhone.clear();
+          lastAlertByPhone.set(phone, now.getTime());
+          void Promise.resolve()
+            .then(() => notifyTeam({ leadId, phone, text, hasMedia: Number(body.NumMedia) > 0 }))
+            .catch((err) => console.error("[metalworks-customer-sms] Team alert failed", { message: err?.message }));
+        }
+      }
       if (leadId && Number(body.NumMedia) > 0) {
         // Twilio waits at most 15 seconds for this answer, so the photos are copied afterwards.
         void saveIncomingMedia(sid, leadId, body, now).catch((err) => {

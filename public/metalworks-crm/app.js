@@ -2052,6 +2052,8 @@ function phoneThreadSeenKey(leadId) {
 
 function markPhoneThreadSeen(leadId) {
   if (!leadId) return;
+  document.querySelectorAll(`.crm-lead-card[data-lead-id="${CSS.escape(leadId)}"] .crm-sms-unread`)
+    .forEach((element) => element.remove());
   try {
     localStorage.setItem(phoneThreadSeenKey(leadId), new Date().toISOString());
   } catch {
@@ -3657,8 +3659,19 @@ function syncLeadCollectionCopy(dashboard = {}, activeLeads = [], completedLeads
   }
 }
 
+function hasUnreadCustomerText(lead = {}) {
+  const textedAt = Date.parse(lead.lastCustomerSmsAt || "") || 0;
+  if (!textedAt || !lead.id) return false;
+  try {
+    return textedAt > (Date.parse(localStorage.getItem(phoneThreadSeenKey(lead.id)) || "") || 0);
+  } catch {
+    return false;
+  }
+}
+
 function buildLeadCardMarkup(lead = {}, { action = "quote" } = {}) {
   const isActive = lead.id === state.selectedLeadId;
+  const unreadText = hasUnreadCustomerText(lead);
   const phoneDigits = getLeadPhoneDigits(lead);
   const documentLabel = getClientDocumentLabel(lead.clientDocumentType || "");
   const summaryText = buildLeadSummaryText(lead);
@@ -3668,7 +3681,8 @@ function buildLeadCardMarkup(lead = {}, { action = "quote" } = {}) {
     <article class="crm-lead-card ${isActive ? "is-active" : ""}" data-lead-id="${escapeHtml(lead.id)}">
       <div class="crm-lead-card-head">
         <div>
-          <h3>${escapeHtml(lead.fullName || "Sin nombre")}</h3>
+          <h3>${escapeHtml(getContactDisplayName(lead))}</h3>
+          ${unreadText ? `<span class="crm-sms-unread">💬 Texto nuevo · ${escapeHtml(formatPhoneTime(lead.lastCustomerSmsAt))}</span>` : ""}
           <div class="crm-lead-card-meta">
             <span>${escapeHtml(lead.projectType || "Servicio no definido")}</span>
             <span>${escapeHtml(lead.phoneDisplay || lead.phone || "")}</span>
@@ -3803,8 +3817,12 @@ function renderLeadList(leads = []) {
   }
 
   emptyState.hidden = true;
-  leadList.innerHTML = leads.map((lead) => buildLeadCardMarkup(lead, { action: "quote" })).join("");
-  bindLeadCollectionInteractions(leadList, leads, { action: "quote" });
+  // Customers with a text nobody has read yet go first, newest text on top.
+  const unread = leads.filter(hasUnreadCustomerText)
+    .sort((a, b) => Date.parse(b.lastCustomerSmsAt) - Date.parse(a.lastCustomerSmsAt));
+  const ordered = unread.length ? [...unread, ...leads.filter((lead) => !unread.includes(lead))] : leads;
+  leadList.innerHTML = ordered.map((lead) => buildLeadCardMarkup(lead, { action: "quote" })).join("");
+  bindLeadCollectionInteractions(leadList, ordered, { action: "quote" });
 }
 
 function renderCompletedLeadList(leads = []) {

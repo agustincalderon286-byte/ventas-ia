@@ -229,3 +229,21 @@ test("STOP and START are added to the consent history, and the public page match
   const updated = (await setup({ env: { CMWF_CUSTOMER_SMS_REPLY_TO_INBOUND: "1" } }).invoke("get /chicago-metalworks/texts/", {})).body;
   assert.match(updated, /When you text us first/);
 });
+
+test("a customer's text alerts the team once per burst, never for STOP, and marks the lead", async () => {
+  const alerts = [];
+  const { invoke, writes } = setup({ deps: { notifyTeam: async (alert) => { alerts.push(alert); } } });
+  const text = (sid, Body) => ({ AccountSid: account, To: number, From: recipient, MessageSid: sid, Body });
+  await invoke("post " + webhook, { body: text("SM" + "a".repeat(32), "Hola, le mando fotos"), signatureValid: true });
+  await invoke("post " + webhook, { body: text("SM" + "b".repeat(32), "Y otra cosa"), signatureValid: true });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(alerts.length, 1);
+  assert.equal(alerts[0].leadId, "lead");
+  assert.equal(alerts[0].text, "Hola, le mando fotos");
+  assert.ok(writes.some((entry) => Array.isArray(entry) && entry[1]?.$set?.lastCustomerSmsAt instanceof Date));
+
+  const other = setup({ deps: { notifyTeam: async (alert) => { alerts.push(alert); } } });
+  await other.invoke("post " + webhook, { body: text("SM" + "c".repeat(32), "STOP"), signatureValid: true });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(alerts.length, 1);
+});

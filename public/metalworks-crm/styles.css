@@ -4571,3 +4571,14 @@ a.crm-gcal-status[href]:hover {
 .crm-detail-panel:has(> [data-crm-detail-wrap]:not([hidden])) > .crm-panel-head {
   display: none;
 }
+
+.crm-sms-unread {
+  display: inline-block;
+  margin: 2px 0 4px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #0a84ff;
+  color: #fff;
+  font-size: 0.76rem;
+  font-weight: 700;
+}

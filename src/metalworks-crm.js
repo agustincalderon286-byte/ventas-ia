@@ -3234,6 +3234,20 @@ function buildMetalworksPushCopy({
     };
   }
 
+  if (alertType === "customer_sms") {
+    const unnamed = /^SMS \+?\d+$/i.test(String(lead?.fullName || "").trim());
+    const digits = String(lead?.phone || "").replace(/\D/g, "").slice(-10);
+    const sender = unnamed
+      ? digits.length === 10 ? `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}` : "Número nuevo"
+      : fullName;
+    const onlyMedia = /^El cliente envió un archivo por MMS\.?$/.test(String(lead?.lastUserMessage || "").trim());
+    const message = onlyMedia ? "" : trimPushCopy(lead?.lastUserMessage || "", 90);
+    return {
+      title: `Texto de ${sender}`,
+      body: message || (lead?.customerSmsHasMedia ? "Mandó una foto." : "Te mandó un mensaje de texto."),
+    };
+  }
+
   if (alertType === "assistant_photo_uploaded") {
     return {
       title: "New project photos",
@@ -7644,6 +7658,7 @@ function cleanLead(doc = null, { includeConversation = false } = {}) {
     createdAt: doc.createdAt ? new Date(doc.createdAt).toISOString() : "",
     updatedAt: doc.updatedAt ? new Date(doc.updatedAt).toISOString() : "",
     lastContactAt: doc.lastContactAt ? new Date(doc.lastContactAt).toISOString() : "",
+    lastCustomerSmsAt: doc.lastCustomerSmsAt ? new Date(doc.lastCustomerSmsAt).toISOString() : "",
   };
 }
 
@@ -9044,6 +9059,8 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     callbackRequestedAt: Date,
     callbackAlertedAt: Date,
     lastContactAt: Date,
+    // When the customer last texted the business line (marks the lead in the list).
+    lastCustomerSmsAt: Date,
     updatedAt: Date,
     createdAt: { type: Date, default: Date.now },
   });
@@ -9760,6 +9777,15 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     assets: MetalworksLeadAsset,
     appendActivity,
     staffName: (email) => getMetalworksCrmProfile(email)?.displayName || "",
+    // Every phone and browser with CRM alerts on hears about a customer's text.
+    notifyTeam: async ({ leadId, text, hasMedia }) => {
+      const lead = await MetalworksLead.findById(leadId).lean();
+      if (!lead) return;
+      await sendMetalworksPushAlert({
+        lead: { ...lead, lastUserMessage: text, customerSmsHasMedia: hasMedia },
+        alertType: "customer_sms",
+      });
+    },
   });
   registerMetalworksCustomerCalls(app, {
     ...customerLineDependencies,
