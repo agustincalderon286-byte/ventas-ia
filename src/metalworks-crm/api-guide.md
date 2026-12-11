@@ -80,6 +80,14 @@ Cualquier otro campo contesta `422 unknown_fields`.
 
 `POST /leads/{id}/notes` — `{ "text": "..." }`, hasta 1,200 caracteres. Una nota más larga se rechaza.
 
+`POST /leads/{id}/media` — sube una foto o un video al lead, uno por petición.
+- La forma normal: manda los bytes del archivo con su `Content-Type` (`image/jpeg`, `image/png`, `image/heic`, `video/mp4`, `video/quicktime`…) y el nombre en `X-File-Name`.
+- Para archivos chicos (hasta unos 10 MB) también sirve JSON: `{ "fileName": "reja.jpg", "dataUrl": "data:image/jpeg;base64,..." }`.
+- Tope: 8 MB por foto y 100 MB por video.
+- Contesta `201` con el archivo (`asset.id`, `kind`: `image` o `video`, `downloadUrl`). Si el mismo archivo (nombre y tamaño) ya estaba, contesta `200` con `duplicate: true` y no lo repite.
+- Errores: `415 unsupported_type`, `413 file_too_large`, `411 length_required`, `503 video_storage_not_configured`.
+- `GET /assets/{id}/content` baja el archivo. Con un video te manda a un enlace que dura 5 minutos.
+
 `POST /leads/{id}/merge` — une un lead duplicado (`{id}`) al lead que se queda: `{ "into": "<id del que se queda>" }`.
 - Sin `confirm` solo contesta qué haría (`executed: false`): cuántas fotos pasan y qué datos se completan. Enséñaselo a la persona.
 - Con su sí, repite con `{ "into": "...", "confirm": true }`.

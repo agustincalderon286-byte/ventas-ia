@@ -59,6 +59,7 @@ export function registerMetalworksCrmLeadOperationRoutes(app, dependencies) {
     appendActivity,
     listLeadAssets,
     sendWebsiteLiveChatReplyPushAlert,
+    mediaStore = null,
   } = dependencies;
 
   const handleLeadDetail = async (req, res) => {
@@ -779,6 +780,9 @@ export function registerMetalworksCrmLeadOperationRoutes(app, dependencies) {
       }
 
       const now = new Date();
+      const storedVideos = mediaStore
+        ? await MetalworksLeadAsset.find({ leadId: leadDoc._id, storage: "r2" }).select("r2Key").lean()
+        : [];
 
       await Promise.all([
         MetalworksLeadActivity.deleteMany({ leadId: leadDoc._id }),
@@ -794,6 +798,18 @@ export function registerMetalworksCrmLeadOperationRoutes(app, dependencies) {
         ),
         MetalworksLead.deleteOne({ _id: leadDoc._id }),
       ]);
+
+      if (mediaStore) {
+        await Promise.all(
+          storedVideos
+            .filter((item) => item?.r2Key)
+            .map((item) =>
+              mediaStore.remove(item.r2Key).catch((error) => {
+                console.error("Could not delete a Metal Works video from R2:", error.message);
+              }),
+            ),
+        );
+      }
 
       res.json({
         ok: true,
@@ -1037,8 +1053,22 @@ export function registerMetalworksCrmLeadOperationRoutes(app, dependencies) {
 
     try {
       const assetDoc = await MetalworksLeadAsset.findById(assetId).select(
-        "mimeType fileName fileData",
+        "mimeType fileName fileData storage r2Key",
       );
+
+      // Videos live in R2: hand out a short link so the player can request its own ranges.
+      if (assetDoc?.storage === "r2" && assetDoc.r2Key) {
+        if (!mediaStore) {
+          return respondError(res, 503, "El almacen de videos no esta configurado.");
+        }
+
+        const url = await mediaStore.signedUrl(assetDoc.r2Key, {
+          fileName: assetDoc.fileName || "",
+          contentType: assetDoc.mimeType || "",
+        });
+        res.setHeader("Cache-Control", "no-store");
+        return res.redirect(302, url);
+      }
 
       if (!assetDoc?.fileData) {
         return respondError(res, 404, "No encontre esa foto.");

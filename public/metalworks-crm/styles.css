@@ -2057,6 +2057,18 @@ body[data-crm-skin="executive-steel"] .crm-status-badge[data-status="paused"] {
   border-radius: 12px;
 }
 
+.crm-video-card video {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  object-fit: cover;
+  border-radius: 12px;
+  background: #101417;
+}
+
+.crm-video-card a {
+  font-size: 0.85rem;
+}
+
 .crm-sms-media-card {
   align-content: start;
 }

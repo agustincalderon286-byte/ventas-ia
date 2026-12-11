@@ -27,6 +27,7 @@ import {
   requestUsesBearerToken,
 } from "./metalworks-crm/api-keys.js";
 import { registerMetalworksCrmApiRoutes } from "./metalworks-crm/api-routes.js";
+import { createMetalworksMediaStore, getMediaKind } from "./metalworks-crm/media.js";
 
 const METALWORKS_CRM_SESSION_COOKIE = "cmwf_crm_session";
 const METALWORKS_CRM_SESSION_DAYS = 30;
@@ -7106,6 +7107,7 @@ function cleanLeadAsset(doc = null) {
     leadId: doc.leadId ? String(doc.leadId) : "",
     fileName: doc.fileName || "",
     mimeType: doc.mimeType || "",
+    kind: getMediaKind(doc.mimeType || ""),
     sizeBytes: Number(doc.sizeBytes || 0) || 0,
     uploadedAt: doc.uploadedAt ? new Date(doc.uploadedAt).toISOString() : "",
     downloadUrl: doc._id
@@ -9038,6 +9040,9 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     mimeType: String,
     sizeBytes: Number,
     fileData: Buffer,
+    // "mongo" keeps the bytes in fileData; "r2" keeps them in Cloudflare R2 under r2Key (videos).
+    storage: { type: String, default: "mongo" },
+    r2Key: String,
     uploadedAt: { type: Date, default: Date.now, index: true },
     updatedAt: Date,
     createdAt: { type: Date, default: Date.now },
@@ -10641,6 +10646,7 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     }
 
     const docs = await MetalworksLeadAsset.find({ leadId })
+      .select("-fileData")
       .sort({ uploadedAt: -1, createdAt: -1 })
       .limit(24)
       .lean();
@@ -13762,7 +13768,9 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
   });
 
   const documentDelivery = createChicagoDocumentDelivery({ mongoose });
+  const metalworksMediaStore = createMetalworksMediaStore();
   const leadOperationHandlers = registerMetalworksCrmLeadOperationRoutes(app, {
+    mediaStore: metalworksMediaStore,
     METALWORKS_CALLBACK_TIME_ZONE,
     METALWORKS_ASSISTANT_PLACEHOLDER_NAME,
     METALWORKS_WEBSITE_CHAT_SOURCE_TYPE,
@@ -13866,6 +13874,9 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     closedStatuses: METALWORKS_CLOSED_LEAD_STATUSES,
     timeZone: METALWORKS_CALLBACK_TIME_ZONE,
     handlers: leadOperationHandlers,
+    MetalworksLeadAsset,
+    mediaStore: metalworksMediaStore,
+    mergeAssistantUniqueValues,
   });
 
   app.post("/api/public/metalworks/leads", async (req, res) => {

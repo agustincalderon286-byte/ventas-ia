@@ -10,6 +10,16 @@ import crypto from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import { validateChicagoDocument } from "./client-document.js";
+import {
+  METALWORKS_MEDIA_ACCEPTED_TYPES,
+  buildMediaKey,
+  classifyMediaType,
+  cleanMediaFileName,
+  decodeFileNameHeader,
+  getMediaKind,
+  parseMediaDataUrl,
+  readRequestBody,
+} from "./media.js";
 
 const API_GUIDE = readFileSync(new URL("./api-guide.md", import.meta.url), "utf8");
 
@@ -305,6 +315,9 @@ export function registerMetalworksCrmApiRoutes(app, dependencies) {
     closedStatuses,
     timeZone = "America/Chicago",
     handlers,
+    MetalworksLeadAsset = null,
+    mediaStore = null,
+    mergeAssistantUniqueValues = (...lists) => [...new Set(lists.flat().filter(Boolean))],
   } = dependencies;
 
   const now = () => new Date();
@@ -322,6 +335,19 @@ export function registerMetalworksCrmApiRoutes(app, dependencies) {
     return asset && asset.id
       ? { ...asset, downloadUrl: `${V1}/assets/${asset.id}/content` }
       : asset;
+  }
+
+  function apiAsset(doc) {
+    const id = String(doc?._id || doc?.id || "");
+    return {
+      id,
+      kind: getMediaKind(doc?.mimeType || ""),
+      fileName: doc?.fileName || "",
+      mimeType: doc?.mimeType || "",
+      sizeBytes: Number(doc?.sizeBytes || 0) || 0,
+      uploadedAt: doc?.uploadedAt ? new Date(doc.uploadedAt).toISOString() : "",
+      downloadUrl: `${V1}/assets/${id}/content`,
+    };
   }
 
   function summarizeLead(doc) {
@@ -989,6 +1015,118 @@ export function registerMetalworksCrmApiRoutes(app, dependencies) {
     req.body = { into: String(req.body.into), confirm: req.body.confirm === true, note: req.body?.note || "" };
     const transform = (body) => (body?.executed ? detailPayload(body) : { ok: true, as_of: now().toISOString(), ...body });
     return handlers.handleLeadMerge(req, withApiResponse(res, transform));
+  });
+
+  // Upload one photo or video to a lead. Raw bytes with the file's Content-Type (and the
+  // name in X-File-Name), or JSON { fileName, dataUrl } for small files.
+  app.post(`${V1}/leads/:leadId/media`, async (req, res) => {
+    const auth = await requireAuth(req, res);
+    if (!auth) return;
+
+    const contentType = String(req.headers?.["content-type"] || "").split(";")[0].trim().toLowerCase();
+    const isJson = contentType === "application/json";
+    let type = null;
+    let fileName = "";
+    let buffer = null;
+    let declaredBytes = 0;
+
+    if (isJson) {
+      const parsed = parseMediaDataUrl(req.body?.dataUrl || "");
+      if (!parsed) {
+        return apiError(res, 422, "invalid_file", "Manda el archivo en `dataUrl` (data:<tipo>;base64,...) o como bytes con su Content-Type.", { field: "dataUrl" });
+      }
+      if (parsed.unsupportedType) {
+        return apiError(res, 415, "unsupported_type", `Ese tipo de archivo no se acepta: ${parsed.unsupportedType}.`, { allowed: METALWORKS_MEDIA_ACCEPTED_TYPES });
+      }
+      type = parsed;
+      buffer = parsed.buffer;
+      declaredBytes = buffer.length;
+      fileName = req.body?.fileName || "";
+    } else {
+      type = classifyMediaType(contentType);
+      if (!type) {
+        return apiError(res, 415, "unsupported_type", `Ese tipo de archivo no se acepta: ${contentType || "(sin Content-Type)"}.`, { allowed: METALWORKS_MEDIA_ACCEPTED_TYPES });
+      }
+      declaredBytes = Number(req.headers?.["content-length"] || 0);
+      if (!Number.isFinite(declaredBytes) || declaredBytes <= 0) {
+        return apiError(res, 411, "length_required", "Manda el archivo con Content-Length.");
+      }
+      fileName = decodeFileNameHeader(req.headers?.["x-file-name"] || "");
+    }
+
+    const limitLabel = type.kind === "video" ? "100 MB" : "8 MB";
+    if (declaredBytes > type.maxBytes) {
+      return apiError(res, 413, "file_too_large", `Cada ${type.kind === "video" ? "video" : "foto"} puede pesar hasta ${limitLabel}.`, { maxBytes: type.maxBytes });
+    }
+    if (isJson && !declaredBytes) {
+      return apiError(res, 422, "empty_file", "El archivo esta vacio.");
+    }
+    if (type.kind === "video" && !mediaStore) {
+      return apiError(res, 503, "video_storage_not_configured", "Todavia no se pueden guardar videos: falta conectar el almacen de videos. Las fotos si funcionan.");
+    }
+
+    const leadDoc = await loadLeadOr404(req, res, { lean: false });
+    if (!leadDoc) return;
+
+    fileName = cleanMediaFileName(fileName, type.kind === "video" ? "video" : "foto");
+
+    try {
+      const existing = await MetalworksLeadAsset.findOne({ leadId: leadDoc._id, fileName, sizeBytes: declaredBytes })
+        .select("-fileData")
+        .lean();
+      if (existing) {
+        return res.status(200).json({ ok: true, as_of: now().toISOString(), duplicate: true, asset: apiAsset(existing) });
+      }
+
+      const uploadedAt = now();
+      const assetFields = {
+        leadId: leadDoc._id,
+        sourceType: "api_upload",
+        fileName,
+        mimeType: type.mimeType,
+        sizeBytes: declaredBytes,
+        uploadedAt,
+        updatedAt: uploadedAt,
+        createdAt: uploadedAt,
+      };
+
+      if (type.kind === "video") {
+        const key = buildMediaKey(leadDoc._id, fileName, uploadedAt);
+        await mediaStore.put({ key, body: buffer || req, contentLength: declaredBytes, contentType: type.mimeType });
+        Object.assign(assetFields, { storage: "r2", r2Key: key });
+      } else {
+        const bytes = buffer || (await readRequestBody(req, type.maxBytes));
+        if (!bytes.length) {
+          return apiError(res, 422, "empty_file", "El archivo esta vacio.");
+        }
+        Object.assign(assetFields, { storage: "mongo", fileData: bytes, sizeBytes: bytes.length });
+      }
+
+      const assetDoc = await MetalworksLeadAsset.create(assetFields);
+
+      if (type.kind === "image") {
+        leadDoc.photoFileNames = mergeAssistantUniqueValues(leadDoc.photoFileNames || [], [fileName]);
+      }
+      leadDoc.updatedAt = uploadedAt;
+      await leadDoc.save();
+
+      await appendActivity({
+        leadId: leadDoc._id,
+        activityType: type.kind === "video" ? "crm_video_uploaded" : "crm_photo_uploaded",
+        title: type.kind === "video" ? "Video agregado" : "Foto agregada",
+        body: `Se agrego ${fileName}.`,
+        meta: { adminEmail: auth.email, fileNames: [fileName], assetId: String(assetDoc._id) },
+        req,
+      });
+
+      return res.status(201).json({ ok: true, as_of: now().toISOString(), duplicate: false, asset: apiAsset(assetDoc) });
+    } catch (error) {
+      if (error?.code === "too_large") {
+        return apiError(res, 413, "file_too_large", `Cada foto puede pesar hasta ${limitLabel}.`, { maxBytes: type.maxBytes });
+      }
+      console.error("Error saving Metal Works API media:", error.message);
+      return apiError(res, 500, "upload_failed", "No pude guardar ese archivo. Intenta otra vez.");
+    }
   });
 
   // ---------------------------------------------------------------- v1: documents

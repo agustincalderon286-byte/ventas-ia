@@ -3755,16 +3755,36 @@ function renderLeadAssets(assets = [], smsMediaUrls = []) {
     return;
   }
 
-  const savedPhotosLabel = safeAssets.length
-    ? `${safeAssets.length} photo${safeAssets.length === 1 ? "" : "s"} saved`
-    : "";
+  const isVideoAsset = (asset) => asset?.kind === "video" || String(asset?.mimeType || "").startsWith("video/");
+  const videoCount = safeAssets.filter(isVideoAsset).length;
+  const photoCount = safeAssets.length - videoCount;
+  const savedPhotosLabel = [
+    photoCount ? `${photoCount} photo${photoCount === 1 ? "" : "s"}` : "",
+    videoCount ? `${videoCount} video${videoCount === 1 ? "" : "s"}` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ")
+    .concat(safeAssets.length ? " saved" : "");
   const smsMediaLabel = safeSmsMediaUrls.length
     ? `${safeSmsMediaUrls.length} SMS file${safeSmsMediaUrls.length === 1 ? "" : "s"}`
     : "";
   photoSummary.textContent = [savedPhotosLabel, smsMediaLabel].filter(Boolean).join(" · ");
   photoGrid.innerHTML = [
-    ...safeAssets.map(
-      (asset) => `
+    ...safeAssets.map((asset) =>
+      isVideoAsset(asset)
+        ? `
+        <article class="crm-photo-card crm-video-card">
+          <video
+            src="${escapeHtml(asset.downloadUrl || "")}"
+            controls
+            playsinline
+            preload="metadata"
+          ></video>
+          <span>${escapeHtml(asset.fileName || "Project video")}</span>
+          <a href="${escapeHtml(asset.downloadUrl || "#")}" target="_blank" rel="noreferrer">Open video</a>
+        </article>
+      `
+        : `
         <a
           class="crm-photo-card"
           href="${escapeHtml(asset.downloadUrl || "#")}"
