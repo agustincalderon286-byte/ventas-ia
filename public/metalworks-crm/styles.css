@@ -253,6 +253,45 @@ textarea {
   margin-top: 24px;
 }
 
+.crm-password-field {
+  display: grid;
+  gap: 8px;
+}
+
+.crm-password-control {
+  position: relative;
+}
+
+.crm-login-form .crm-password-field .crm-password-control input {
+  padding-inline-end: 58px;
+}
+
+.crm-password-toggle:not([hidden]) {
+  position: absolute;
+  inset-inline-end: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--crm-ink);
+  cursor: pointer;
+}
+
+.crm-password-toggle:focus-visible {
+  outline: 2px solid var(--crm-blue);
+  outline-offset: -2px;
+}
+
+.crm-password-toggle[aria-pressed="false"] .crm-password-toggle-slash {
+  display: none;
+}
+
 .crm-login-form label,
 .crm-toolbar label,
 .crm-detail-form label,
