@@ -469,6 +469,10 @@ const textLink = document.querySelector("[data-crm-text-link]");
 const mapLink = document.querySelector("[data-crm-map-link]");
 const markQuotedButton = document.querySelector("[data-crm-mark-quoted]");
 const sendEstimateButton = document.querySelector("[data-crm-send-estimate]");
+const documentDictation = document.querySelector("[data-crm-document-dictation]");
+const dictateDocumentButton = document.querySelector("[data-crm-dictate-document]");
+const prepareDocumentButton = document.querySelector("[data-crm-prepare-document]");
+const documentFeedback = document.querySelector("[data-crm-document-feedback]");
 const openEmailDraftButton = document.querySelector("[data-crm-open-email-draft]");
 const copyEstimateButton = document.querySelector("[data-crm-copy-estimate]");
 const deleteLeadButton = document.querySelector("[data-crm-delete-lead]");
@@ -1921,7 +1925,7 @@ function buildEstimateSnapshot() {
     email: String(form?.email?.value || lead.email || "").trim(),
     projectType: String(form?.projectType?.value || lead.projectType || "").trim(),
     projectLabel: String(form?.projectType?.value || lead.projectType || "").trim() || "metal work project",
-    location: String(form?.location?.value || lead.location || "").trim(),
+    location: String(form?.location?.value || lead.location || lead.addressLine || "").trim(),
     internalTitle: String(form?.estimateTitle?.value || lead.estimateTitle || "").trim(),
     internalScope: String(form?.estimateScope?.value || lead.estimateScope || "").trim(),
     internalNotes: String(form?.estimateNotes?.value || lead.estimateNotes || "").trim(),
@@ -1929,8 +1933,6 @@ function buildEstimateSnapshot() {
       String(
         form?.clientDocumentDescription?.value ||
           lead.clientDocumentDescription ||
-          form?.details?.value ||
-          lead.details ||
           "",
       ).trim(),
     warranty:
@@ -4044,6 +4046,10 @@ function renderApplicantDetail(detail = null) {
 
 function renderLeadDetail(detail = null) {
   const previousLeadId = state.leadDetail?.lead?.id || "";
+  if ((detail?.lead?.id || "") !== previousLeadId) {
+    if (documentDictation) documentDictation.value = "";
+    setDocumentFeedback("");
+  }
   // Keep unsaved edits when a background refresh re-renders the same lead.
   const preserveFormFields =
     state.leadFormDirty && Boolean(detail?.lead?.id) && detail.lead.id === previousLeadId;
@@ -4262,8 +4268,7 @@ function renderLeadDetail(detail = null) {
     detailForm.elements.estimateAmount.value = lead.estimateAmount || "";
     detailForm.elements.invoiceDepositAmount.value = lead.invoiceDepositAmount || "";
     detailForm.elements.estimateTitle.value = lead.estimateTitle || "";
-    detailForm.elements.clientDocumentDescription.value =
-      lead.clientDocumentDescription || lead.details || "";
+    detailForm.elements.clientDocumentDescription.value = lead.clientDocumentDescription || "";
     detailForm.elements.clientDocumentWarranty.value =
       lead.clientDocumentWarranty || DEFAULT_CLIENT_DOCUMENT_WARRANTY;
     detailForm.elements.estimateScope.value = lead.estimateScope || "";
@@ -4753,7 +4758,96 @@ async function handleDeleteLead() {
   }
 }
 
+const documentDraftFields = [
+  "clientDocumentType", "fullName", "email", "projectType", "location", "clientDocumentDescription",
+  "estimateAmount", "invoiceDepositAmount", "clientDocumentWorkDate", "estimateValidUntil", "clientDocumentWarranty",
+];
+let sendingDocument = false;
+
+function setDocumentFeedback(message) {
+  if (documentFeedback) documentFeedback.textContent = message;
+}
+
+function dictateClientDocument() {
+  if (!documentDictation || !state.selectedLeadId) return;
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Recognition) {
+    documentDictation.focus();
+    setDocumentFeedback("Puedes dictar con el micrófono del teclado o escribir los datos.");
+    return;
+  }
+  const recognition = new Recognition();
+  const leadId = state.selectedLeadId;
+  recognition.lang = "es-MX";
+  dictateDocumentButton.disabled = true;
+  recognition.onresult = (event) => {
+    if (state.selectedLeadId !== leadId) return;
+    const spoken = Array.from(event.results, (result) => result[0]?.transcript || "").join(" ");
+    documentDictation.value = (documentDictation.value + " " + spoken).trim().slice(0, 4000);
+    setDocumentFeedback("Revisa el texto y selecciona Revisar con IA.");
+  };
+  recognition.onerror = () => {
+    if (state.selectedLeadId === leadId) {
+      setDocumentFeedback("Puedes dictar con el micrófono del teclado o escribir los datos.");
+    }
+  };
+  recognition.onend = () => { dictateDocumentButton.disabled = false; };
+  try {
+    recognition.start();
+    setDocumentFeedback("Escuchando…");
+  } catch {
+    dictateDocumentButton.disabled = false;
+    setDocumentFeedback("Puedes dictar con el micrófono del teclado o escribir los datos.");
+  }
+}
+
+async function prepareClientDocument() {
+  const leadId = state.selectedLeadId;
+  const transcript = documentDictation?.value.trim();
+  if (!leadId || !detailForm || !transcript) {
+    setDocumentFeedback("Dicta o escribe los datos del documento.");
+    return;
+  }
+
+  const current = Object.fromEntries(documentDraftFields.map((field) => [field, detailForm.elements[field]?.value || ""]));
+  if (!current.location) current.location = state.leadDetail?.lead?.addressLine || "";
+  prepareDocumentButton.disabled = true;
+  setDocumentFeedback("Revisando los datos…");
+  try {
+    const result = await apiRequest("/api/metalworks-crm/leads/" + encodeURIComponent(leadId) + "/prepare-document", {
+      method: "POST", body: { transcript, current },
+    });
+    if (state.selectedLeadId !== leadId) return;
+    const warnings = [];
+    for (const field of documentDraftFields) {
+      const value = result.updates?.[field];
+      const input = detailForm.elements[field];
+      if (value == null || !input) continue;
+      if (input.readOnly && field === "estimateAmount") {
+        if (Number(input.value) !== Number(value)) warnings.push("El total dictado no coincide con el desglose interno. Revisa el importe antes de enviar.");
+        continue;
+      }
+      if (input.value !== current[field] && !(field === "location" && !input.value)) {
+        warnings.push("Conservé los cambios que hiciste mientras se revisaba el dictado.");
+        continue;
+      }
+      input.value = String(value);
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    if (documentDictation.value.trim() === transcript) documentDictation.value = "";
+    if (result.missing?.length) warnings.push("Falta: " + result.missing.join(", ") + ".");
+    warnings.push(...(result.issues || []));
+    setDocumentFeedback([...new Set(warnings)].join(" ") || "Borrador completo. Revisa los datos del cliente y confirma el envío.");
+  } catch (error) {
+    if (state.selectedLeadId === leadId) setDocumentFeedback(error.message);
+  } finally {
+    prepareDocumentButton.disabled = false;
+  }
+}
+
 async function handleSendEstimate() {
+  const leadId = state.selectedLeadId;
+  if (!leadId || sendingDocument) return;
   const snapshot = buildEstimateSnapshot();
   const documentWord = snapshot.documentType === "invoice" ? "invoice" : "estimate";
   const validationMessage = getInvoiceValidationMessage(snapshot);
@@ -4763,28 +4857,43 @@ async function handleSendEstimate() {
     return;
   }
 
-  if (!snapshot.email) {
-    setDetailFeedback("Este lead no tiene correo todavia.", "error");
+  const missing = [
+    !snapshot.fullName && "nombre",
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(snapshot.email) && "correo",
+    !snapshot.projectType && "tipo de trabajo",
+    !snapshot.location && "dirección o ubicación",
+    !snapshot.description && "descripción para el cliente",
+    !snapshot.total && "total",
+  ].filter(Boolean);
+  if (missing.length) {
+    setDetailFeedback("Falta: " + missing.join(", ") + ".", "error");
     return;
   }
 
-  if (!snapshot.description && !snapshot.total) {
-    setDetailFeedback(`Primero arma la descripcion o el total del ${documentWord} para poder enviarlo.`, "error");
-    return;
-  }
-
+  sendingDocument = true;
+  if (sendEstimateButton) sendEstimateButton.disabled = true;
   try {
     setDetailFeedback(`Guardando ${documentWord}...`, "muted");
-    await saveLeadChanges({}, { refreshDashboard: false, showFeedback: false });
+    const saved = await saveLeadChanges({}, { refreshDashboard: false, showFeedback: false });
+    if (!saved?.lead || state.selectedLeadId !== leadId) return;
+    const { email, estimateAmount, clientDocumentType, updatedAt } = saved.lead;
+    if (!window.confirm(
+      "¿Enviar " + documentWord + " a " + email + " desde info@cmwnf.com?\nTotal: " + formatCurrency(estimateAmount),
+    )) {
+      setDetailFeedback("Borrador guardado.", "muted");
+      return;
+    }
     setDetailFeedback(`Enviando ${documentWord}...`, "muted");
 
     const result = await apiRequest(
-      `/api/metalworks-crm/leads/${encodeURIComponent(state.selectedLeadId)}/send-estimate`,
+      "/api/metalworks-crm/leads/" + encodeURIComponent(leadId) + "/send-estimate",
       {
         method: "POST",
+        body: { expected: { email, documentType: normalizeClientDocumentType(clientDocumentType), totalAmount: estimateAmount, updatedAt } },
       },
     );
 
+    if (state.selectedLeadId !== leadId) return;
     renderLeadDetail({
       lead: result.lead,
       assets: result.assets || [],
@@ -4797,22 +4906,12 @@ async function handleSendEstimate() {
       return;
     }
 
-    const draftOpened = openEmailDraft({ silent: true });
-    setDetailFeedback(
-      draftOpened
-        ? result.message || `No pude enviar el ${documentWord} desde el sistema. Te abri un draft prellenado para mandarlo rapido.`
-        : result.message || `No pude enviar el ${documentWord} desde el sistema. Usa Open Email Draft para mandarlo rapido.`,
-      "muted",
-    );
-    await loadDashboard();
+    setDetailFeedback(result.message || "No se pudo confirmar el envío desde el correo oficial.", "error");
   } catch (error) {
-    const draftOpened = openEmailDraft({ silent: true });
-    setDetailFeedback(
-      draftOpened
-        ? `No pude enviar el ${documentWord} desde el sistema. Te abri un draft para terminarlo rapido.`
-        : error.message,
-      draftOpened ? "muted" : "error",
-    );
+    if (state.selectedLeadId === leadId) setDetailFeedback(error.message, "error");
+  } finally {
+    sendingDocument = false;
+    syncDetailQuickActions(buildDetailActionPreview());
   }
 }
 
@@ -5040,6 +5139,8 @@ function bindDetailActions() {
   manualLeadCancelButton?.addEventListener("click", handleManualLeadCancel);
   markQuotedButton?.addEventListener("click", handleMarkQuoted);
   sendEstimateButton?.addEventListener("click", handleSendEstimate);
+  dictateDocumentButton?.addEventListener("click", dictateClientDocument);
+  prepareDocumentButton?.addEventListener("click", prepareClientDocument);
   openEmailDraftButton?.addEventListener("click", () => {
     openEmailDraft();
   });
