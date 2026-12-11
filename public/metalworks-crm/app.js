@@ -489,6 +489,7 @@ const systemStatus = document.querySelector("[data-crm-system-status]");
 const callLink = document.querySelector("[data-crm-call-link]");
 const textLink = document.querySelector("[data-crm-text-link]");
 const customerSmsPanel = document.querySelector("[data-crm-customer-sms]");
+const customerCallsPanel = document.querySelector("[data-crm-customer-calls]");
 const customerSmsStatus = customerSmsPanel?.querySelector("[data-crm-sms-status]");
 const customerSmsHistory = customerSmsPanel?.querySelector("[data-crm-sms-history]");
 const customerSmsForm = customerSmsPanel?.querySelector("[data-crm-sms-form]");
@@ -758,6 +759,7 @@ function formatLeadSource(value = "") {
 
 function getLeadSourceLabel(lead = {}) {
   if (lead.sourceType === "customer_sms") return "SMS del negocio";
+  if (lead.sourceType === "customer_call") return "Llamada del negocio";
   return String(lead?.sourceGroupLabel || "").trim() || formatLeadSource(lead?.sourceType || "");
 }
 
@@ -1992,7 +1994,38 @@ function setDetailTab(tab = "profile") {
     view.hidden = viewName !== nextTab;
   });
 
-  if (nextTab === "conversation") void refreshCustomerSms();
+  if (nextTab === "conversation") {
+    void refreshCustomerSms();
+    void refreshCustomerCalls();
+  }
+}
+
+async function refreshCustomerCalls() {
+  const lead = state.leadDetail?.lead;
+  if (!customerCallsPanel || !lead?.id) return;
+  const history = customerCallsPanel.querySelector("[data-crm-customer-call-history]");
+  const url = `/api/metalworks-crm/leads/${encodeURIComponent(lead.id)}/customer-calls`;
+  try {
+    const { calls } = await apiRequest(url);
+    if (state.leadDetail?.lead?.id !== lead.id) return;
+    customerCallsPanel.hidden = !calls.length;
+    history.innerHTML = calls.map((call) => {
+      const title = call.status === "completed" ? "Llamada contestada" : "Llamada sin conectar";
+      const audio = call.recording
+        ? `<audio controls preload="none" aria-label="Grabación de la llamada" src="${url}/${encodeURIComponent(call.id)}/audio"></audio>` : "";
+      const summary = call.summary || (call.processingFailed ? "Transcripción pendiente de revisión." : call.recording ? "Procesando transcripción…" : "");
+      const transcript = call.transcript
+        ? `<details><summary>Ver transcripción</summary><p>${escapeHtml(call.transcript).replace(/\n/g, "<br>")}</p></details>` : "";
+      return `<article class="crm-conversation-card">
+        <strong>${title}</strong> <small>${escapeHtml(formatDate(call.createdAt))}</small>
+        ${summary ? `<p>${escapeHtml(summary)}</p>` : ""}${audio}${transcript}
+      </article>`;
+    }).join("");
+  } catch {
+    if (state.leadDetail?.lead?.id === lead.id && !customerCallsPanel.hidden) {
+      history.textContent = "No pude actualizar las llamadas. Intenta de nuevo.";
+    }
+  }
 }
 
 const customerSmsStatusLabels = {
@@ -4237,6 +4270,10 @@ function renderLeadDetail(detail = null) {
   const previousLeadId = state.leadDetail?.lead?.id || "";
   if ((detail?.lead?.id || "") !== previousLeadId) {
     resetCustomerSms(detail?.lead?.id || "");
+    if (customerCallsPanel) {
+      customerCallsPanel.hidden = true;
+      customerCallsPanel.querySelector("[data-crm-customer-call-history]").replaceChildren();
+    }
     if (documentDictation) documentDictation.value = "";
     setDocumentFeedback("");
   }
@@ -5408,6 +5445,7 @@ function bindDetailActions() {
     openCustomerSmsPanel();
   });
   customerSmsPanel?.querySelector("[data-crm-sms-refresh]")?.addEventListener("click", refreshCustomerSms);
+  customerCallsPanel?.querySelector("[data-crm-customer-call-refresh]")?.addEventListener("click", refreshCustomerCalls);
   customerSmsForm?.addEventListener("submit", sendCustomerSms);
   customerSmsInput?.addEventListener("input", () => {
     if (customerSmsThread) customerSmsThread.requestId = "";
