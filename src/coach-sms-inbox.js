@@ -35,7 +35,7 @@ export function createCoachSmsJobs(mongoose, modelName = 'CoachSmsJob') {
 }
 
 export function createCoachSmsInbox({
-  config, enabled, jobs, validate, caller, handleLink, answer, send, speak, acceptMedia = false,
+  config, enabled, jobs, validate, caller, handleLink, handleOptOut, answer, send, speak, acceptMedia = false,
   webhookPath = COACH_SMS_WEBHOOK, acceptWhatsApp = false, fallbackReply = unavailable,
   logPrefix = '[mi-coach-sms]', now = Date.now,
 }) {
@@ -55,6 +55,11 @@ export function createCoachSmsInbox({
       const sender = typeof from === 'string' && from.startsWith(prefix) ? from.slice(prefix.length) : '';
       const text = typeof body.Body === 'string' ? body.Body.trim().slice(0, prefix ? 1200 : 600) : '';
       const media = acceptMedia ? incomingMedia(body, config) : null;
+      if (handleOptOut && !prefix && phone.test(sender) &&
+          (body.OptOutType === 'STOP' || /^(?:stop(?:all)?|unsubscribe|cancel|end|quit|revoke|optout|alto|baja)$/i.test(text))) {
+        try { await handleOptOut(sender.slice(1)); }
+        catch { return res.sendStatus(503); }
+      }
       if (phone.test(sender) && sender !== line && /^(?:SM|MM)[a-f\d]{32}$/i.test(sid || '') &&
           !body.OptOutType && (text || media) && !carrierKeyword.test(text)) {
         try {
