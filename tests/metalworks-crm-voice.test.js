@@ -193,3 +193,48 @@ test("voice remembers the lead from today's results and previews edits for spoke
   assert.match(await say("Márcala como contactada", 11, { lastTurn: true }), /Vuelve a llamar/);
   assert.equal(calls.filter((entry) => entry.proposal).length, 1);
 });
+
+test("voice handles link as a named lead, continues on 'sí, dime', and proposes a status for that lead", async () => {
+  const lead = { _id: "fixture-1", fullName: "Alex Ramos", status: "new", projectType: "Barandal" };
+  const other = { ...lead, _id: "fixture-2", fullName: "Sam Vega" };
+  let selected = null;
+  let listed = [];
+  let proposed;
+  const confirmations = [];
+  const assistant = createMetalworksMessageAssistant({
+    key: Buffer.alloc(32, 2), labelStatus: (status) => status === "new" ? "Nuevo" : "Contactado",
+    normalizePhone: String, activeActor: () => true,
+    parseIntent: async () => { throw new Error("These phrases have a deterministic route."); },
+    store: {
+      voiceContext: async () => ({ selected, listed }),
+      find: async (target) => [lead, other].filter((item) => item._id === target || item.fullName === target),
+      select: async (_id, leadId, _now, list) => { selected = leadId; if (list) listed = list; },
+      propose: async (proposal) => { proposed = proposal; },
+      resolve: async (confirmation) => {
+        confirmations.push(confirmation);
+        lead.status = "contacted";
+        return "Guardado en el CRM.";
+      },
+    },
+  });
+  const call = { owner: "staff@example.test", grant: "example-grant", from: "+13125550121", callId: "test-call" };
+  const say = (text, voiceTurn) => assistant({ ...call, text, voiceTurn }, "turn-" + voiceTurn);
+  assert.match(await say("¿Puedes marcarlo como contactado?", 0), /A qué cliente/);
+  assert.equal(proposed, undefined);
+  assert.match(await say("Puedes a revisar el link Alex Ramos", 1), /Alex Ramos.*Barandal/);
+  assert.match(await say("Sí, dime.", 2), /Alex Ramos.*Barandal/);
+  assert.match(await say("Dime.", 3), /Alex Ramos/);
+  assert.match(await say("Quiero ver la información de Alex Ramos", 4), /Alex Ramos/);
+  assert.match(await say("¿Puedes marcarlo como contactado?", 5), /Alex Ramos.*Contactado.*confirmar/);
+  assert.equal(proposed.lead._id, lead._id);
+  assert.deepEqual(proposed.edit.fields, { status: "contacted" });
+  assert.equal(proposed.confirmationTurn, 6);
+  assert.equal(confirmations.length, 0);
+  assert.match(await say("Confirma.", 6), /Guardado/);
+  assert.equal(confirmations[0].voiceTurn, 6);
+  assert.match(await say("¿Puedes marcarlo como contactado?", 7), /Alex Ramos ya está en estado contactado/);
+  assert.match(await say("Quiero ver la información de Sam Vega", 8), /Sam Vega/);
+  assert.match(await say("Márcalo como contactado", 9), /Sam Vega.*Contactado/);
+  assert.equal(proposed.lead._id, other._id);
+  assert.equal(confirmations.length, 1);
+});

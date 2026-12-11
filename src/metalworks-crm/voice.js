@@ -11,7 +11,7 @@ const end = (message) => say(message) + "<Hangup/>";
 const unavailable = "El asistente no está disponible en este momento. Puedes consultar el CRM directamente.";
 
 function voicePrompt(step, speech) {
-  return `<Gather input="speech" language="es-MX" speechTimeout="auto" timeout="5" action="${METALWORKS_VOICE_WEBHOOK}/turn/${step}" method="POST">
+  return `<Gather input="speech" language="es-MX" hints="lead, leads, cotizado, contactado, marcar como contactado" speechTimeout="auto" timeout="5" action="${METALWORKS_VOICE_WEBHOOK}/turn/${step}" method="POST">
     ${speech}</Gather>${end("No escuché otra consulta. Hasta luego.")}`;
 }
 

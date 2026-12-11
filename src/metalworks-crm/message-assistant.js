@@ -67,6 +67,8 @@ export function createMetalworksIntentParser({ request, apiKey, timeoutMs = 1500
             hasSelectedLead ? "Usa @selected si dice «ese lead» o se refiere claramente al último lead consultado." : "No hay un lead previo seleccionado.",
             voice ? [
               "Es una conversación por teléfono. Interpreta «dame su información», «de él» y «anota que» como referencia al lead seleccionado si lo hay.",
+              "Si dice «márcalo como contactado» o «ponlo como cotizado» y ya hay un lead seleccionado, usa update con @selected.",
+              "En una búsqueda, «link» o «lid» delante de un nombre de cliente puede ser la transcripción de «lead».",
               "Si indica otro nombre o dirección, usa ese dato y no el lead seleccionado.",
               "Para una ficha singular identificada como «el lead que entró hoy», usa find con @today. Para «qué leads entraron hoy», usa list con period today.",
               "La última lista tiene " + listedCount + " opciones. Usa @1, @2, @3 o @4 si el usuario elige una por orden.",
@@ -221,6 +223,11 @@ export function createMetalworksMessageAssistant({
       return formatLead(lead, { labelStatus, formatDate, sourceLabel, note });
     }
 
+    const requested = Object.entries(intent.changes || {}).filter(([, value]) => value != null);
+    if (voice && requested.length === 1 && requested[0][0] === "status" &&
+        allowedStatuses.includes(intent.changes.status) && intent.changes.status === lead.status) {
+      return text(lead.fullName, 70) + " ya está en estado " + labelStatus(lead.status).toLowerCase() + ".";
+    }
     const edit = buildEdit(intent.changes, lead, labelStatus, normalizePhone);
     if (!edit?.summary.length) return "No encontré un cambio válido. Indica qué dato quieres actualizar.";
     if (voice && (lastTurn || !Number.isInteger(voiceTurn))) return "Vuelve a llamar para solicitar y confirmar ese cambio.";
