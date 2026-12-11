@@ -2090,6 +2090,56 @@ async function syncLeadGoogleCalendarEvent(
   return { status: leadDoc.googleCalendarSyncStatus, changed: true };
 }
 
+const GOOGLE_CALENDAR_HEALTH_TTL_MS = 10 * 60 * 1000;
+let googleCalendarHealthCache = { checkedAt: 0, value: null };
+
+// Status for the CRM header: is the Google account still connected, and when did a lead last sync?
+// The token check is cached so dashboard reloads do not hit Google every time.
+export async function getGoogleCalendarHealth(LeadModel, { now = Date.now(), tokenCheck = getGoogleCalendarAccessToken } = {}) {
+  if (googleCalendarHealthCache.value && now - googleCalendarHealthCache.checkedAt < GOOGLE_CALENDAR_HEALTH_TTL_MS) {
+    return googleCalendarHealthCache.value;
+  }
+
+  const config = getGoogleCalendarConfig();
+  const findLatest = async (filter) => {
+    if (!LeadModel?.findOne) return null;
+    const query = LeadModel.findOne({ googleCalendarLastSyncedAt: { $ne: null }, ...filter })
+      .sort({ googleCalendarLastSyncedAt: -1 })
+      .select("googleCalendarLastSyncedAt googleCalendarSyncStatus googleCalendarSyncError");
+    return typeof query.lean === "function" ? query.lean() : query;
+  };
+  const [lastAttempt, lastOk] = await Promise.all([
+    findLatest({}).catch(() => null),
+    findLatest({ googleCalendarSyncStatus: { $in: ["created", "updated", "skipped"] } }).catch(() => null),
+  ]);
+
+  let healthy = Boolean(config.configured);
+  let lastError = "";
+
+  if (config.configured) {
+    try {
+      await tokenCheck(config);
+    } catch (error) {
+      healthy = false;
+      lastError = cleanText(error?.message || "No se pudo conectar con Google.", 160);
+    }
+  }
+
+  const value = {
+    configured: Boolean(config.configured),
+    healthy,
+    lastError: lastError || (lastAttempt?.googleCalendarSyncStatus === "error" ? cleanText(lastAttempt.googleCalendarSyncError || "", 160) : ""),
+    lastSyncAt: lastAttempt?.googleCalendarLastSyncedAt || null,
+    lastOkAt: lastOk?.googleCalendarLastSyncedAt || null,
+  };
+  googleCalendarHealthCache = { checkedAt: now, value };
+  return value;
+}
+
+export function resetGoogleCalendarHealthCache() {
+  googleCalendarHealthCache = { checkedAt: 0, value: null };
+}
+
 async function syncAndSaveLeadGoogleCalendarEvent(leadDoc, options = {}) {
   try {
     const googleCalendarSync = await syncLeadGoogleCalendarEvent(leadDoc, options);
@@ -13359,10 +13409,12 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
       const summary = agendaSource?.summary?.operational
         ? { ...snapshot.summary, operational: agendaSource.summary.operational }
         : snapshot.summary;
+      const googleCalendar = await getGoogleCalendarHealth(MetalworksLead).catch(() => null);
 
       res.json({
         ...snapshot,
         summary,
+        googleCalendar,
         agendaLeads: Array.isArray(agendaSnapshot?.agendaLeads) ? agendaSnapshot.agendaLeads : [],
         agendaEvents: Array.isArray(agendaSnapshot?.agendaEvents) ? agendaSnapshot.agendaEvents : [],
         agendaSummary:

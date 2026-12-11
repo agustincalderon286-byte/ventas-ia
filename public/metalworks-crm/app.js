@@ -16,12 +16,34 @@ const CRM_SERVICE_WORKER_PATH = "/metalworks-crm/operator-sw.js";
 const CRM_SERVICE_WORKER_SCOPE = "/metalworks-crm/";
 const CRM_AGENDA_BUCKET_ORDER = ["overdue", "today", "tomorrow", "this_week", "upcoming"];
 const CRM_AGENDA_BUCKET_LABELS = {
-  overdue: "Overdue",
-  today: "Today",
-  tomorrow: "Tomorrow",
-  this_week: "This Week",
-  upcoming: "Later",
+  overdue: "Vencidas",
+  today: "Hoy",
+  tomorrow: "Mañana",
+  this_week: "Esta semana",
+  upcoming: "Más adelante",
 };
+const CRM_APPOINTMENT_TYPE_LABELS_ES = {
+  job: "Trabajo",
+  estimate_visit: "Visita para estimado",
+  callback: "Llamada",
+  followup: "Seguimiento",
+};
+const CRM_APPOINTMENT_STATUS_LABELS_ES = {
+  scheduled: "Agendada",
+  confirmed: "Confirmada",
+  en_route: "En camino",
+  completed: "Hecha",
+  rescheduled: "Cambiada de fecha",
+  canceled: "Cancelada",
+};
+
+function getAppointmentTypeLabelEs(lead = {}) {
+  return CRM_APPOINTMENT_TYPE_LABELS_ES[lead?.appointmentType] || lead?.appointmentTypeLabel || "";
+}
+
+function getAppointmentStatusLabelEs(lead = {}) {
+  return CRM_APPOINTMENT_STATUS_LABELS_ES[lead?.appointmentStatus] || lead?.appointmentStatusLabel || "";
+}
 const CRM_LEAD_SOURCE_GROUP_FALLBACK_OPTIONS = [
   { value: "thumbtack", label: "Thumbtack" },
   { value: "search_kings_google_ads", label: "Search Kings Google Ads" },
@@ -467,6 +489,11 @@ const systemStatus = document.querySelector("[data-crm-system-status]");
 const callLink = document.querySelector("[data-crm-call-link]");
 const textLink = document.querySelector("[data-crm-text-link]");
 const mapLink = document.querySelector("[data-crm-map-link]");
+const emailLink = document.querySelector("[data-crm-email-link]");
+const updatedAtLabel = document.querySelector("[data-crm-updated-at]");
+const googleCalendarStatusLabel = document.querySelector("[data-crm-gcal-status]");
+const toolsDrawer = document.querySelector("[data-crm-tools-drawer]");
+const headerMenu = document.querySelector("[data-crm-header-menu]");
 const markQuotedButton = document.querySelector("[data-crm-mark-quoted]");
 const sendEstimateButton = document.querySelector("[data-crm-send-estimate]");
 const documentDictation = document.querySelector("[data-crm-document-dictation]");
@@ -868,7 +895,7 @@ function buildLeadSummaryText(lead = null) {
   }
 
   if (lead.lastUserMessage) {
-    return `Latest message: ${truncateText(lead.lastUserMessage, 140)}`;
+    return `Último mensaje: ${truncateText(lead.lastUserMessage, 140)}`;
   }
 
   if (lead.details) {
@@ -1045,12 +1072,12 @@ function syncPushControls() {
     enablePushButton.disabled =
       state.pushBusy || !hasSupport || !pushConfigured || installRequired;
     enablePushButton.textContent = isEnabled
-      ? "Alerts Enabled"
+      ? "Alertas activas"
       : installRequired
-        ? "Install App First"
+        ? "Instala la app primero"
         : permission === "denied"
-          ? "Alerts Blocked"
-          : "Enable Alerts";
+          ? "Alertas bloqueadas"
+          : "Activar alertas";
   }
 
   if (testPushButton) {
@@ -1134,11 +1161,11 @@ async function loadPushConfig({ silent = false } = {}) {
     await refreshExistingPushSubscription({ syncServer: true });
 
     if (!state.pushConfig?.webPushConfigured && !silent) {
-      setPushFeedback("Web alerts still need VAPID keys on the server.", "warning");
+      setPushFeedback("", "");
     } else if (!state.pushSubscription && Notification.permission === "default" && !silent) {
-      setPushFeedback("Enable alerts to get new lead notifications on this device.", "muted");
+      setPushFeedback("Activa las alertas en Más para recibir aviso de leads nuevos en este aparato.", "muted");
     } else if (Notification.permission === "denied" && !silent) {
-      setPushFeedback("Browser alerts are blocked for this device.", "warning");
+      setPushFeedback("Las alertas están bloqueadas en este navegador.", "warning");
     } else if (state.pushSubscription && !silent) {
       setPushFeedback("Lead alerts are active on this device.", "success");
     }
@@ -1347,42 +1374,24 @@ function syncMobilePaneButtons(activePane = resolveMobilePane()) {
 }
 
 function syncMobileShellCopy(activePane = resolveMobilePane()) {
-  if (!mobileShellTitle || !mobileShellCopy) {
+  if (!mobileShellTitle) {
     return;
   }
 
   const workspaceEntity = getWorkspaceEntity();
-  const entityLabel = state.view === "applicants" ? "candidate" : "lead";
+  const titles = {
+    workspace: workspaceEntity?.fullName ? truncateText(workspaceEntity.fullName, 36) : "Cliente",
+    agenda: "Agenda",
+    more: "Más",
+    inbox: state.view === "applicants" ? "Candidatos" : "Leads",
+  };
+  mobileShellTitle.textContent = titles[activePane] || titles.inbox;
 
-  if (activePane === "workspace") {
-    mobileShellTitle.textContent = workspaceEntity?.fullName
-      ? truncateText(workspaceEntity.fullName, 36)
-      : "Workspace";
-    mobileShellCopy.textContent = workspaceEntity?.fullName
-      ? `Manage this ${entityLabel}, review activity, and keep the conversation in one place.`
-      : `Open a ${entityLabel} from Inbox to work it here.`;
-    return;
-  }
-
-  if (activePane === "agenda") {
-    mobileShellTitle.textContent = "Agenda";
-    mobileShellCopy.textContent =
-      "See the leads that already have a callback, visit, or follow-up time scheduled.";
-    return;
-  }
-
-  if (activePane === "more") {
-    mobileShellTitle.textContent = "More Tools";
-    mobileShellCopy.textContent =
-      "Metrics, quick links, prospector accounts, and the activity feed stay here.";
-    return;
-  }
-
-  mobileShellTitle.textContent = "Inbox";
-  mobileShellCopy.textContent =
-    state.view === "applicants"
-      ? "Review candidates first, then open one profile to work it."
-      : "Open a lead and work it like a contact on your phone.";
+  mobilePaneButtons.forEach((button) => {
+    if ((button.dataset.crmMobilePaneButton || "") === "workspace") {
+      button.disabled = !hasWorkspaceSelection();
+    }
+  });
 }
 
 function syncMobileSecondaryActions(activePane = resolveMobilePane()) {
@@ -1390,8 +1399,6 @@ function syncMobileSecondaryActions(activePane = resolveMobilePane()) {
     return;
   }
 
-  mobileSecondaryMoreButton.textContent =
-    activePane === "more" ? "Back to Agenda" : "More Tools";
   mobileSecondaryMoreButton.setAttribute("aria-pressed", activePane === "more" ? "true" : "false");
 }
 
@@ -1457,6 +1464,10 @@ function applyMobilePaneLayout() {
 
   if (mobileBackButton) {
     mobileBackButton.hidden = activePane !== "workspace";
+  }
+
+  if (toolsDrawer && activePane === "more") {
+    toolsDrawer.open = true;
   }
 
   setMobileCollapsibleDefaults();
@@ -1572,6 +1583,10 @@ function normalizeClientDocumentType(value = "") {
 
 function getClientDocumentLabel(value = "") {
   return normalizeClientDocumentType(value) === "invoice" ? "Invoice" : "Estimate";
+}
+
+function getClientDocumentLabelEs(value = "") {
+  return normalizeClientDocumentType(value) === "invoice" ? "factura" : "estimado";
 }
 
 function normalizePhoneDigits(value = "") {
@@ -2236,55 +2251,81 @@ function renderSummary(summary = {}, serviceBreakdown = [], agendaSummary = {}) 
     return;
   }
 
+  const operational = summary.operational || {};
+  const openParts = [
+    `${operational.newLeads || 0} nuevos`,
+    `${operational.contactedLeads || 0} contactados`,
+    `${operational.quotedLeads || 0} cotizados`,
+  ];
   const cards = [
     {
-      label: "Leads operativos",
-      value: summary.operational?.activeLeads || 0,
-      note: `${summary.operational?.newLeads || 0} nuevos · outreach frio de Atlas separado`,
+      key: "open",
+      label: "Leads abiertos",
+      value: operational.activeLeads || 0,
+      note: openParts.join(" · "),
+      hint: "Leads que todavía se están trabajando. No cuenta ganados, perdidos ni archivados.",
     },
     {
-      label: "Seguimiento operativo",
-      value: summary.operational?.activeFollowups || 0,
-      note: `${summary.operational?.bookedLeads || 0} agendados`,
-    },
-    {
-      label: "Agenda activa",
+      key: "agenda",
+      label: "En agenda",
       value: agendaSummary.totalScheduled || 0,
-      note: `${agendaSummary.overdue || 0} vencidos`,
+      note: agendaSummary.overdue
+        ? `${agendaSummary.overdue} vencidas · ${agendaSummary.today || 0} hoy`
+        : `${agendaSummary.today || 0} hoy · ${agendaSummary.this_week || 0} esta semana`,
+      tone: agendaSummary.overdue ? "warning" : "",
+      hint: "Leads abiertos con fecha de llamada, visita o trabajo.",
     },
     {
-      label: "Ganados",
-      value: summary.wonLeads || 0,
-      note: `${summary.lostLeads || 0} perdidos · ${summary.totalApplicants || 0} candidatos`,
-    },
-    {
-      label: "Ventas del mes",
+      key: "month",
+      label: "Vendido este mes",
       value: formatCurrency(summary.soldMonthAmount || 0),
-      note: `${summary.soldMonthJobs || 0} trabajos ganados`,
+      note: `${summary.soldMonthJobs || 0} trabajos`,
+      hint: "Suma de los trabajos marcados como Ganado este mes.",
     },
     {
-      label: "Ventas del año",
+      key: "year",
+      label: "Vendido este año",
       value: formatCurrency(summary.soldYearAmount || 0),
-      note: `${summary.soldYearJobs || 0} trabajos ganados`,
+      note: `${summary.soldYearJobs || 0} trabajos`,
+      hint: "Suma de los trabajos marcados como Ganado este año.",
+    },
+    {
+      key: "closed",
+      label: "Ganados (histórico)",
+      value: summary.wonLeads || 0,
+      note: `${summary.lostLeads || 0} perdidos · ${summary.archivedLeads || 0} archivados`,
+      hint: "Histórico completo del CRM.",
     },
   ];
 
   const breakdown = serviceBreakdown
-    .map((item) => `<span class="crm-chip">${escapeHtml(item.label)}: ${item.count}</span>`)
+    .slice(0, 8)
+    .map(
+      (item) =>
+        `<span class="crm-chip">${escapeHtml(item.label)} <b>${escapeHtml(String(item.count))}</b></span>`,
+    )
     .join("");
 
-  summaryWrap.innerHTML = cards
-    .map(
-      (card, index) => `
-        <article class="crm-summary-card">
+  summaryWrap.innerHTML =
+    cards
+      .map(
+        (card) => `
+        <article class="crm-summary-card" data-summary-card="${card.key}"${card.tone ? ` data-tone="${card.tone}"` : ""} title="${escapeAttribute(card.hint)}">
           <span>${escapeHtml(card.label)}</span>
           <strong>${card.value}</strong>
           <span>${escapeHtml(card.note)}</span>
-          ${index === cards.length - 1 && breakdown ? `<div class="crm-micro-list">${breakdown}</div>` : ""}
         </article>
       `,
-    )
-    .join("");
+      )
+      .join("") +
+    (breakdown
+      ? `
+        <article class="crm-summary-card crm-summary-card-wide" data-summary-card="services">
+          <span>Leads por servicio (todo el tiempo)</span>
+          <div class="crm-micro-list">${breakdown}</div>
+        </article>
+      `
+      : "");
 }
 
 async function openAgendaLead(leadId = "") {
@@ -2398,18 +2439,18 @@ function buildAgendaCardMarkup(lead = null) {
       </div>
       <div class="crm-micro-list">
         <span class="crm-chip crm-chip-schedule">${escapeHtml(scheduleLabel)}</span>
-        ${lead.agendaIsOverdue ? '<span class="crm-chip crm-chip-alert">Overdue</span>' : ""}
-        ${lead.appointmentTypeLabel ? `<span class="crm-chip crm-chip-appointment-type">${escapeHtml(lead.appointmentTypeLabel)}</span>` : ""}
+        ${lead.agendaIsOverdue ? '<span class="crm-chip crm-chip-alert">Vencida</span>' : ""}
+        ${lead.appointmentTypeLabel ? `<span class="crm-chip crm-chip-appointment-type">${escapeHtml(getAppointmentTypeLabelEs(lead))}</span>` : ""}
         ${
           lead.appointmentStatusLabel
-            ? `<span class="crm-chip crm-chip-appointment-status" data-appointment-status="${escapeHtml(appointmentStatus)}">${escapeHtml(lead.appointmentStatusLabel)}</span>`
+            ? `<span class="crm-chip crm-chip-appointment-status" data-appointment-status="${escapeHtml(appointmentStatus)}">${escapeHtml(getAppointmentStatusLabelEs(lead))}</span>`
             : ""
         }
-        ${lead.appointmentAssignedTo ? `<span class="crm-chip crm-chip-muted">Assigned: ${escapeHtml(lead.appointmentAssignedTo)}</span>` : ""}
+        ${lead.appointmentAssignedTo ? `<span class="crm-chip crm-chip-muted">Asignado: ${escapeHtml(lead.appointmentAssignedTo)}</span>` : ""}
         ${appointmentDurationLabel ? `<span class="crm-chip crm-chip-muted">${escapeHtml(appointmentDurationLabel)}</span>` : ""}
         ${lead.nextAction ? `<span class="crm-chip crm-chip-muted">${escapeHtml(lead.nextAction)}</span>` : ""}
-        ${reminderSummary ? `<span class="crm-chip crm-chip-muted">Alerts: ${escapeHtml(reminderSummary)}</span>` : ""}
-        ${lead.callbackIntent === "yes" ? '<span class="crm-chip crm-chip-muted">Callback</span>' : ""}
+        ${reminderSummary ? `<span class="crm-chip crm-chip-muted">Avisos: ${escapeHtml(reminderSummary)}</span>` : ""}
+        ${lead.callbackIntent === "yes" ? '<span class="crm-chip crm-chip-muted">Pidió llamada</span>' : ""}
         ${
           importantDates.length
             ? importantDates
@@ -2422,20 +2463,20 @@ function buildAgendaCardMarkup(lead = null) {
         }
       </div>
       <div class="crm-lead-card-summary">
-        <span>${escapeHtml(lead.details || lead.lastUserMessage || "Open this lead to continue the follow-up.")}</span>
+        <span>${escapeHtml(lead.details || lead.lastUserMessage || "Abre el lead para seguir con el seguimiento.")}</span>
       </div>
       <div class="crm-card-actions">
         <button type="button" class="crm-card-action" data-crm-agenda-open="${escapeHtml(lead.id)}">
-          Open
+          Abrir
         </button>
         ${
           phoneDigits
-            ? `<a href="${escapeHtml(buildTelHref(phoneDigits))}" class="crm-card-action" data-crm-agenda-prevent>Call</a>`
+            ? `<a href="${escapeHtml(buildTelHref(phoneDigits))}" class="crm-card-action" data-crm-agenda-prevent>Llamar</a>`
             : ""
         }
         ${
           phoneDigits
-            ? `<a href="${escapeHtml(buildSmsHref(phoneDigits))}" class="crm-card-action" data-crm-agenda-prevent>Text</a>`
+            ? `<a href="${escapeHtml(buildSmsHref(phoneDigits))}" class="crm-card-action" data-crm-agenda-prevent>Texto</a>`
             : ""
         }
       </div>
@@ -2598,12 +2639,12 @@ function renderAgenda(leads = [], agendaSummary = null, importantDates = [], age
 
   agendaPanel.hidden = false;
   agendaCount.textContent = resolvedSummary.overdue
-    ? `${resolvedSummary.totalScheduled || safeLeads.length} in queue · ${resolvedSummary.overdue} overdue`
-    : `${resolvedSummary.totalScheduled || safeLeads.length} scheduled`;
+    ? `${resolvedSummary.totalScheduled || safeLeads.length} en agenda · ${resolvedSummary.overdue} vencidas`
+    : `${resolvedSummary.totalScheduled || safeLeads.length} agendadas`;
 
   if (!safeLeads.length) {
     agendaList.innerHTML =
-      `${importantDateMarkup}<p class="crm-empty-state">No scheduled leads yet. As soon as a callback, booked job, or visit gets a time, it will show here.</p>`;
+      `${importantDateMarkup}<p class="crm-empty-state">No hay citas con fecha. Cuando un lead tenga llamada, visita o trabajo con hora, aparece aquí.</p>`;
     return;
   }
 
@@ -2946,7 +2987,7 @@ function syncManualLeadUi() {
     newLeadToggleButton.hidden = !leadsView;
     newLeadToggleButton.disabled = state.manualLeadBusy;
     newLeadToggleButton.textContent =
-      manualLeadPanel?.hidden === false ? "Hide Form" : "New Lead";
+      manualLeadPanel?.hidden === false ? "Ocultar formulario" : "+ Nuevo lead";
   }
 
   if (manualLeadPanel && !leadsView) {
@@ -2955,7 +2996,7 @@ function syncManualLeadUi() {
 
   if (manualLeadSaveButton) {
     manualLeadSaveButton.disabled = state.manualLeadBusy;
-    manualLeadSaveButton.textContent = state.manualLeadBusy ? "Creating..." : "Create Lead";
+    manualLeadSaveButton.textContent = state.manualLeadBusy ? "Creando..." : "Crear lead";
   }
 
   if (manualLeadCancelButton) {
@@ -3000,7 +3041,7 @@ function syncCollectionChrome() {
   const applicantsView = state.view === "applicants";
 
   if (collectionTitle) {
-    collectionTitle.textContent = applicantsView ? "Applicants" : "Leads";
+    collectionTitle.textContent = applicantsView ? "Candidatos" : "Leads";
   }
 
   if (detailTitle) {
@@ -3018,7 +3059,7 @@ function syncCollectionChrome() {
   }
 
   if (statusLabel) {
-    statusLabel.textContent = "Status";
+    statusLabel.textContent = "Estado";
   }
 
   if (serviceLabel) {
@@ -3039,8 +3080,8 @@ function syncCollectionChrome() {
 
   if (searchInput) {
     searchInput.placeholder = applicantsView
-      ? "Nombre, puesto, telefono, email o idioma"
-      : "Nombre, telefono, servicio o direccion";
+      ? "Nombre, puesto, teléfono, email o idioma"
+      : "Nombre, teléfono, servicio o dirección";
   }
 
   syncViewButtons();
@@ -3220,7 +3261,7 @@ function getFilteredApplicants(applicants = []) {
 
 function getLeadCollectionTitle(dashboard = {}) {
   if (state.view === "applicants") {
-    return "Applicants";
+    return "Candidatos";
   }
 
   const selectedStatus = String(state.filters.status || "").trim();
@@ -3236,12 +3277,12 @@ function getLeadCollectionTitle(dashboard = {}) {
     }
 
     if (!selectedStatus) {
-      return matchedSource?.label || "Filtered Leads";
+      return matchedSource?.label || "Leads filtrados";
     }
   }
 
   if (!selectedStatus) {
-    return "Active Leads";
+    return "Leads abiertos";
   }
 
   const matchedOption = Array.isArray(dashboard.statusOptions)
@@ -3249,7 +3290,7 @@ function getLeadCollectionTitle(dashboard = {}) {
     : null;
 
   if (selectedStatus === "won") {
-    return matchedOption?.label || "Won Jobs";
+    return matchedOption?.label || "Trabajos ganados";
   }
 
   return matchedOption?.label || "Leads";
@@ -3262,15 +3303,15 @@ function syncLeadCollectionCopy(dashboard = {}, activeLeads = [], completedLeads
 
   if (emptyState) {
     if (state.filters.status === "won") {
-      emptyState.textContent = "No won jobs match this filter yet.";
+      emptyState.textContent = "No hay trabajos ganados con este filtro.";
     } else if (state.filters.sourceGroup === "atlas_commercial_outreach") {
-      emptyState.textContent = "No Atlas outreach leads match this filter yet.";
+      emptyState.textContent = "No hay leads de prospección Atlas con este filtro.";
     } else if (!state.filters.status && completedLeads.length) {
-      emptyState.textContent = "No active leads match this filter. Your completed jobs stay below.";
+      emptyState.textContent = "No hay leads abiertos con este filtro. Los trabajos ganados siguen abajo.";
     } else if (!state.filters.status) {
-      emptyState.textContent = "No active leads match this filter yet.";
+      emptyState.textContent = "No hay leads abiertos con este filtro.";
     } else {
-      emptyState.textContent = "No leads match this filter.";
+      emptyState.textContent = "Ningún lead coincide con este filtro.";
     }
   }
 }
@@ -3301,22 +3342,22 @@ function buildLeadCardMarkup(lead = {}, { action = "quote" } = {}) {
         <span class="crm-chip">${escapeHtml(formatDate(lead.createdAt) || "Sin fecha")}</span>
         ${lead.estimateAmount ? `<span class="crm-chip">${escapeHtml(formatCurrency(lead.estimateAmount))}</span>` : ""}
         ${sourceText ? `<span class="crm-chip">${escapeHtml(sourceText)}</span>` : ""}
-        ${lead.nextAction ? `<span class="crm-chip">Next: ${escapeHtml(lead.nextAction)}</span>` : ""}
+        ${lead.nextAction ? `<span class="crm-chip">Sigue: ${escapeHtml(lead.nextAction)}</span>` : ""}
         ${
           lead.callbackIntent === "yes" && lead.nextActionAt
-            ? `<span class="crm-chip">Callback: ${escapeHtml(formatDate(lead.nextActionAt))}</span>`
+            ? `<span class="crm-chip">Llamar: ${escapeHtml(formatDate(lead.nextActionAt))}</span>`
             : ""
         }
       </div>
       <div class="crm-lead-card-summary">
         ${
           lead.lastContactAt
-            ? `<span><strong>Last contact:</strong> ${escapeHtml(formatDate(lead.lastContactAt))}</span>`
+            ? `<span><strong>Último contacto:</strong> ${escapeHtml(formatDate(lead.lastContactAt))}</span>`
             : ""
         }
         ${
           lead.estimateSentAt
-            ? `<span><strong>Document sent:</strong> ${escapeHtml(formatDate(lead.estimateSentAt))}</span>`
+            ? `<span><strong>Documento enviado:</strong> ${escapeHtml(formatDate(lead.estimateSentAt))}</span>`
             : ""
         }
         ${summaryText ? `<span>${escapeHtml(summaryText)}</span>` : ""}
@@ -3324,18 +3365,18 @@ function buildLeadCardMarkup(lead = {}, { action = "quote" } = {}) {
       <div class="crm-card-actions">
         ${
           phoneDigits
-            ? `<a href="${escapeHtml(buildTelHref(phoneDigits))}" class="crm-card-action" data-prevent-select>Call</a>`
+            ? `<a href="${escapeHtml(buildTelHref(phoneDigits))}" class="crm-card-action" data-prevent-select>Llamar</a>`
             : ""
         }
         ${
           phoneDigits
-            ? `<a href="${escapeHtml(buildSmsHref(phoneDigits))}" class="crm-card-action" data-prevent-select>Text</a>`
+            ? `<a href="${escapeHtml(buildSmsHref(phoneDigits))}" class="crm-card-action" data-prevent-select>Texto</a>`
             : ""
         }
         ${
           action === "open"
-            ? `<button type="button" class="crm-card-action" data-card-open-lead="${escapeHtml(lead.id)}">Open Lead</button>`
-            : `<button type="button" class="crm-card-action" data-card-open-quote="${escapeHtml(lead.id)}">Open ${escapeHtml(documentLabel)}</button>`
+            ? `<button type="button" class="crm-card-action" data-card-open-lead="${escapeHtml(lead.id)}">Abrir lead</button>`
+            : `<button type="button" class="crm-card-action" data-card-open-quote="${escapeHtml(lead.id)}">Abrir ${escapeHtml(getClientDocumentLabelEs(lead.clientDocumentType))}</button>`
         }
       </div>
     </article>
@@ -3440,7 +3481,7 @@ function renderCompletedLeadList(leads = []) {
     return;
   }
 
-  completedCount.textContent = `${safeLeads.length} completed`;
+  completedCount.textContent = `${safeLeads.length} ganados`;
 
   if (!safeLeads.length) {
     completedList.innerHTML = "";
@@ -3474,7 +3515,7 @@ function renderApplicantList(applicants = []) {
   }
 
   if (collectionCount) {
-    collectionCount.textContent = `${applicants.length} applicant${applicants.length === 1 ? "" : "s"}`;
+    collectionCount.textContent = `${applicants.length} candidato${applicants.length === 1 ? "" : "s"}`;
   }
 
   if (!applicants.length) {
@@ -3526,18 +3567,18 @@ function renderApplicantList(applicants = []) {
           <div class="crm-card-actions">
             ${
               phoneDigits
-                ? `<a href="${escapeHtml(buildTelHref(phoneDigits))}" class="crm-card-action" data-prevent-select>Call</a>`
+                ? `<a href="${escapeHtml(buildTelHref(phoneDigits))}" class="crm-card-action" data-prevent-select>Llamar</a>`
                 : ""
             }
             ${
               phoneDigits
-                ? `<a href="${escapeHtml(buildSmsHref(phoneDigits))}" class="crm-card-action" data-prevent-select>Text</a>`
+                ? `<a href="${escapeHtml(buildSmsHref(phoneDigits))}" class="crm-card-action" data-prevent-select>Texto</a>`
                 : ""
             }
             ${
               applicant.email
                 ? `<a href="mailto:${escapeHtml(applicant.email)}" class="crm-card-action" data-prevent-select>Email</a>`
-                : `<button type="button" class="crm-card-action" data-card-open-applicant="${escapeHtml(applicant.id)}">Open profile</button>`
+                : `<button type="button" class="crm-card-action" data-card-open-applicant="${escapeHtml(applicant.id)}">Abrir perfil</button>`
             }
           </div>
         </article>
@@ -3746,10 +3787,10 @@ function renderLeadAssets(assets = [], smsMediaUrls = []) {
   photoSection.hidden = false;
 
   if (!safeAssets.length && !safeSmsMediaUrls.length) {
-    photoSummary.textContent = "No photos or SMS media yet.";
+    photoSummary.textContent = "Todavía no hay fotos ni videos.";
     photoGrid.innerHTML = `
       <div class="crm-photo-empty">
-        Upload site photos, inspiration shots, or follow-up pictures so the whole team can see them from this lead.
+        Sube fotos del lugar o del avance para que todo el equipo las vea en este lead. Los asistentes también pueden subir fotos y videos.
       </div>
     `;
     return;
@@ -3759,14 +3800,14 @@ function renderLeadAssets(assets = [], smsMediaUrls = []) {
   const videoCount = safeAssets.filter(isVideoAsset).length;
   const photoCount = safeAssets.length - videoCount;
   const savedPhotosLabel = [
-    photoCount ? `${photoCount} photo${photoCount === 1 ? "" : "s"}` : "",
+    photoCount ? `${photoCount} foto${photoCount === 1 ? "" : "s"}` : "",
     videoCount ? `${videoCount} video${videoCount === 1 ? "" : "s"}` : "",
   ]
     .filter(Boolean)
     .join(" · ")
-    .concat(safeAssets.length ? " saved" : "");
+    .concat(safeAssets.length ? " guardados" : "");
   const smsMediaLabel = safeSmsMediaUrls.length
-    ? `${safeSmsMediaUrls.length} SMS file${safeSmsMediaUrls.length === 1 ? "" : "s"}`
+    ? `${safeSmsMediaUrls.length} archivo${safeSmsMediaUrls.length === 1 ? "" : "s"} de SMS`
     : "";
   photoSummary.textContent = [savedPhotosLabel, smsMediaLabel].filter(Boolean).join(" · ");
   photoGrid.innerHTML = [
@@ -3781,7 +3822,7 @@ function renderLeadAssets(assets = [], smsMediaUrls = []) {
             preload="metadata"
           ></video>
           <span>${escapeHtml(asset.fileName || "Project video")}</span>
-          <a href="${escapeHtml(asset.downloadUrl || "#")}" target="_blank" rel="noreferrer">Open video</a>
+          <a href="${escapeHtml(asset.downloadUrl || "#")}" target="_blank" rel="noreferrer">Abrir video</a>
         </article>
       `
         : `
@@ -3833,7 +3874,7 @@ function syncDetailQuickActions(lead = null) {
   const mapsHref = buildMapsHref(lead);
   const hasMap = mapsHref !== "#";
   const documentType = normalizeClientDocumentType(lead?.clientDocumentType || "");
-  const documentLabel = getClientDocumentLabel(documentType);
+  const documentLabel = getClientDocumentLabelEs(documentType);
 
   if (callLink) {
     callLink.hidden = !hasPhone;
@@ -3850,23 +3891,29 @@ function syncDetailQuickActions(lead = null) {
     mapLink.href = hasMap ? mapsHref : "#";
   }
 
+  if (emailLink) {
+    emailLink.hidden = !hasEmail;
+    emailLink.href = hasEmail ? `mailto:${lead.email}` : "#";
+  }
+
   if (markQuotedButton) {
     markQuotedButton.disabled = !lead?.id;
   }
 
   if (sendEstimateButton) {
     sendEstimateButton.disabled = !lead?.id || !hasEmail;
-    sendEstimateButton.textContent = `Send ${documentLabel}`;
+    sendEstimateButton.textContent = `Enviar ${documentLabel}`;
+    sendEstimateButton.title = hasEmail ? "" : "Este lead no tiene email";
   }
 
   if (openEmailDraftButton) {
     openEmailDraftButton.disabled = !lead?.id || !hasEmail;
-    openEmailDraftButton.textContent = `Open ${documentLabel} Draft`;
+    openEmailDraftButton.textContent = "Borrador de email";
   }
 
   if (copyEstimateButton) {
     copyEstimateButton.disabled = !lead?.id;
-    copyEstimateButton.textContent = `Copy ${documentLabel} Text`;
+    copyEstimateButton.textContent = `Copiar texto del ${documentLabel}`;
   }
 
   if (deleteLeadButton) {
@@ -4116,20 +4163,20 @@ function renderLeadDetail(detail = null) {
       ${lead.estimateAmount ? `<span class="crm-chip">${escapeHtml(formatCurrency(lead.estimateAmount))}</span>` : ""}
       ${
         lead.invoiceDepositAmount
-          ? `<span class="crm-chip">Collected ${escapeHtml(formatCurrency(lead.invoiceDepositAmount))}</span>`
+          ? `<span class="crm-chip">Cobrado ${escapeHtml(formatCurrency(lead.invoiceDepositAmount))}</span>`
           : ""
       }
       ${
         lead.invoiceBalanceDue && lead.clientDocumentType === "invoice"
-          ? `<span class="crm-chip">Remaining ${escapeHtml(formatCurrency(lead.invoiceBalanceDue))}</span>`
+          ? `<span class="crm-chip">Pendiente ${escapeHtml(formatCurrency(lead.invoiceBalanceDue))}</span>`
           : ""
       }
       ${sourceText ? `<span class="crm-chip">${escapeHtml(sourceText)}</span>` : ""}
-      ${lead.appointmentTypeLabel ? `<span class="crm-chip">${escapeHtml(lead.appointmentTypeLabel)}</span>` : ""}
-      ${lead.appointmentStatusLabel ? `<span class="crm-chip">${escapeHtml(lead.appointmentStatusLabel)}</span>` : ""}
+      ${lead.appointmentTypeLabel ? `<span class="crm-chip">${escapeHtml(getAppointmentTypeLabelEs(lead))}</span>` : ""}
+      ${lead.appointmentStatusLabel ? `<span class="crm-chip">${escapeHtml(getAppointmentStatusLabelEs(lead))}</span>` : ""}
       ${
         lead.appointmentAssignedTo
-          ? `<span class="crm-chip">Assigned ${escapeHtml(lead.appointmentAssignedTo)}</span>`
+          ? `<span class="crm-chip">Asignado: ${escapeHtml(lead.appointmentAssignedTo)}</span>`
           : ""
       }
       ${
@@ -4138,8 +4185,10 @@ function renderLeadDetail(detail = null) {
           : ""
       }
       ${
-        lead.googleCalendarSyncStatus
-          ? `<span class="crm-chip">Google Calendar: ${escapeHtml(lead.googleCalendarSyncStatus)}</span>`
+        lead.googleCalendarSyncStatus && lead.googleCalendarSyncStatus !== "skipped"
+          ? `<span class="crm-chip" data-tone="${lead.googleCalendarSyncStatus === "error" ? "error" : "success"}">${
+              lead.googleCalendarSyncStatus === "error" ? "Google Calendar: no se pudo copiar" : "En Google Calendar"
+            }</span>`
           : ""
       }
       ${
@@ -4153,12 +4202,12 @@ function renderLeadDetail(detail = null) {
       <span><strong>Ultimo contacto:</strong> ${escapeHtml(formatDate(lead.lastContactAt) || "Sin registrar")}</span>
       ${
         lead.callbackRequestedAt
-          ? `<span><strong>Callback requested:</strong> ${escapeHtml(formatDate(lead.callbackRequestedAt))}</span>`
+          ? `<span><strong>Pidió llamada:</strong> ${escapeHtml(formatDate(lead.callbackRequestedAt))}</span>`
           : ""
       }
       ${
         lead.callbackAlertedAt
-          ? `<span><strong>Callback alerted:</strong> ${escapeHtml(formatDate(lead.callbackAlertedAt))}</span>`
+          ? `<span><strong>Aviso de llamada:</strong> ${escapeHtml(formatDate(lead.callbackAlertedAt))}</span>`
           : ""
       }
       ${
@@ -4168,36 +4217,38 @@ function renderLeadDetail(detail = null) {
       }
       ${
         lead.appointmentEndAt
-          ? `<span><strong>Ends:</strong> ${escapeHtml(formatDate(lead.appointmentEndAt))}</span>`
+          ? `<span><strong>Termina:</strong> ${escapeHtml(formatDate(lead.appointmentEndAt))}</span>`
           : ""
       }
       ${
         lead.appointmentStatusLabel
-          ? `<span><strong>Appointment status:</strong> ${escapeHtml(lead.appointmentStatusLabel)}</span>`
+          ? `<span><strong>Estado de cita:</strong> ${escapeHtml(getAppointmentStatusLabelEs(lead))}</span>`
           : ""
       }
       ${
         lead.appointmentAssignedTo
-          ? `<span><strong>Assigned to:</strong> ${escapeHtml(lead.appointmentAssignedTo)}</span>`
+          ? `<span><strong>Asignado a:</strong> ${escapeHtml(lead.appointmentAssignedTo)}</span>`
           : ""
       }
       ${
         lead.googleCalendarEventHtmlLink
-          ? `<span><strong>Google Calendar:</strong> <a href="${escapeAttribute(lead.googleCalendarEventHtmlLink)}" target="_blank" rel="noreferrer">Open event</a></span>`
+          ? `<span><strong>Google Calendar:</strong> <a href="${escapeAttribute(lead.googleCalendarEventHtmlLink)}" target="_blank" rel="noreferrer">Abrir evento</a></span>`
           : lead.googleCalendarSyncStatus
-            ? `<span><strong>Google Calendar:</strong> ${escapeHtml(lead.googleCalendarSyncStatus)}${
-                lead.googleCalendarSyncError ? ` - ${escapeHtml(lead.googleCalendarSyncError)}` : ""
-              }</span>`
+            ? `<span><strong>Google Calendar:</strong> ${escapeHtml(
+                ({ error: "error", skipped: "no aplica", created: "creado", updated: "actualizado", deleted: "borrado" })[
+                  lead.googleCalendarSyncStatus
+                ] || lead.googleCalendarSyncStatus,
+              )}${lead.googleCalendarSyncError ? ` - ${escapeHtml(lead.googleCalendarSyncError)}` : ""}</span>`
             : ""
       }
       ${
         lead.estimateSentAt
-          ? `<span><strong>Document sent:</strong> ${escapeHtml(formatDate(lead.estimateSentAt))}</span>`
+          ? `<span><strong>Documento enviado:</strong> ${escapeHtml(formatDate(lead.estimateSentAt))}</span>`
           : ""
       }
       ${
         lead.estimateSentTo
-          ? `<span><strong>Sent to:</strong> ${escapeHtml(lead.estimateSentTo)}</span>`
+          ? `<span><strong>Enviado a:</strong> ${escapeHtml(lead.estimateSentTo)}</span>`
           : ""
       }
       <span><strong>Pagina:</strong> ${escapeHtml(lead.pagePath || lead.pageUrl || "Sin dato")}</span>
@@ -4228,7 +4279,7 @@ function renderLeadDetail(detail = null) {
         ? `
           <section class="crm-intake-card">
             <div class="crm-panel-head tight">
-              <h3>Field Intake</h3>
+              <h3>Datos de campo</h3>
               <p>Info capturada por prospectador en campo</p>
             </div>
             <div class="crm-intake-grid">
@@ -4517,8 +4568,67 @@ async function loadProspectorAdmin() {
   return snapshot;
 }
 
+function formatStampTime(value) {
+  const date = value ? new Date(value) : new Date();
+  if (Number.isNaN(date.getTime())) {
+    return "";
+  }
+  return date.toLocaleString("es-US", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+function renderUpdatedAt({ fromCache = false, savedAt = 0 } = {}) {
+  if (!updatedAtLabel) {
+    return;
+  }
+  const stamp = formatStampTime(fromCache && savedAt ? savedAt : Date.now());
+  updatedAtLabel.textContent = fromCache ? `Copia guardada · ${stamp}` : `Datos al ${stamp}`;
+  updatedAtLabel.dataset.tone = fromCache ? "warning" : "";
+}
+
+function renderGoogleCalendarStatus(status = null) {
+  if (!googleCalendarStatusLabel) {
+    return;
+  }
+
+  if (!status || typeof status !== "object") {
+    googleCalendarStatusLabel.hidden = true;
+    return;
+  }
+
+  let tone = "success";
+  let text = "Google Calendar conectado";
+  let title = status.lastSyncAt ? `Última sincronización: ${formatStampTime(status.lastSyncAt)}` : "";
+
+  if (!status.configured) {
+    tone = "muted";
+    text = "Google Calendar sin configurar";
+    title = "Las citas no se copian a Google Calendar.";
+  } else if (status.healthy === false) {
+    tone = "error";
+    text = status.lastOkAt
+      ? `Google Calendar sin sincronizar desde ${formatStampTime(status.lastOkAt)}`
+      : "Google Calendar con error";
+    title = status.lastError
+      ? `Último error: ${status.lastError}. Hay que volver a conectar la cuenta de Google.`
+      : "Hay que volver a conectar la cuenta de Google.";
+  }
+
+  googleCalendarStatusLabel.hidden = false;
+  googleCalendarStatusLabel.dataset.tone = tone;
+  googleCalendarStatusLabel.textContent = text;
+  googleCalendarStatusLabel.title = title;
+}
+
 async function renderDashboardSnapshot(dashboard, { fromCache = false, savedAt = 0 } = {}) {
   state.dashboard = dashboard;
+  renderUpdatedAt({ fromCache, savedAt });
+  renderGoogleCalendarStatus(dashboard.googleCalendar || null);
   const query = buildQueryString(state.filters);
   renderSummary(dashboard.summary, dashboard.serviceBreakdown, dashboard.agendaSummary);
   renderAgenda(
@@ -4709,14 +4819,20 @@ async function handleManualLeadCreate(event) {
   };
 
   if (!body.fullName) {
-    setManualLeadFeedback("Add the customer's name first.", "error");
+    setManualLeadFeedback("Primero escribe el nombre del cliente.", "error");
     manualLeadForm.elements.fullName?.focus();
+    return;
+  }
+
+  if (!body.phoneDisplay && !body.email) {
+    setManualLeadFeedback("Pon un teléfono o un email para poder contactarlo.", "error");
+    manualLeadForm.elements.phoneDisplay?.focus();
     return;
   }
 
   state.manualLeadBusy = true;
   syncManualLeadUi();
-  setManualLeadFeedback("Creating lead...", "muted");
+  setManualLeadFeedback("Creando lead...", "muted");
 
   try {
     const detail = await apiRequest("/api/metalworks-crm/leads", {
@@ -5486,6 +5602,16 @@ function bindAppShell() {
   logoutButton?.addEventListener("click", handleLogout);
   enablePushButton?.addEventListener("click", handleEnablePush);
   testPushButton?.addEventListener("click", handleTestPush);
+  document.addEventListener("click", (event) => {
+    if (headerMenu?.open && !headerMenu.contains(event.target)) {
+      headerMenu.open = false;
+    }
+  });
+  headerMenu?.querySelectorAll("button, a").forEach((item) => {
+    item.addEventListener("click", () => {
+      headerMenu.open = false;
+    });
+  });
   mobilePaneButtons.forEach((button) => {
     button.addEventListener("click", () => {
       rememberMobilePane(button.dataset.crmMobilePaneButton || "inbox");

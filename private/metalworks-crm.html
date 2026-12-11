@@ -12,40 +12,46 @@
     <link rel="manifest" href="/metalworks-crm/crm.webmanifest" />
     <link rel="icon" href="/metalworks-crm/crm-icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/metalworks-crm/crm-icon-180.png" />
-    <link rel="stylesheet" href="/metalworks-crm/styles.css?v=20261210.3" />
+    <link rel="stylesheet" href="/metalworks-crm/styles.css?v=20261211.1" />
   </head>
   <body class="crm-app-page" data-crm-skin="executive-steel">
     <div class="crm-shell">
       <header class="crm-header">
-        <div>
-          <p class="crm-eyebrow">Private CRM</p>
+        <div class="crm-header-brand">
+          <p class="crm-eyebrow">CRM privado</p>
           <h1>Chicago Metal Works &amp; Fencing</h1>
           <p class="crm-subtitle">
-            Leads, seguimiento y metricas del sitio en un solo panel.
+            <span data-crm-updated-at>Cargando datos…</span>
+            <span class="crm-gcal-status" data-crm-gcal-status hidden></span>
           </p>
         </div>
         <div class="crm-header-actions">
           <div class="crm-theme-badge" data-crm-theme-badge hidden></div>
           <div class="crm-user-chip" data-crm-user-chip></div>
-          <a class="crm-secondary-button crm-action-link" href="/metalworks-crm/operator/">
-            Operator
-          </a>
-          <a class="crm-secondary-button crm-action-link" href="/metalworks-crm/job-map/">
-            Job Map
-          </a>
-          <!-- CRM phone access -->
-          <button class="crm-secondary-button" type="button" data-crm-enable-push>
-            Enable Alerts
-          </button>
-          <button class="crm-secondary-button" type="button" data-crm-test-push>
-            Test Alert
-          </button>
-          <button class="crm-secondary-button" type="button" data-crm-refresh>
+          <button class="crm-secondary-button crm-icon-button" type="button" data-crm-refresh title="Recargar datos">
             Recargar
           </button>
-          <button class="crm-secondary-button" type="button" data-crm-logout>
-            Salir
-          </button>
+          <details class="crm-header-menu" data-crm-header-menu>
+            <summary class="crm-secondary-button">Más</summary>
+            <div class="crm-header-menu-list">
+              <a class="crm-secondary-button crm-action-link" href="/metalworks-crm/operator/">
+                Operador
+              </a>
+              <a class="crm-secondary-button crm-action-link" href="/metalworks-crm/job-map/">
+                Mapa de trabajos
+              </a>
+              <!-- CRM phone access -->
+              <button class="crm-secondary-button" type="button" data-crm-enable-push>
+                Activar alertas
+              </button>
+              <button class="crm-secondary-button" type="button" data-crm-test-push>
+                Probar alerta
+              </button>
+              <button class="crm-secondary-button" type="button" data-crm-logout>
+                Salir
+              </button>
+            </div>
+          </details>
         </div>
       </header>
 
@@ -53,17 +59,10 @@
 
       <p class="crm-system-status" data-crm-system-status hidden></p>
 
-      <section class="crm-mobile-shell" data-crm-mobile-shell>
+      <nav class="crm-mobile-shell" data-crm-mobile-shell aria-label="Secciones del CRM">
         <div class="crm-mobile-shell-copy">
-          <strong data-crm-mobile-title>Inbox</strong>
-          <p data-crm-mobile-copy>Open a lead and work it like a contact on your phone.</p>
-          <button
-            type="button"
-            class="crm-mobile-shell-link"
-            data-crm-mobile-secondary-button="more"
-          >
-            More Tools
-          </button>
+          <strong data-crm-mobile-title>Leads</strong>
+          <p data-crm-mobile-copy></p>
         </div>
         <div class="crm-mobile-shell-tabs">
           <button
@@ -72,7 +71,8 @@
             data-crm-mobile-pane-button="inbox"
             aria-pressed="true"
           >
-            Inbox
+            <span class="crm-tab-icon" aria-hidden="true">☰</span>
+            Leads
           </button>
           <button
             type="button"
@@ -80,7 +80,8 @@
             data-crm-mobile-pane-button="workspace"
             aria-pressed="false"
           >
-            Workspace
+            <span class="crm-tab-icon" aria-hidden="true">◉</span>
+            Cliente
           </button>
           <button
             type="button"
@@ -88,10 +89,20 @@
             data-crm-mobile-pane-button="agenda"
             aria-pressed="false"
           >
+            <span class="crm-tab-icon" aria-hidden="true">▦</span>
             Agenda
           </button>
+          <button
+            type="button"
+            class="crm-tab-button"
+            data-crm-mobile-pane-button="more"
+            aria-pressed="false"
+          >
+            <span class="crm-tab-icon" aria-hidden="true">⋯</span>
+            Más
+          </button>
         </div>
-      </section>
+      </nav>
 
       <section class="crm-summary-grid" data-crm-summary data-crm-mobile-pane-target="more"></section>
 
@@ -99,164 +110,12 @@
         <div class="crm-panel-head crm-panel-head-stack">
           <div>
             <p class="crm-eyebrow">Agenda</p>
-            <h2>Hot Schedule</h2>
-            <p>Callbacks, visits, jobs, and quote work that need the team. Cold Atlas outreach stays separate.</p>
+            <h2>Próximas citas</h2>
+            <p>Llamadas, visitas, trabajos y cotizaciones con fecha. Lo vencido aparece primero.</p>
           </div>
-          <span class="crm-chip" data-crm-agenda-count>0 scheduled</span>
+          <span class="crm-chip" data-crm-agenda-count>0 agendadas</span>
         </div>
         <div class="crm-agenda-list" data-crm-agenda-list></div>
-      </section>
-
-      <section class="crm-panel crm-resource-hub" data-crm-resource-hub data-crm-mobile-pane-target="more" hidden>
-        <div class="crm-panel-head crm-panel-head-stack">
-          <div>
-            <p class="crm-eyebrow">Quick Links</p>
-            <h2>Resource Hub</h2>
-            <p>Todos tus links importantes del negocio en un solo lugar.</p>
-          </div>
-        </div>
-        <div class="crm-resource-grid" data-crm-resource-sections></div>
-        <p class="crm-form-result crm-resource-feedback" data-crm-resource-feedback hidden></p>
-      </section>
-
-      <section class="crm-panel crm-prospector-admin" data-crm-prospector-admin data-crm-mobile-pane-target="more">
-        <div class="crm-panel-head crm-panel-head-stack">
-          <div>
-            <p class="crm-eyebrow">Field Team</p>
-            <h2>Prospector Accounts</h2>
-            <p>Create, pause, and reset field prospector access from one place.</p>
-          </div>
-          <div class="crm-micro-list" data-crm-prospector-summary></div>
-        </div>
-
-        <div class="crm-prospector-admin-grid">
-          <form class="crm-prospector-admin-form" data-crm-prospector-form>
-            <label>
-              <span>Prospector name</span>
-              <input
-                type="text"
-                name="name"
-                maxlength="120"
-                placeholder="Rigo Calderon"
-                autocomplete="name"
-                required
-              />
-            </label>
-
-            <label>
-              <span>Email</span>
-              <input
-                type="email"
-                name="email"
-                maxlength="160"
-                placeholder="rigo@chicagometalworksandfencing.com"
-                autocomplete="email"
-                required
-              />
-            </label>
-
-            <label class="crm-field-full">
-              <span>Custom password (optional)</span>
-              <input
-                type="text"
-                name="password"
-                maxlength="120"
-                minlength="8"
-                placeholder="Leave blank to auto-generate one"
-                autocomplete="new-password"
-                spellcheck="false"
-              />
-            </label>
-
-            <div class="crm-form-actions crm-field-full">
-              <button type="submit" class="crm-primary-button" data-crm-prospector-save>
-                Create Prospector Account
-              </button>
-            </div>
-          </form>
-
-          <div class="crm-prospector-admin-side">
-            <section class="crm-upload-panel crm-prospector-credentials" data-crm-prospector-credentials hidden>
-              <div class="crm-upload-panel-head">
-                <div>
-                  <strong data-crm-prospector-credentials-title>New account ready</strong>
-                  <p>Copy these credentials and send them to the field rep.</p>
-                </div>
-              </div>
-              <div class="crm-note-list" data-crm-prospector-credentials-list></div>
-              <div class="crm-card-actions">
-                <button type="button" class="crm-card-action" data-crm-prospector-copy-email>
-                  Copy Email
-                </button>
-                <button type="button" class="crm-card-action" data-crm-prospector-copy-password>
-                  Copy Password
-                </button>
-                <button type="button" class="crm-card-action" data-crm-prospector-copy-login>
-                  Copy Login Link
-                </button>
-              </div>
-            </section>
-
-            <section class="crm-upload-panel">
-              <div class="crm-upload-panel-head">
-                <div>
-                  <strong>Field team workflow</strong>
-                  <p>Each prospector gets their own email and password. New leads still arrive tagged with the right rep.</p>
-                </div>
-              </div>
-              <p class="crm-photo-help">
-                Use this section to onboard new prospectors, pause access when needed, and reset passwords without sharing one team-wide password.
-              </p>
-            </section>
-          </div>
-        </div>
-
-        <div class="crm-prospector-user-list" data-crm-prospector-list></div>
-        <p class="crm-form-result" data-crm-prospector-feedback></p>
-      </section>
-
-      <section class="crm-panel crm-api-keys" data-crm-api-keys data-crm-mobile-pane-target="more">
-        <div class="crm-panel-head crm-panel-head-stack">
-          <div>
-            <p class="crm-eyebrow">Asistente digital</p>
-            <h2>Claves de API</h2>
-            <p>
-              Cada persona crea su propia clave y se la da a su asistente. Todo lo que haga el asistente queda en el
-              historial con tu nombre y el nombre de la clave. La clave completa se muestra una sola vez.
-            </p>
-          </div>
-        </div>
-
-        <form class="crm-prospector-admin-form" data-crm-api-key-form>
-          <label class="crm-field-full">
-            <span>Nombre de la clave</span>
-            <input type="text" name="label" maxlength="60" placeholder="Asistente de Rigo" required />
-          </label>
-          <label class="crm-field-full">
-            <span>Tu contraseña del CRM</span>
-            <input type="password" name="password" autocomplete="current-password" required />
-          </label>
-          <div class="crm-form-actions crm-field-full">
-            <button type="submit" class="crm-primary-button">Crear clave</button>
-          </div>
-        </form>
-
-        <section class="crm-upload-panel" data-crm-api-key-new hidden>
-          <div class="crm-upload-panel-head">
-            <div>
-              <strong>Tu clave nueva</strong>
-              <p>Cópiala ahora y pégala en el lugar seguro de tu asistente. No se vuelve a mostrar.</p>
-            </div>
-          </div>
-          <code class="crm-api-key-token" data-crm-api-key-token></code>
-          <div class="crm-card-actions">
-            <button type="button" class="crm-card-action" data-crm-api-key-copy>Copiar clave</button>
-            <button type="button" class="crm-card-action" data-crm-api-key-copy-setup>Copiar instrucciones para el asistente</button>
-          </div>
-        </section>
-
-        <div class="crm-note-list" data-crm-api-key-list></div>
-        <p class="crm-form-result" data-crm-api-key-feedback></p>
       </section>
 
       <section class="crm-toolbar" data-crm-mobile-pane-target="inbox">
@@ -264,13 +123,13 @@
           <span data-crm-search-label>Buscar</span>
           <input
             type="search"
-            placeholder="Nombre, telefono, servicio o direccion"
+            placeholder="Nombre, teléfono, servicio o dirección"
             data-crm-search
           />
         </label>
 
         <label>
-          <span data-crm-status-label>Status</span>
+          <span data-crm-status-label>Estado</span>
           <select data-crm-status-filter>
             <option value="">Todos</option>
           </select>
@@ -291,7 +150,7 @@
         </label>
 
         <button type="button" class="crm-secondary-button" data-crm-atlas-outreach-filter>
-          Atlas Outreach
+          Prospección Atlas
         </button>
       </section>
 
@@ -304,7 +163,7 @@
             </div>
             <div class="crm-panel-head-actions">
               <button type="button" class="crm-secondary-button" data-crm-new-lead-toggle>
-                New Lead
+                + Nuevo lead
               </button>
               <div class="crm-view-toggle" data-crm-view-toggle>
                 <button
@@ -321,7 +180,7 @@
                   data-crm-view-button="applicants"
                   aria-pressed="false"
                 >
-                  Applicants
+                  Candidatos
                 </button>
               </div>
             </div>
@@ -329,42 +188,42 @@
           <section class="crm-upload-panel crm-manual-lead-panel" data-crm-manual-lead-panel hidden>
             <div class="crm-upload-panel-head">
               <div>
-                <strong>Add lead manually</strong>
-                <p>Use this when a lead comes in by phone, personal text, or anywhere outside the website.</p>
+                <strong>Agregar lead a mano</strong>
+                <p>Para clientes que llegan por llamada, texto personal o en persona. Pon al menos teléfono o email.</p>
               </div>
             </div>
             <form class="crm-manual-lead-form" data-crm-manual-lead-form>
               <label>
-                <span>Name</span>
-                <input type="text" name="fullName" maxlength="120" placeholder="Customer name" required />
+                <span>Nombre</span>
+                <input type="text" name="fullName" maxlength="120" placeholder="Nombre del cliente" required />
               </label>
               <label>
-                <span>Phone</span>
+                <span>Teléfono</span>
                 <input type="tel" name="phoneDisplay" maxlength="40" placeholder="773 555 1212" />
               </label>
               <label>
                 <span>Email</span>
-                <input type="email" name="email" maxlength="160" placeholder="customer@email.com" />
+                <input type="email" name="email" maxlength="160" placeholder="cliente@email.com" />
               </label>
               <label>
-                <span>Service</span>
-                <input type="text" name="projectType" maxlength="120" placeholder="Gate repair, railing, awning..." />
+                <span>Servicio</span>
+                <input type="text" name="projectType" maxlength="120" placeholder="Reja, barandal, escalera..." />
               </label>
               <label>
-                <span>Location / ZIP</span>
+                <span>Dirección / ZIP</span>
                 <input type="text" name="location" maxlength="160" placeholder="Chicago, IL 60632" />
               </label>
               <label>
-                <span>Status</span>
+                <span>Estado</span>
                 <select name="status">
-                  <option value="new">New</option>
-                  <option value="contacted">Contacted</option>
-                  <option value="quoted">Quoted</option>
-                  <option value="booked">Booked</option>
+                  <option value="new">Nuevo</option>
+                  <option value="contacted">Contactado</option>
+                  <option value="quoted">Cotizado</option>
+                  <option value="booked">Agendado</option>
                 </select>
               </label>
               <label>
-                <span>Source</span>
+                <span>Fuente</span>
                 <select name="sourceGroup" data-crm-manual-source-input>
                   <option value="manual">Manual CRM</option>
                   <option value="search_kings_google_ads">Search Kings Google Ads</option>
@@ -376,19 +235,19 @@
                 </select>
               </label>
               <label class="crm-field-full">
-                <span>Project summary</span>
+                <span>Resumen del trabajo</span>
                 <textarea
                   name="details"
                   rows="4"
-                  placeholder="Quick notes from the call, text, or walk-in lead."
+                  placeholder="Lo que pidió el cliente: qué, dónde, medidas, urgencia."
                 ></textarea>
               </label>
               <div class="crm-form-actions crm-field-full">
                 <button type="submit" class="crm-primary-button" data-crm-manual-lead-save>
-                  Create Lead
+                  Crear lead
                 </button>
                 <button type="button" class="crm-secondary-button" data-crm-manual-lead-cancel>
-                  Cancel
+                  Cancelar
                 </button>
                 <p class="crm-form-result" data-crm-manual-lead-feedback></p>
               </div>
@@ -401,14 +260,14 @@
           <section class="crm-upload-panel crm-completed-jobs-panel" data-crm-completed-panel hidden>
             <div class="crm-upload-panel-head">
               <div>
-                <strong>Completed Jobs</strong>
-                <p>Every job marked Won shows here. Check the lead notes for any balance still to collect.</p>
+                <strong>Trabajos ganados</strong>
+                <p>Todo lo marcado como Ganado. Revisa las notas por si queda saldo por cobrar.</p>
               </div>
-              <span class="crm-chip" data-crm-completed-count>0 completed</span>
+              <span class="crm-chip" data-crm-completed-count>0 ganados</span>
             </div>
             <div class="crm-lead-list crm-completed-lead-list" data-crm-completed-list></div>
             <p class="crm-empty-state" data-crm-completed-empty hidden>
-              No completed jobs yet.
+              Todavía no hay trabajos ganados.
             </p>
           </section>
         </section>
@@ -424,7 +283,7 @@
               class="crm-secondary-button crm-mobile-back-button"
               data-crm-mobile-back
             >
-              Back to Inbox
+              ← Volver a leads
             </button>
           </div>
 
@@ -437,55 +296,57 @@
                 Conversacion
               </button>
               <button type="button" class="crm-tab-button" data-crm-detail-tab="timeline">
-                Timeline
+                Historial
               </button>
             </div>
 
             <section class="crm-detail-view" data-crm-detail-view="profile">
               <div class="crm-detail-meta" data-crm-detail-meta></div>
-              <div class="crm-quick-actions">
-                <a href="#" class="crm-secondary-button crm-action-link" data-crm-call-link hidden>
-                  Call
+              <div class="crm-contact-actions" aria-label="Contactar al cliente">
+                <a href="#" class="crm-contact-action" data-crm-call-link hidden>
+                  <span aria-hidden="true">☎</span> Llamar
                 </a>
-                <a href="#" class="crm-secondary-button crm-action-link" data-crm-text-link hidden>
-                  Text
+                <a href="#" class="crm-contact-action" data-crm-text-link hidden>
+                  <span aria-hidden="true">✉</span> Texto
                 </a>
-                <a href="#" class="crm-secondary-button crm-action-link" data-crm-map-link hidden>
-                  Maps
+                <a href="#" class="crm-contact-action" data-crm-email-link hidden>
+                  <span aria-hidden="true">@</span> Email
                 </a>
+                <a href="#" class="crm-contact-action" data-crm-map-link hidden target="_blank" rel="noreferrer">
+                  <span aria-hidden="true">⌖</span> Mapa
+                </a>
+              </div>
+              <div class="crm-quick-actions crm-document-actions" aria-label="Estimado y factura">
                 <button type="button" class="crm-secondary-button" data-crm-mark-quoted>
-                  Mark Quoted
+                  Marcar cotizado
                 </button>
                 <button type="button" class="crm-secondary-button" data-crm-send-estimate>
-                  Send Estimate
+                  Enviar estimado
                 </button>
                 <button type="button" class="crm-secondary-button" data-crm-open-email-draft>
-                  Open Estimate Draft
+                  Borrador de email
                 </button>
                 <button type="button" class="crm-secondary-button" data-crm-copy-estimate>
-                  Copy Estimate Text
-                </button>
-                <button type="button" class="crm-secondary-button crm-danger-button" data-crm-delete-lead>
-                  Delete Lead
+                  Copiar texto
                 </button>
               </div>
               <p class="crm-form-result crm-action-feedback" data-crm-action-feedback></p>
 
               <section class="crm-photo-section" data-crm-photo-section>
                 <div class="crm-panel-head tight">
-                  <h3>Project Photos</h3>
-                  <p data-crm-photo-summary>No photos yet.</p>
+                  <h3>Fotos y videos del proyecto</h3>
+                  <p data-crm-photo-summary>Todavía no hay fotos.</p>
                 </div>
                 <div class="crm-upload-panel crm-photo-upload-panel">
                   <div class="crm-upload-panel-head">
                     <div>
-                      <strong>Add photos manually</strong>
-                      <p>Upload photos from your phone or computer and save them directly to this lead.</p>
+                      <strong>Subir fotos</strong>
+                      <p>Desde el teléfono o la computadora. Se guardan en este lead.</p>
                     </div>
                   </div>
                   <div class="crm-photo-actions">
                     <button type="button" class="crm-secondary-button" data-crm-photo-upload-trigger>
-                      Add Photos
+                      Agregar fotos
                     </button>
                     <input
                       type="file"
@@ -501,13 +362,14 @@
               </section>
 
               <form class="crm-detail-form" data-crm-detail-form>
+                <p class="crm-form-section crm-field-full">Contacto</p>
                 <label>
                   <span>Nombre</span>
                   <input type="text" name="fullName" maxlength="120" placeholder="Nombre del cliente" />
                 </label>
 
                 <label>
-                  <span>Telefono</span>
+                  <span>Teléfono</span>
                   <input type="tel" name="phoneDisplay" maxlength="40" placeholder="773 555 1212" />
                 </label>
 
@@ -518,16 +380,17 @@
 
                 <label>
                   <span>Servicio</span>
-                  <input type="text" name="projectType" maxlength="120" placeholder="Gate repair, railings, welding..." />
+                  <input type="text" name="projectType" maxlength="120" placeholder="Reja, barandal, soldadura..." />
                 </label>
 
                 <label>
-                  <span>Ubicacion / ZIP</span>
+                  <span>Dirección / ZIP</span>
                   <input type="text" name="location" maxlength="160" placeholder="Chicago o ZIP 60632" />
                 </label>
 
+                <p class="crm-form-section crm-field-full">Estado del lead</p>
                 <label>
-                  <span>Status</span>
+                  <span>Estado</span>
                   <select name="status" data-crm-detail-status-input></select>
                 </label>
 
@@ -536,18 +399,19 @@
                   <select name="sourceGroup" data-crm-detail-source-input></select>
                 </label>
 
+                <p class="crm-form-section crm-field-full">Seguimiento y cita</p>
                 <label>
-                  <span>Mejor dia para llamar</span>
-                  <input type="text" name="bestContactDay" maxlength="80" placeholder="Tomorrow, Friday, weekend..." />
+                  <span>Mejor día para llamar</span>
+                  <input type="text" name="bestContactDay" maxlength="80" placeholder="Mañana, viernes, fin de semana..." />
                 </label>
 
                 <label>
                   <span>Mejor hora para llamar</span>
-                  <input type="text" name="bestContactTime" maxlength="80" placeholder="After 5 pm, morning..." />
+                  <input type="text" name="bestContactTime" maxlength="80" placeholder="Después de las 5 pm, en la mañana..." />
                 </label>
 
                 <label>
-                  <span>Proxima accion</span>
+                  <span>Próxima acción</span>
                   <input
                     type="text"
                     name="nextAction"
@@ -557,7 +421,7 @@
                 </label>
 
                 <label>
-                  <span>Fecha de seguimiento</span>
+                  <span>Fecha y hora</span>
                   <input type="datetime-local" name="nextActionAt" />
                 </label>
 
@@ -565,10 +429,10 @@
                   <span>Tipo de cita</span>
                   <select name="appointmentType">
                     <option value="">Auto / no definido</option>
-                    <option value="job">Job</option>
-                    <option value="estimate_visit">Estimate Visit</option>
-                    <option value="callback">Callback</option>
-                    <option value="followup">Follow-Up</option>
+                    <option value="job">Trabajo</option>
+                    <option value="estimate_visit">Visita para estimado</option>
+                    <option value="callback">Llamada</option>
+                    <option value="followup">Seguimiento</option>
                   </select>
                 </label>
 
@@ -576,50 +440,56 @@
                   <span>Estado de cita</span>
                   <select name="appointmentStatus">
                     <option value="">Auto / no definido</option>
-                    <option value="scheduled">Scheduled</option>
-                    <option value="confirmed">Confirmed</option>
-                    <option value="en_route">En Route</option>
-                    <option value="completed">Completed</option>
-                    <option value="rescheduled">Rescheduled</option>
-                    <option value="canceled">Canceled</option>
+                    <option value="scheduled">Agendada</option>
+                    <option value="confirmed">Confirmada</option>
+                    <option value="en_route">En camino</option>
+                    <option value="completed">Hecha</option>
+                    <option value="rescheduled">Cambiada de fecha</option>
+                    <option value="canceled">Cancelada</option>
                   </select>
                 </label>
 
                 <label>
                   <span>Asignado a</span>
-                  <input type="text" name="appointmentAssignedTo" maxlength="80" placeholder="Agustin, Rigo, crew..." />
+                  <input type="text" name="appointmentAssignedTo" maxlength="80" placeholder="Agustin, Rigo, Daniel..." list="crm-assignee-options" />
+                  <datalist id="crm-assignee-options">
+                    <option value="Agustin"></option>
+                    <option value="Rigo"></option>
+                    <option value="Daniel"></option>
+                  </datalist>
                 </label>
 
                 <label>
-                  <span>Duracion (min)</span>
+                  <span>Duración (min)</span>
                   <input type="number" name="appointmentDurationMinutes" min="0" max="1440" step="15" placeholder="60" />
                 </label>
 
                 <div class="crm-field-full crm-reminder-field">
-                  <span>Reminder alerts</span>
+                  <span>Avisos antes de la cita</span>
                   <div class="crm-reminder-grid">
                     <label class="crm-reminder-option">
                       <input type="checkbox" name="nextActionReminderOffsets" value="60" />
-                      <span>1 hour before</span>
+                      <span>1 hora antes</span>
                     </label>
                     <label class="crm-reminder-option">
                       <input type="checkbox" name="nextActionReminderOffsets" value="120" />
-                      <span>2 hours before</span>
+                      <span>2 horas antes</span>
                     </label>
                     <label class="crm-reminder-option">
                       <input type="checkbox" name="nextActionReminderOffsets" value="1440" />
-                      <span>1 day before</span>
+                      <span>1 día antes</span>
                     </label>
                     <label class="crm-reminder-option">
                       <input type="checkbox" name="nextActionReminderOffsets" value="2880" />
-                      <span>2 days before</span>
+                      <span>2 días antes</span>
                     </label>
                   </div>
                   <p class="crm-field-hint">
-                    Send a push alert to the CRM before this scheduled action starts.
+                    Manda una alerta al teléfono antes de la cita.
                   </p>
                 </div>
 
+                <p class="crm-form-section crm-field-full">Proyecto</p>
                 <label class="crm-field-full">
                   <span>Resumen del proyecto</span>
                   <textarea
@@ -634,13 +504,13 @@
                   data-crm-mobile-collapsible="estimate"
                   open
                 >
-                  <summary>Estimate & Invoice Tools</summary>
+                  <summary>Estimado y factura</summary>
                   <div class="crm-mobile-collapsible-body">
                     <div class="crm-composer-card">
                       <div class="crm-composer-head">
                         <div>
-                          <strong>Client Estimate / Invoice</strong>
-                          <p>Esto es lo que ve el cliente por email o para copy/paste. El breakdown interno no se manda.</p>
+                          <strong>Lo que ve el cliente</strong>
+                          <p>Esto va en el email o en el texto para copiar. El desglose interno no se manda.</p>
                         </div>
                       </div>
                       <label>
@@ -656,20 +526,20 @@
 
                     <div class="crm-mobile-collapsible-grid">
                       <label>
-                        <span>Document type</span>
+                        <span>Tipo de documento</span>
                         <select name="clientDocumentType">
-                          <option value="estimate">Estimate</option>
-                          <option value="invoice">Invoice</option>
+                          <option value="estimate">Estimado</option>
+                          <option value="invoice">Factura</option>
                         </select>
                       </label>
 
                       <label>
-                        <span>Work date</span>
+                        <span>Fecha del trabajo</span>
                         <input type="date" name="clientDocumentWorkDate" />
                       </label>
 
                       <label>
-                        <span>Total job amount</span>
+                        <span>Total del trabajo</span>
                         <input
                           type="number"
                           name="estimateAmount"
@@ -680,7 +550,7 @@
                       </label>
 
                       <label>
-                        <span>Amount collected</span>
+                        <span>Cobrado</span>
                         <input
                           type="number"
                           name="invoiceDepositAmount"
@@ -691,7 +561,7 @@
                       </label>
 
                       <label class="crm-field-full">
-                        <span>Internal reference title</span>
+                        <span>Título interno</span>
                         <input
                           type="text"
                           name="estimateTitle"
@@ -701,7 +571,7 @@
                       </label>
 
                       <label class="crm-field-full">
-                        <span>Work description for client</span>
+                        <span>Descripción para el cliente</span>
                         <textarea
                           name="clientDocumentDescription"
                           rows="5"
@@ -710,7 +580,7 @@
                       </label>
 
                       <label class="crm-field-full">
-                        <span>Warranty / guarantee for client</span>
+                        <span>Garantía para el cliente</span>
                         <textarea
                           name="clientDocumentWarranty"
                           rows="4"
@@ -719,7 +589,7 @@
                       </label>
 
                       <label class="crm-field-full">
-                        <span>Internal scope notes</span>
+                        <span>Notas internas del alcance</span>
                         <textarea
                           name="estimateScope"
                           rows="4"
@@ -730,41 +600,41 @@
                       <div class="crm-field-full crm-composer-card crm-composer-card-subtle">
                         <div class="crm-composer-head">
                           <div>
-                            <strong>Internal Cost Breakdown</strong>
-                            <p>Solo para uso interno. Esto no se incluye en el estimate/invoice del cliente.</p>
+                            <strong>Desglose interno de costos</strong>
+                            <p>Solo para ustedes. No sale en el estimado ni en la factura.</p>
                           </div>
                         </div>
                       </div>
 
                       <div class="crm-field-full crm-estimate-grid">
                         <label>
-                          <span>Materials</span>
+                          <span>Materiales</span>
                           <input type="number" name="estimateMaterialsCost" min="0" step="0.01" placeholder="0.00" />
                         </label>
                         <label>
-                          <span>Labor</span>
+                          <span>Mano de obra</span>
                           <input type="number" name="estimateLaborCost" min="0" step="0.01" placeholder="0.00" />
                         </label>
                         <label>
-                          <span>Primer / top coat</span>
+                          <span>Primer / pintura</span>
                           <input type="number" name="estimateCoatingCost" min="0" step="0.01" placeholder="0.00" />
                         </label>
                         <label>
-                          <span>Misc / travel</span>
+                          <span>Otros / traslado</span>
                           <input type="number" name="estimateMiscCost" min="0" step="0.01" placeholder="0.00" />
                         </label>
                         <label>
-                          <span>Discount</span>
+                          <span>Descuento</span>
                           <input type="number" name="estimateDiscount" min="0" step="0.01" placeholder="0.00" />
                         </label>
                         <label>
-                          <span>Valid until</span>
+                          <span>Válido hasta</span>
                           <input type="date" name="estimateValidUntil" />
                         </label>
                       </div>
 
                       <label class="crm-field-full">
-                        <span>Internal notes / exclusions</span>
+                        <span>Notas internas / exclusiones</span>
                         <textarea
                           name="estimateNotes"
                           rows="4"
@@ -780,33 +650,32 @@
                   data-crm-mobile-collapsible="notes"
                   open
                 >
-                  <summary>Internal Notes</summary>
+                  <summary>Notas internas</summary>
                   <div class="crm-mobile-collapsible-body">
                     <div class="crm-mobile-collapsible-grid">
                       <div class="crm-field-full crm-composer-card crm-composer-card-subtle crm-text-import-card">
                         <div class="crm-composer-head">
                           <div>
-                            <strong>Paste text thread</strong>
+                            <strong>Pegar conversación de texto</strong>
                             <p>
-                              Paste the text conversation from your phone here and it will be saved
-                              into this lead's private notes with a timestamp.
+                              Pega aquí los textos del teléfono y se guardan en las notas privadas con la fecha.
                             </p>
                           </div>
                         </div>
 
                         <div class="crm-mobile-collapsible-grid">
                           <label>
-                            <span>Source</span>
+                            <span>Origen</span>
                             <input
                               type="text"
                               name="textThreadImportSource"
                               maxlength="60"
-                              placeholder="Text, iMessage, WhatsApp, personal phone..."
+                              placeholder="Texto, iMessage, WhatsApp..."
                             />
                           </label>
 
                           <label class="crm-field-full">
-                            <span>Conversation to import</span>
+                            <span>Conversación a pegar</span>
                             <textarea
                               name="textThreadImport"
                               rows="7"
@@ -830,7 +699,7 @@ Customer: 60632..."
                       </label>
 
                       <label class="crm-field-full">
-                        <span>Agregar nota al timeline</span>
+                        <span>Agregar nota al historial</span>
                         <textarea
                           name="note"
                           rows="3"
@@ -841,13 +710,23 @@ Customer: 60632..."
                   </div>
                 </details>
 
-                <div class="crm-form-actions">
+                <div class="crm-form-actions crm-form-actions-sticky">
                   <button type="submit" class="crm-primary-button">
-                    Guardar seguimiento
+                    Guardar cambios
                   </button>
                   <p class="crm-form-result" data-crm-detail-feedback></p>
                 </div>
               </form>
+
+              <div class="crm-danger-zone">
+                <div>
+                  <strong>Borrar este lead</strong>
+                  <p>Si es un duplicado, mejor únelo con el original desde el asistente. Borrar no se puede deshacer.</p>
+                </div>
+                <button type="button" class="crm-secondary-button crm-danger-button" data-crm-delete-lead>
+                  Borrar lead
+                </button>
+              </div>
             </section>
 
             <section class="crm-detail-view" data-crm-detail-view="conversation" hidden>
@@ -887,8 +766,8 @@ Customer: 60632..."
 
             <section class="crm-detail-view" data-crm-detail-view="timeline" hidden>
               <div class="crm-panel-head tight">
-                <h3>Actividad reciente</h3>
-                <p>Timeline de este cliente</p>
+                <h3>Historial</h3>
+                <p>Todo lo que ha pasado con este cliente</p>
               </div>
               <div class="crm-activity-list" data-crm-activity-list></div>
             </section>
@@ -949,16 +828,180 @@ Customer: 60632..."
       <details class="crm-panel crm-global-feed" data-crm-mobile-pane-target="more">
         <summary class="crm-panel-head crm-summary-toggle">
           <div>
-            <h2>Feed operativo</h2>
-            <p>Vista compacta de eventos del sitio y CRM</p>
+            <h2>Actividad reciente</h2>
+            <p>Lo último que pasó en el sitio y en el CRM</p>
           </div>
           <span class="crm-chip" data-crm-global-activity-summary>0 eventos</span>
         </summary>
         <div class="crm-activity-list" data-crm-global-activity></div>
       </details>
+      <details class="crm-panel crm-tools-drawer" data-crm-tools-drawer data-crm-mobile-pane-target="more">
+        <summary class="crm-panel-head crm-summary-toggle">
+          <div>
+            <p class="crm-eyebrow">Equipo</p>
+            <h2>Herramientas</h2>
+            <p>Links del negocio, cuentas de prospectores y claves de API para asistentes.</p>
+          </div>
+          <span class="crm-chip">Abrir</span>
+        </summary>
+        <div class="crm-tools-drawer-body">
+      <section class="crm-panel crm-resource-hub" data-crm-resource-hub hidden>
+        <div class="crm-panel-head crm-panel-head-stack">
+          <div>
+            <p class="crm-eyebrow">Links rápidos</p>
+            <h2>Links del negocio</h2>
+            <p>Todos tus links importantes del negocio en un solo lugar.</p>
+          </div>
+        </div>
+        <div class="crm-resource-grid" data-crm-resource-sections></div>
+        <p class="crm-form-result crm-resource-feedback" data-crm-resource-feedback hidden></p>
+      </section>
+
+      <section class="crm-panel crm-prospector-admin" data-crm-prospector-admin>
+        <div class="crm-panel-head crm-panel-head-stack">
+          <div>
+            <p class="crm-eyebrow">Equipo de campo</p>
+            <h2>Cuentas de prospectores</h2>
+            <p>Crea, pausa o cambia la contraseña de cada prospector.</p>
+          </div>
+          <div class="crm-micro-list" data-crm-prospector-summary></div>
+        </div>
+
+        <div class="crm-prospector-admin-grid">
+          <form class="crm-prospector-admin-form" data-crm-prospector-form>
+            <label>
+              <span>Nombre del prospector</span>
+              <input
+                type="text"
+                name="name"
+                maxlength="120"
+                placeholder="Rigo Calderon"
+                autocomplete="name"
+                required
+              />
+            </label>
+
+            <label>
+              <span>Email</span>
+              <input
+                type="email"
+                name="email"
+                maxlength="160"
+                placeholder="rigo@chicagometalworksandfencing.com"
+                autocomplete="email"
+                required
+              />
+            </label>
+
+            <label class="crm-field-full">
+              <span>Contraseña (opcional)</span>
+              <input
+                type="text"
+                name="password"
+                maxlength="120"
+                minlength="8"
+                placeholder="Déjala vacía y se crea una sola"
+                autocomplete="new-password"
+                spellcheck="false"
+              />
+            </label>
+
+            <div class="crm-form-actions crm-field-full">
+              <button type="submit" class="crm-primary-button" data-crm-prospector-save>
+                Crear cuenta
+              </button>
+            </div>
+          </form>
+
+          <div class="crm-prospector-admin-side">
+            <section class="crm-upload-panel crm-prospector-credentials" data-crm-prospector-credentials hidden>
+              <div class="crm-upload-panel-head">
+                <div>
+                  <strong data-crm-prospector-credentials-title>New account ready</strong>
+                  <p>Copy these credentials and send them to the field rep.</p>
+                </div>
+              </div>
+              <div class="crm-note-list" data-crm-prospector-credentials-list></div>
+              <div class="crm-card-actions">
+                <button type="button" class="crm-card-action" data-crm-prospector-copy-email>
+                  Copy Email
+                </button>
+                <button type="button" class="crm-card-action" data-crm-prospector-copy-password>
+                  Copy Password
+                </button>
+                <button type="button" class="crm-card-action" data-crm-prospector-copy-login>
+                  Copy Login Link
+                </button>
+              </div>
+            </section>
+
+            <section class="crm-upload-panel">
+              <div class="crm-upload-panel-head">
+                <div>
+                  <strong>Field team workflow</strong>
+                  <p>Each prospector gets their own email and password. New leads still arrive tagged with the right rep.</p>
+                </div>
+              </div>
+              <p class="crm-photo-help">
+                Use this section to onboard new prospectors, pause access when needed, and reset passwords without sharing one team-wide password.
+              </p>
+            </section>
+          </div>
+        </div>
+
+        <div class="crm-prospector-user-list" data-crm-prospector-list></div>
+        <p class="crm-form-result" data-crm-prospector-feedback></p>
+      </section>
+
+      <section class="crm-panel crm-api-keys" data-crm-api-keys>
+        <div class="crm-panel-head crm-panel-head-stack">
+          <div>
+            <p class="crm-eyebrow">Asistente digital</p>
+            <h2>Claves de API</h2>
+            <p>
+              Cada persona crea su propia clave y se la da a su asistente. Todo lo que haga el asistente queda en el
+              historial con tu nombre y el nombre de la clave. La clave completa se muestra una sola vez.
+            </p>
+          </div>
+        </div>
+
+        <form class="crm-prospector-admin-form" data-crm-api-key-form>
+          <label class="crm-field-full">
+            <span>Nombre de la clave</span>
+            <input type="text" name="label" maxlength="60" placeholder="Asistente de Rigo" required />
+          </label>
+          <label class="crm-field-full">
+            <span>Tu contraseña del CRM</span>
+            <input type="password" name="password" autocomplete="current-password" required />
+          </label>
+          <div class="crm-form-actions crm-field-full">
+            <button type="submit" class="crm-primary-button">Crear clave</button>
+          </div>
+        </form>
+
+        <section class="crm-upload-panel" data-crm-api-key-new hidden>
+          <div class="crm-upload-panel-head">
+            <div>
+              <strong>Tu clave nueva</strong>
+              <p>Cópiala ahora y pégala en el lugar seguro de tu asistente. No se vuelve a mostrar.</p>
+            </div>
+          </div>
+          <code class="crm-api-key-token" data-crm-api-key-token></code>
+          <div class="crm-card-actions">
+            <button type="button" class="crm-card-action" data-crm-api-key-copy>Copiar clave</button>
+            <button type="button" class="crm-card-action" data-crm-api-key-copy-setup>Copiar instrucciones para el asistente</button>
+          </div>
+        </section>
+
+        <div class="crm-note-list" data-crm-api-key-list></div>
+        <p class="crm-form-result" data-crm-api-key-feedback></p>
+      </section>
+
+        </div>
+      </details>
     </div>
 
-    <script src="/metalworks-crm/app.js?v=20261210-media"></script>
+    <script src="/metalworks-crm/app.js?v=20261211-orden"></script>
     <script src="/metalworks-crm/api-keys.js?v=20261210.2"></script>
   </body>
 </html>
