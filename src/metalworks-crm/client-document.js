@@ -13,7 +13,8 @@ const FIELDS = {
   clientDocumentWarranty: { label: "garantía para el cliente", limit: 2400 },
 };
 const required = ["fullName", "email", "projectType", "location", "clientDocumentDescription", "estimateAmount"];
-const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const emailAddress = /[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9]+(?:[.-][a-z0-9]+)*\.[a-z0-9]+/gi;
+const emailPattern = new RegExp(`^(?:${emailAddress.source})$`, "i");
 const cleaned = (value, limit) => typeof value === "string" ? value.trim().slice(0, limit) : "";
 const money = (value) => {
   if (value == null || String(value).trim() === "") return null;
@@ -64,6 +65,7 @@ const draftSchema = {
 
 export async function prepareChicagoDocument({ transcript, current, request, apiKey, now = new Date() }) {
   const fields = allowedDocumentFields(current);
+  const dictation = cleaned(transcript, 4000);
   const date = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago", dateStyle: "short" }).format(now);
   const { response, data } = await request({
     store: false,
@@ -76,7 +78,7 @@ export async function prepareChicagoDocument({ transcript, current, request, api
         "La descripción es para el cliente. Redacta el alcance indicado en inglés claro salvo que se pida otro idioma. No incluyas notas privadas, costos internos, ni garantías inferidas.",
         "Solo llena las fechas si el empleado las indicó y se pueden resolver sin duda. Fecha en Chicago: " + date + ".",
       ].join(" ") },
-      { role: "user", content: JSON.stringify({ current: fields, transcript: cleaned(transcript, 4000) }) },
+      { role: "user", content: JSON.stringify({ current: fields, transcript: dictation }) },
     ],
     text: { format: { type: "json_schema", name: "chicago_client_document", strict: true, schema: draftSchema } },
   }, { apiKey, signal: AbortSignal.timeout(18000) });
@@ -84,5 +86,12 @@ export async function prepareChicagoDocument({ transcript, current, request, api
   const output = data?.output_text || parts.find((item) => item.type === "output_text")?.text;
   if (!response.ok || !output) throw new Error("No pude preparar el documento con IA. Inténtalo de nuevo.");
   const updates = allowedDocumentFields(JSON.parse(output));
+  const addresses = [...new Set((dictation.match(emailAddress) || []).map((address) => address.toLowerCase()))];
+  if (updates.email && addresses.length === 1) updates.email = addresses[0];
+  if (updates.email && addresses.length > 1) {
+    delete updates.email;
+    const validation = validateChicagoDocument({ ...fields, ...updates });
+    return { updates, ...validation, ready: false, issues: [...validation.issues, "Mencionaste más de un correo. Confirma cuál corresponde al cliente."] };
+  }
   return { updates, ...validateChicagoDocument({ ...fields, ...updates }) };
 }
