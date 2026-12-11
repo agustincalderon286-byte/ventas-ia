@@ -46,8 +46,8 @@ export const CHICAGO_ESTIMATE_TERMS = {
     {
       title: "6. Your acceptance",
       body:
-        "By signing below, replying to approve this estimate, or allowing the work to begin, you confirm that you have read " +
-        "these terms, reviewed the scope of work, and agree to them.",
+        "No signature is needed. When you approve this estimate, whether by replying, by phone, in person, or by " +
+        "scheduling the work, you confirm that you have read these terms, reviewed the scope of work, and agree to them.",
     },
   ],
 };

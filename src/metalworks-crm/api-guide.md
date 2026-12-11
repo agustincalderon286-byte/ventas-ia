@@ -116,7 +116,7 @@ Los textos salen por la línea de Twilio del negocio y quedan en la misma conver
 - El mensaje queda firmado con el nombre de tu clave.
 
 ### Estimados y facturas
-Todo documento lleva siempre los datos de la compañía (los pone el CRM) y los del cliente: nombre, teléfono, correo y dirección del trabajo. Si falta alguno, la vista previa lo dice en `missing` y no se puede mandar. Pídeselo a la persona; nunca lo inventes. Los estimados llevan además una segunda hoja con los términos del proyecto y líneas para firmar.
+Todo documento lleva siempre los datos de la compañía (los pone el CRM) y los del cliente: nombre, teléfono, correo y dirección del trabajo. Si falta alguno, la vista previa lo dice en `missing` y no se puede mandar. Pídeselo a la persona; nunca lo inventes. Los estimados llevan además una segunda hoja con los términos del proyecto. No se firman: aprobar el estimado cuenta como aceptarlos.
 
 1. Llena los datos con `PATCH /leads/{id}` (`documentType`, `fullName`, `phone`, `email`, `location`, descripción, `total`…).
 2. `GET /leads/{id}/document` — vista previa: tipo, destinatario, total, cobrado, saldo, si está listo, qué falta, y el bloque `confirm` con su `previewToken`. El token dura 15 minutos y sirve una sola vez.

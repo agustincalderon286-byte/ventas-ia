@@ -169,7 +169,7 @@ export async function buildChicagoDocumentPdf(snapshot, now = new Date()) {
   }
 
   if (snapshot.documentType === "estimate") {
-    // Every estimate carries the project terms on their own page, with room to sign.
+    // Every estimate carries the project terms on their own page; approving the estimate accepts them.
     const terms = CHICAGO_ESTIMATE_TERMS;
     addPage();
     write(terms.title, { font: bold, size: 20 });
@@ -181,28 +181,6 @@ export async function buildChicagoDocumentPdf(snapshot, now = new Date()) {
       write(entry.title, { font: bold, color: accent, size: 10.5 });
       write(entry.body, { size: 9.5 });
       y -= 5;
-    }
-    // Both sides sign: the customer and the owner for the company.
-    const signers = [
-      ["Customer signature", snapshot.fullName || ""],
-      ["Contractor signature", company.owner + ", Owner"],
-    ];
-    if (y < 64 + signers.length * 44) addPage();
-    y -= 14;
-    const columns = [0.42, 0.38, 0.2];
-    const gap = 16;
-    const usable = width - margin * 2 - gap * (columns.length - 1);
-    for (const [signatureLabel, printedName] of signers) {
-      y -= 22;
-      let x = margin;
-      [[signatureLabel, ""], ["Printed name", printedName], ["Date", ""]].forEach(([label, filled], index) => {
-        const lineWidth = usable * columns[index];
-        if (filled) page.drawText(pdfText(filled, regular), { x, y: y + 4, font: regular, size: 10, color: ink });
-        page.drawLine({ start: { x, y }, end: { x: x + lineWidth, y }, thickness: 0.6, color: ink });
-        page.drawText(label, { x, y: y - 12, font: regular, size: 8.5, color: muted });
-        x += lineWidth + gap;
-      });
-      y -= 22;
     }
   }
 
