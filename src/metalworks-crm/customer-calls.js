@@ -13,8 +13,9 @@ const run = promisify(execFile);
 const root = "/webhooks/metalworks-crm/customer-calls";
 const apiRoot = "/api/metalworks-crm/leads";
 const origin = "https://totalelitecoaching.com";
-const notice = "Chicago Metal Works and Fencing. This call will be recorded and transcribed by our providers for training and follow-up. By staying on the line, you agree. If you do not agree, please hang up.";
-const notices = ["caller", "staff", "unavailable"];
+const shortNotice = "This call will be recorded for training and follow-up.";
+const previousNotice = "Chicago Metal Works and Fencing. This call will be recorded and transcribed by our providers for training and follow-up. By staying on the line, you agree. If you do not agree, please hang up.";
+const notices = ["caller", "caller-short", "staff", "unavailable"];
 const noticePath = "/chicago-metalworks/voice-notices/v1";
 const accountPattern = /^AC[a-f0-9]{32}$/i;
 const callPattern = /^CA[a-f0-9]{32}$/i;
@@ -100,10 +101,10 @@ export function registerMetalworksCustomerCalls(app, {
 
   app.post(root, (req, res) => {
     if (!incoming(req)) return res.sendStatus(403);
-    return xml(res, `${play("caller")}<Pause length="3"/><Redirect method="POST">${link("connect")}</Redirect>`);
+    return xml(res, `${play("caller-short")}<Pause length="3"/><Redirect method="POST">${link("connect/short")}</Redirect>`);
   });
 
-  app.post(`${root}/connect`, async (req, res) => {
+  async function connect(req, res, notice) {
     if (!incoming(req)) return res.sendStatus(403);
     const sid = req.body.CallSid;
     const phone = usPhone(req.body.From) ? req.body.From : "";
@@ -113,7 +114,11 @@ export function registerMetalworksCustomerCalls(app, {
       $setOnInsert: { createdAt: now, noticeCompletedAt: now, notice, phone, callStatus: "connecting" },
     }, { upsert: true });
     return xml(res, `<Dial action="${link("ended")}" method="POST"><Number url="${link(`staff/${sid}`)}" method="POST">${config.forward}</Number></Dial>`);
-  });
+  }
+
+  // Finish calls that began before the deployment with the notice they received.
+  app.post(`${root}/connect`, (req, res) => connect(req, res, previousNotice));
+  app.post(`${root}/connect/short`, (req, res) => connect(req, res, shortNotice));
 
   app.post(`${root}/staff/:sid`, async (req, res) => {
     if (!signed(req) || req.body.To !== config.forward || !callPattern.test(req.params.sid) ||
