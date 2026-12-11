@@ -973,6 +973,24 @@ export function registerMetalworksCrmApiRoutes(app, dependencies) {
     return handlers.handleLeadPatch(req, withApiResponse(res, detailPayload));
   });
 
+  // Merge a duplicate into the lead that stays. Without confirm:true it only previews.
+  app.post(`${V1}/leads/:leadId/merge`, async (req, res) => {
+    const auth = await requireAuth(req, res);
+    if (!auth) return;
+
+    if (!isValidId(req.params?.leadId) || !isValidId(req.body?.into)) {
+      return apiError(res, 422, "into_required", "Manda el id del lead que se queda en `into`.", { field: "into" });
+    }
+
+    if (Object.prototype.hasOwnProperty.call(req.body || {}, "confirm") && typeof req.body.confirm !== "boolean") {
+      return apiError(res, 422, "invalid_confirm", "`confirm` tiene que ser true o false.", { field: "confirm" });
+    }
+
+    req.body = { into: String(req.body.into), confirm: req.body.confirm === true, note: req.body?.note || "" };
+    const transform = (body) => (body?.executed ? detailPayload(body) : { ok: true, as_of: now().toISOString(), ...body });
+    return handlers.handleLeadMerge(req, withApiResponse(res, transform));
+  });
+
   // ---------------------------------------------------------------- v1: documents
 
   function documentPreview(leadDoc) {

@@ -62,6 +62,7 @@ test("registers the CRM feature routes from dedicated modules", () => {
     { method: "get", path: "/api/metalworks-crm/assets/:assetId/content" },
     { method: "post", path: "/api/metalworks-crm/leads/:leadId/prepare-document" },
     { method: "post", path: "/api/metalworks-crm/leads/:leadId/send-estimate" },
+    { method: "post", path: "/api/metalworks-crm/leads/:leadId/merge" },
   ]);
 
   assert.deepEqual(captureRoutes(registerMetalworksSearchKingsRoutes), [

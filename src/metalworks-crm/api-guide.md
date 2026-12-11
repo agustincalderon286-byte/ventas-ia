@@ -80,6 +80,12 @@ Cualquier otro campo contesta `422 unknown_fields`.
 
 `POST /leads/{id}/notes` — `{ "text": "..." }`, hasta 1,200 caracteres. Una nota más larga se rechaza.
 
+`POST /leads/{id}/merge` — une un lead duplicado (`{id}`) al lead que se queda: `{ "into": "<id del que se queda>" }`.
+- Sin `confirm` solo contesta qué haría (`executed: false`): cuántas fotos pasan y qué datos se completan. Enséñaselo a la persona.
+- Con su sí, repite con `{ "into": "...", "confirm": true }`.
+- No se borra nada: las fotos pasan al lead que se queda, se llenan los datos de contacto que le falten, los dos historiales reciben una nota y el duplicado queda archivado.
+- `409` si alguno ya se unió a otro, o si el duplicado tiene una cita en Google Calendar.
+
 `GET /leads/{id}/timeline?limit=50&before=<fecha ISO>` — historial con quién hizo cada cosa: `actor`, `via` (`api`, `crm` o `sistema`) y `apiKeyLabel`.
 
 ### Seguimientos

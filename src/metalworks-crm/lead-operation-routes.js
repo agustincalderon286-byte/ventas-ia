@@ -1181,5 +1181,144 @@ export function registerMetalworksCrmLeadOperationRoutes(app, dependencies) {
   };
   app.post("/api/metalworks-crm/leads/:leadId/send-estimate", handleSendDocument);
 
-  return { handleLeadDetail, handleLeadPatch, handleAssetContent, handleSendDocument };
+  // Merges a duplicate lead into the lead that stays. Nothing is deleted: photos move to the
+  // lead that stays, empty contact fields are filled in, both histories get a note, and the
+  // duplicate is archived. Without confirm:true it only answers with what it would do.
+  const MERGE_FILL_FIELDS = ["email", "phone", "phoneDisplay", "location", "addressLine", "zip", "city", "projectType"];
+
+  const isMergedAway = async (leadDoc) =>
+    normalizeStatus(leadDoc?.status || "") === "archived" &&
+    Boolean(await MetalworksLeadActivity.exists({ leadId: leadDoc._id, activityType: "lead_merged_into" }));
+
+  const handleLeadMerge = async (req, res) => {
+    const auth = await requireAuth(req, res);
+
+    if (!auth) {
+      return;
+    }
+
+    const duplicateId = String(req.params?.leadId || "").trim();
+    const keepId = String(req.body?.into || "").trim();
+    const confirm = req.body?.confirm === true;
+
+    if (!mongoose.Types.ObjectId.isValid(duplicateId) || !mongoose.Types.ObjectId.isValid(keepId)) {
+      return respondError(res, 400, "Falta el ID del lead duplicado o del lead que se queda (into).");
+    }
+
+    if (duplicateId === keepId) {
+      return respondError(res, 400, "Un lead no se puede unir consigo mismo.");
+    }
+
+    try {
+      const [duplicate, keep] = await Promise.all([
+        MetalworksLead.findById(duplicateId),
+        MetalworksLead.findById(keepId),
+      ]);
+
+      if (!duplicate || !keep) {
+        return respondError(res, 404, "No encontre uno de los dos leads.");
+      }
+
+      if (await isMergedAway(duplicate)) {
+        return respondError(res, 409, "Ese lead ya se unio a otro.");
+      }
+
+      if (await isMergedAway(keep)) {
+        return respondError(res, 409, "El lead que se queda ya se unio a otro. Usa ese otro.");
+      }
+
+      if (duplicate.googleCalendarEventId) {
+        return respondError(res, 409, "El duplicado tiene una cita en Google Calendar. Muevela al lead que se queda antes de unirlos.");
+      }
+
+      const assetIds = (await MetalworksLeadAsset.find({ leadId: duplicate._id }).select("_id").lean()).map((doc) =>
+        String(doc._id),
+      );
+      const filled = MERGE_FILL_FIELDS.filter(
+        (field) => !cleanText(keep[field] || "", 200) && cleanText(duplicate[field] || "", 200),
+      );
+      const shortOf = (doc) => String(doc._id).slice(-6);
+      const plan = {
+        duplicate: { id: String(duplicate._id), shortId: shortOf(duplicate), fullName: duplicate.fullName || "", status: duplicate.status },
+        keep: { id: String(keep._id), shortId: shortOf(keep), fullName: keep.fullName || "", status: keep.status },
+        photosToMove: assetIds.length,
+        fieldsToFill: filled,
+      };
+
+      if (!confirm) {
+        return res.json({ ok: true, executed: false, plan, confirm: { into: plan.keep.id, confirm: true } });
+      }
+
+      const now = new Date();
+
+      if (assetIds.length) {
+        await MetalworksLeadAsset.updateMany({ leadId: duplicate._id }, { $set: { leadId: keep._id, updatedAt: now } });
+      }
+
+      filled.forEach((field) => {
+        keep[field] = duplicate[field];
+      });
+      keep.photoFileNames = mergeAssistantUniqueValues(keep.photoFileNames || [], duplicate.photoFileNames || []);
+      keep.updatedAt = now;
+      await keep.save();
+
+      const previousStatus = duplicate.status;
+      duplicate.status = "archived";
+      duplicate.updatedAt = now;
+      await duplicate.save();
+
+      const sourceLabel = labelLeadSourceGroup(getLeadSourceGroup(duplicate));
+      const createdLabel = duplicate.createdAt ? new Date(duplicate.createdAt).toISOString().slice(0, 10) : "";
+      const details = cleanMultilineText(duplicate.details || "", 1500);
+      const note = cleanText(req.body?.note || "", 300);
+
+      await appendActivity({
+        leadId: keep._id,
+        activityType: "lead_merged",
+        title: "Duplicado unido",
+        body: [
+          `Se unio el lead ${plan.duplicate.shortId} (${plan.duplicate.fullName || "sin nombre"}, ${sourceLabel}, creado ${createdLabel}).`,
+          assetIds.length ? `Fotos que pasaron a este lead: ${assetIds.length}.` : "",
+          filled.length ? `Datos completados: ${filled.join(", ")}.` : "",
+          note,
+          details ? `Texto del duplicado:\n${details}` : "",
+        ].filter(Boolean).join("\n"),
+        meta: { adminEmail: auth.email, mergedLeadId: plan.duplicate.id, movedAssetIds: assetIds, filledFields: filled },
+        req,
+      });
+      await appendActivity({
+        leadId: duplicate._id,
+        activityType: "lead_merged_into",
+        title: "Unido a otro lead",
+        body: [
+          `Este lead se unio a ${plan.keep.shortId} (${plan.keep.fullName || "sin nombre"}) y quedo archivado. Estado anterior: ${labelStatus(previousStatus)}.`,
+          assetIds.length ? `Sus ${assetIds.length} fotos ahora estan en ${plan.keep.shortId}.` : "",
+          note,
+        ].filter(Boolean).join("\n"),
+        meta: { adminEmail: auth.email, mergedIntoLeadId: plan.keep.id, previousStatus, movedAssetIds: assetIds },
+        req,
+      });
+
+      const [updatedKeep, activityDocs, assets] = await Promise.all([
+        MetalworksLead.findById(keep._id).lean(),
+        MetalworksLeadActivity.find({ leadId: keep._id }).sort({ createdAt: -1 }).limit(80).lean(),
+        listLeadAssets(keep._id),
+      ]);
+
+      res.json({
+        ok: true,
+        executed: true,
+        plan,
+        lead: cleanLead(updatedKeep, { includeConversation: true }),
+        assets,
+        activity: activityDocs.map(cleanActivity).filter(Boolean),
+      });
+    } catch (error) {
+      console.error("Error merging Metal Works leads:", error.message);
+      respondError(res, 500, "No pude unir esos leads.");
+    }
+  };
+  app.post("/api/metalworks-crm/leads/:leadId/merge", handleLeadMerge);
+
+  return { handleLeadDetail, handleLeadPatch, handleAssetContent, handleSendDocument, handleLeadMerge };
 }
