@@ -10,14 +10,27 @@ const say = (value) => `<Say voice="woman" language="es-MX">${xmlText(value.repl
 const end = (message) => say(message) + "<Hangup/>";
 const unavailable = "El asistente no está disponible en este momento. Puedes consultar el CRM directamente.";
 
-function voicePrompt(step, message) {
+function voicePrompt(step, speech) {
   return `<Gather input="speech" language="es-MX" speechTimeout="auto" timeout="5" action="${METALWORKS_VOICE_WEBHOOK}/turn/${step}" method="POST">
-    ${say(message)}</Gather>${end("No escuché otra consulta. Hasta luego.")}`;
+    ${speech}</Gather>${end("No escuché otra consulta. Hasta luego.")}`;
 }
 
-export function registerMetalworksVoice(app, { config, validate, caller, access, answer }) {
+export function registerMetalworksVoice(app, { config, validate, caller, access, answer, voiceOutput }) {
   const parseForm = express.urlencoded({ extended: false, limit: "16kb" });
   const sendXml = (res, content) => res.type("text/xml").send(`<Response>${content}</Response>`);
+  async function speak(message, who, startedAt) {
+    const remaining = 12000 - (Date.now() - startedAt);
+    if (voiceOutput && remaining > 1000) {
+      try {
+        const voiceText = message.replace(/\n/g, ". ").slice(0, 550);
+        const url = await voiceOutput.speak(voiceText, who.user._id, AbortSignal.timeout(remaining));
+        if (url) return "<Play>" + xmlText(url) + "</Play>";
+      } catch (error) {
+        console.warn("[cmwf-voice] Synthesis unavailable:", error?.name || "Error");
+      }
+    }
+    return say(message);
+  }
   function register(path, handle) {
     app.post(path, parseForm, async (req, res) => {
       const body = req.body || {};
@@ -28,21 +41,22 @@ export function registerMetalworksVoice(app, { config, validate, caller, access,
       const who = authorized();
       if (!who) return sendXml(res, '<Reject reason="rejected"/>');
       try {
-        return sendXml(res, await handle(body, who, authorized, req.params));
+        return sendXml(res, await handle(body, who, authorized, req.params, Date.now()));
       } catch {
         return sendXml(res, end(unavailable));
       }
     });
   }
 
-  register(METALWORKS_VOICE_WEBHOOK, async (body, who) => {
+  register(METALWORKS_VOICE_WEBHOOK, async (body, who, _authorized, _params, startedAt) => {
     if (!attested(body.StirVerstat)) {
       return end("No pude verificar tu número con el operador. Vuelve a llamar desde tu celular autorizado.");
     }
     await access.openCall(who.grant, body.CallSid);
-    return voicePrompt(0, "Hola, soy el asistente de Chicago Metal Works. ¿En qué te ayudo?");
+    const speech = await speak("Hola, soy el asistente virtual de Chicago Metal Works. ¿En qué te ayudo?", who, startedAt);
+    return voicePrompt(0, speech);
   });
-  register(`${METALWORKS_VOICE_WEBHOOK}/turn/:step`, async (body, who, authorized, params) => {
+  register(`${METALWORKS_VOICE_WEBHOOK}/turn/:step`, async (body, who, authorized, params, startedAt) => {
     const step = Number(params.step);
     if (!/^(?:0|[1-9]\d?)$/.test(params.step) || step >= MAX_TURNS ||
         !await access.nextTurn(who.grant, body.CallSid, step)) {
@@ -57,6 +71,8 @@ export function registerMetalworksVoice(app, { config, validate, caller, access,
     if (authorized()?.grant !== who.grant) return end("Tu sesión de voz terminó.");
     const response = reply || unavailable;
     const followup = /\?$/.test(response.trim()) ? response : response.replace(/[. !]+$/, "") + ". ¿Qué más quieres consultar?";
-    return lastTurn ? end(response + " Terminó esta llamada.") : voicePrompt(step + 1, followup);
+    const speech = await speak(lastTurn ? response + " Terminó esta llamada." : followup, who, startedAt);
+    if (authorized()?.grant !== who.grant) return end("Tu sesión de voz terminó.");
+    return lastTurn ? speech + "<Hangup/>" : voicePrompt(step + 1, speech);
   });
 }

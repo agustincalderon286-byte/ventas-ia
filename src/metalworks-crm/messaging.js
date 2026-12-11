@@ -9,6 +9,7 @@ import {
 import { createMetalworksMessageStateModel, createMetalworksMessageStore } from "./message-store.js";
 import { createMetalworksPhoneAccess, registerMetalworksPhoneAccess, registerMetalworksSmsInfo } from "./phone-access.js";
 import { registerMetalworksVoice } from "./voice.js";
+import { createMetalworksVoiceOutput } from "./voice-output.js";
 
 export const METALWORKS_MESSAGES_WEBHOOK = "/webhooks/metalworks-crm/messages";
 const e164 = /^\+[1-9]\d{6,14}$/;
@@ -95,13 +96,15 @@ export function registerMetalworksMessaging(app, {
     }),
   };
   const validateRequest = (req) => validate(req, config.authToken);
+  const voiceOutput = config.voiceEnabled && read(env, "CMWF_OPENAI_VOICE_ENABLED") === "1"
+    ? createMetalworksVoiceOutput({ app, mongoose, key: config.key, apiKey }) : null;
   registerMetalworksPhoneAccess(app, {
     phone: publishedPhone, config, access, requireAuth,
     smsAvailable: config.smsEnabled, voiceAvailable: config.voiceEnabled,
   });
   if (config.voiceEnabled) {
     registerMetalworksVoice(app, {
-      config, caller, access, validate: validateRequest,
+      config, caller, access, voiceOutput, validate: validateRequest,
       answer: createMetalworksMessageAssistant({
         ...assistantOptions,
         parseIntent: createMetalworksIntentParser({ request, apiKey, timeoutMs: 8500, voice: true }),
@@ -145,7 +148,7 @@ export function registerMetalworksMessaging(app, {
     inbox.register(app);
   }
   return {
-    init: () => Promise.all([jobs?.init(), states.init(), access.init()]),
+    init: () => Promise.all([jobs?.init(), states.init(), access.init(), voiceOutput?.init()]),
     canUsePhone: (email) => [...config.people.values()].some(({ user }) => user._id === String(email || "").toLowerCase()),
     start: () => inbox?.start(),
     stop: () => inbox?.stop(),
