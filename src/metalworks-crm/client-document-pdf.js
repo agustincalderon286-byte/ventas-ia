@@ -90,7 +90,7 @@ export async function buildChicagoDocumentPdf(snapshot, now = new Date()) {
     const pad = 12;
     const laid = boxes.map((box) => box.lines.flatMap(([text, font]) =>
       wrap(text, font, 10, boxWidth - pad * 2).map((line) => [line, font])));
-    const boxHeight = pad * 2 + 16 + Math.max(...laid.map((lines) => lines.length)) * 14;
+    const boxHeight = pad * 2 + 16 + Math.max(1, ...laid.map((lines) => lines.length)) * 14;
     const top = y + 4;
     boxes.forEach((box, index) => {
       const x = margin + index * (boxWidth + gap);
@@ -119,6 +119,7 @@ export async function buildChicagoDocumentPdf(snapshot, now = new Date()) {
     snapshot.reference && [snapshot.documentLabel + " No.", snapshot.reference],
     ["Date", issueDate],
     isEstimate && snapshot.validUntil && ["Valid until", snapshot.validUntil],
+    !isEstimate && snapshot.approvedAt && ["Estimate approved", snapshot.approvedAt],
   ].filter(Boolean);
   meta.forEach(([label, value], row) => {
     drawRight(value, { top: metaTop - row * 15, size: 10, font: bold });
@@ -126,16 +127,17 @@ export async function buildChicagoDocumentPdf(snapshot, now = new Date()) {
   });
   y = Math.min(y, metaTop - meta.length * 15) - 14;
 
-  const missing = "Not provided";
+  // Every customer detail the CRM has goes on the document; anything it does not have is left out.
+  const jobAddress = snapshot.jobAddress || snapshot.location;
   partyBoxes([
     { title: "CONTRACTOR", lines: [
       [company.name, bold], ["Owner: " + company.owner, regular], [company.phone, regular],
       [company.email, regular], [company.website, regular],
     ] },
     { title: "CUSTOMER", lines: [
-      [snapshot.fullName || missing, bold], [snapshot.phone || missing, regular], [snapshot.email || missing, regular],
-      ["Job address: " + (snapshot.jobAddress || snapshot.location || missing), regular],
-    ] },
+      snapshot.fullName && [snapshot.fullName, bold], snapshot.phone && [snapshot.phone, regular],
+      snapshot.email && [snapshot.email, regular], jobAddress && ["Job address: " + jobAddress, regular],
+    ].filter(Boolean) },
   ]);
 
   section("Project", [

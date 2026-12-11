@@ -21,7 +21,8 @@ const FIELDS = {
   estimateValidUntil: { label: "vigencia del estimado", date: true },
   clientDocumentWarranty: { label: "garantía para el cliente", limit: 2400 },
 };
-const required = ["fullName", "phoneDisplay", "email", "projectType", "location", "clientDocumentDescription", "estimateAmount"];
+// Only what the document cannot go out without. Name, phone and address are printed whenever the lead has them.
+const required = ["email", "projectType", "clientDocumentDescription", "estimateAmount"];
 const emailAddress = /[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9]+(?:[.-][a-z0-9]+)*\.[a-z0-9]+/gi;
 const emailPattern = new RegExp(`^(?:${emailAddress.source})$`, "i");
 const cleaned = (value, limit) => typeof value === "string" ? value.trim().slice(0, limit) : "";
@@ -54,8 +55,7 @@ export function validateChicagoDocument(lead) {
     phoneDisplay: cleaned(source?.phoneDisplay, 40) || cleaned(source?.phone, 40),
   });
   const missing = required.filter((field) => !fields[field] ||
-    (field === "email" && !emailPattern.test(fields[field])) ||
-    (field === "phoneDisplay" && fields[field].replace(/\D/g, "").length < 10)).map((field) => FIELDS[field].label);
+    (field === "email" && !emailPattern.test(fields[field]))).map((field) => FIELDS[field].label);
   const issues = [];
   if ((fields.invoiceDepositAmount || 0) > (fields.estimateAmount || 0)) {
     issues.push("El importe cobrado no puede superar el total.");

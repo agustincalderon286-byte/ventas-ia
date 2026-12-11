@@ -16,6 +16,7 @@ import { registerMetalworksCustomerSms } from "./metalworks-crm/customer-sms.js"
 import { registerMetalworksCustomerCalls } from "./metalworks-crm/customer-calls.js";
 import { CHICAGO_DOCUMENT_EMAIL } from "./metalworks-crm/client-document.js";
 import { createChicagoDocumentDelivery } from "./metalworks-crm/client-document-mail.js";
+import { registerMetalworksEstimateApproval } from "./metalworks-crm/estimate-approval.js";
 import {
   createMetalworksAdminCredentialModel,
   METALWORKS_RECOVERY_PATH,
@@ -2502,9 +2503,13 @@ export function buildMetalworksClientDocumentSnapshot(lead = null) {
   const phone = cleanText(lead?.phoneDisplay || lead?.phone || "", 40);
   const email = normalizeEmail(lead?.email || "");
   const reference = lead?._id ? "CMW-" + String(lead._id).slice(-6).toUpperCase() : "";
+  const approvedAt = lead?.estimateApprovedAt
+    ? new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "America/Chicago" }).format(new Date(lead.estimateApprovedAt))
+    : "";
 
   return {
     reference,
+    approvedAt,
     jobAddress,
     fullName,
     firstName,
@@ -2666,7 +2671,7 @@ function buildThumbtackOauthCallbackPage({
 </html>`;
 }
 
-export function buildMetalworksEstimateEmail(lead = null, replyTo = "") {
+export function buildMetalworksEstimateEmail(lead = null, replyTo = "", { approvalUrl = "" } = {}) {
   const snapshot = buildMetalworksClientDocumentSnapshot(lead);
   const subject = `${snapshot.documentLabel} from Chicago Metal Works & Fencing - ${snapshot.projectLabel}`;
   const textLines = [
@@ -2676,7 +2681,7 @@ export function buildMetalworksEstimateEmail(lead = null, replyTo = "") {
     "",
     `${snapshot.documentLabel}: ${snapshot.projectLabel}`,
     `Customer: ${snapshot.fullName || "Not provided"}`,
-    snapshot.location ? `Job location: ${snapshot.location}` : "",
+    snapshot.jobAddress ? `Job address: ${snapshot.jobAddress}` : "",
     snapshot.phone ? `Phone: ${snapshot.phone}` : "",
     snapshot.email ? `Email: ${snapshot.email}` : "",
     snapshot.workDate ? `Work date: ${snapshot.workDate}` : "",
@@ -2701,7 +2706,8 @@ export function buildMetalworksEstimateEmail(lead = null, replyTo = "") {
     snapshot.documentType === "estimate"
       ? "Our project terms are on the second page of the attached PDF. Please review them before approving."
       : "",
-    `To move forward, reply to this email or call/text ${METALWORKS_CONTACT_PHONE_DISPLAY}.`,
+    approvalUrl ? `Approve this estimate here: ${approvalUrl}` : "",
+    `${approvalUrl ? "Questions? Reply" : "To move forward, reply"} to this email or call/text ${METALWORKS_CONTACT_PHONE_DISPLAY}.`,
     "",
     "Chicago Metal Works & Fencing",
     METALWORKS_CONTACT_PHONE_DISPLAY,
@@ -2717,7 +2723,8 @@ export function buildMetalworksEstimateEmail(lead = null, replyTo = "") {
         <div style="border:1px solid #eadfcd;border-radius:16px;padding:18px;margin:0 0 18px;background:#fffaf2">
           <p style="margin:0 0 10px"><strong>${escapeHtmlMarkup(snapshot.documentLabel)}:</strong> ${escapeHtmlMarkup(snapshot.projectLabel)}</p>
           <p style="margin:0 0 10px"><strong>Customer:</strong> ${escapeHtmlMarkup(snapshot.fullName || "Not provided")}</p>
-          ${snapshot.location ? `<p style="margin:0 0 10px"><strong>Job location:</strong> ${escapeHtmlMarkup(snapshot.location)}</p>` : ""}
+          ${snapshot.jobAddress ? `<p style="margin:0 0 10px"><strong>Job address:</strong> ${escapeHtmlMarkup(snapshot.jobAddress)}</p>` : ""}
+          ${snapshot.phone ? `<p style="margin:0 0 10px"><strong>Phone:</strong> ${escapeHtmlMarkup(snapshot.phone)}</p>` : ""}
           ${snapshot.workDate ? `<p style="margin:0 0 10px"><strong>Work date:</strong> ${escapeHtmlMarkup(snapshot.workDate)}</p>` : ""}
           ${
             snapshot.documentType === "estimate" && snapshot.validUntil
@@ -2757,7 +2764,13 @@ export function buildMetalworksEstimateEmail(lead = null, replyTo = "") {
             ? `<p style="margin:0 0 12px">Our project terms are on the second page of the attached PDF. Please review them before approving.</p>`
             : ""
         }
-        <p style="margin:0 0 18px">To move forward, reply to this email or call/text <strong>${escapeHtmlMarkup(METALWORKS_CONTACT_PHONE_DISPLAY)}</strong>.</p>
+        ${
+          approvalUrl
+            ? `<div style="text-align:center;margin:22px 0 10px"><a href="${escapeHtmlMarkup(approvalUrl)}" style="display:inline-block;background:#15803d;color:#ffffff;font-size:18px;font-weight:bold;text-decoration:none;padding:15px 34px;border-radius:10px">Approve Estimate</a></div>
+        <p style="margin:0 0 18px;text-align:center;color:#66717a;font-size:13px">Approving accepts this estimate and our project terms.</p>`
+            : ""
+        }
+        <p style="margin:0 0 18px">${approvalUrl ? "Questions? Reply" : "To move forward, reply"} reply to this email or call/text <strong>${escapeHtmlMarkup(METALWORKS_CONTACT_PHONE_DISPLAY)}</strong>.</p>
         <p style="margin:0;color:#66717a">
           Chicago Metal Works &amp; Fencing<br />
           ${escapeHtmlMarkup(METALWORKS_CONTACT_PHONE_DISPLAY)}<br />
@@ -3250,6 +3263,15 @@ function buildMetalworksPushCopy({
       body: callbackLabel
         ? `${fullName} asked for ${callbackLabel}.`
         : `${fullName} asked for a callback about ${projectType}.`,
+    };
+  }
+
+  if (alertType === "estimate_approved") {
+    const amount = Number(lead?.estimateAmount || 0);
+    const total = amount > 0 ? "$" + amount.toLocaleString("en-US", { maximumFractionDigits: 2 }) : "";
+    return {
+      title: "✅ Estimado aprobado",
+      body: `${fullName} aprobó el estimado${total ? " de " + total : ""} (${projectType}). Llámale para agendar.`,
     };
   }
 
@@ -7658,6 +7680,7 @@ function cleanLead(doc = null, { includeConversation = false } = {}) {
     googleCalendarSyncStatus: doc.googleCalendarSyncStatus || "",
     googleCalendarSyncError: doc.googleCalendarSyncError || "",
     estimateSentAt: doc.estimateSentAt ? new Date(doc.estimateSentAt).toISOString() : "",
+    estimateApprovedAt: doc.estimateApprovedAt ? new Date(doc.estimateApprovedAt).toISOString() : "",
     estimateSentTo: doc.estimateSentTo || "",
     soldAt: doc.soldAt ? new Date(doc.soldAt).toISOString() : "",
     pageTitle: doc.pageTitle || "",
@@ -9055,6 +9078,8 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     googleCalendarSyncError: String,
     estimateSentAt: Date,
     estimateSentTo: String,
+    // When the customer pressed "Approve Estimate" in the estimate email.
+    estimateApprovedAt: Date,
     soldAt: Date,
     sourceType: { type: String, default: "website_form", index: true },
     sourceExternalId: { type: String, index: true },
@@ -13945,6 +13970,16 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
   });
 
   const documentDelivery = createChicagoDocumentDelivery({ mongoose });
+  const estimateApproval = registerMetalworksEstimateApproval(app, {
+    mongoose,
+    leads: MetalworksLead,
+    appendActivity,
+    // Every phone and browser with CRM alerts on hears when a customer approves an estimate.
+    notifyTeam: async ({ leadId }) => {
+      const lead = await MetalworksLead.findById(leadId).lean();
+      if (lead) await sendMetalworksPushAlert({ lead, alertType: "estimate_approved" });
+    },
+  });
   const metalworksMediaStore = createMetalworksMediaStore();
   const leadOperationHandlers = registerMetalworksCrmLeadOperationRoutes(app, {
     mediaStore: metalworksMediaStore,
@@ -13983,11 +14018,23 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     formatDateTimeLabel,
     buildMetalworksClientDocumentSnapshot,
     requestMetalworksResponse,
-    sendMetalworksEstimateEmail: (lead, snapshot) => documentDelivery.send({
-      leadId: lead._id,
-      snapshot,
-      message: buildMetalworksEstimateEmail(lead),
-    }),
+    // Estimates carry an "Approve Estimate" button; invoices do not.
+    sendMetalworksEstimateEmail: async (lead, snapshot) => {
+      const link = snapshot.documentType === "estimate"
+        ? await estimateApproval.createLink({
+            leadId: lead._id,
+            snapshot,
+            validUntilDay: lead.estimateValidUntil ? new Date(lead.estimateValidUntil).toISOString().slice(0, 10) : "",
+          })
+        : null;
+      const delivery = await documentDelivery.send({
+        leadId: lead._id,
+        snapshot,
+        message: buildMetalworksEstimateEmail(lead, "", { approvalUrl: link?.url || "" }),
+      });
+      if (link && delivery.delivered && !delivery.alreadySent) await estimateApproval.markSent(link.id);
+      return delivery;
+    },
     labelStatus,
     labelAppointmentType,
     labelAppointmentStatus,

@@ -5555,11 +5555,8 @@ async function handleSendEstimate() {
   }
 
   const missing = [
-    !snapshot.fullName && "nombre",
-    snapshot.phoneDisplay.replace(/\D/g, "").length < 10 && "teléfono",
     !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(snapshot.email) && "correo",
     !snapshot.projectType && "tipo de trabajo",
-    !snapshot.location && "dirección o ubicación",
     !snapshot.description && "descripción para el cliente",
     !snapshot.total && "total",
   ].filter(Boolean);
