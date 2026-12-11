@@ -13,6 +13,7 @@ import { registerMetalworksCrmLeadRoutes } from "./metalworks-crm/lead-routes.js
 import { registerMetalworksCrmLeadOperationRoutes } from "./metalworks-crm/lead-operation-routes.js";
 import { registerMetalworksMessaging } from "./metalworks-crm/messaging.js";
 import { registerMetalworksCustomerSms } from "./metalworks-crm/customer-sms.js";
+import { registerMetalworksCustomerCalls } from "./metalworks-crm/customer-calls.js";
 import { CHICAGO_DOCUMENT_EMAIL } from "./metalworks-crm/client-document.js";
 import { createChicagoDocumentDelivery } from "./metalworks-crm/client-document-mail.js";
 import {
@@ -9747,15 +9748,17 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     getTodayRange: (now) => getMetalworksJobMapWindow("today", now),
   });
 
-  registerMetalworksCustomerSms(app, {
-    mongoose,
-    leads: MetalworksLead,
-    requireAuth,
-    validate: validateMessageWebhook,
+  const customerLineDependencies = {
+    mongoose, leads: MetalworksLead, requireAuth, validate: validateMessageWebhook,
     findOpenLead(phone, now, session) {
       return MetalworksLead.findOne(buildOpenLeadByPhoneQuery(phone, { now }))
         .sort({ updatedAt: -1, _id: -1 }).select("_id").session(session).lean();
     },
+  };
+  registerMetalworksCustomerSms(app, customerLineDependencies);
+  registerMetalworksCustomerCalls(app, {
+    ...customerLineDependencies,
+    appendActivity, requestSummary: requestMetalworksResponse, extractResponseText: extractAssistantResponseText,
   });
 
   app.get(METALWORKS_RECOVERY_PATH, (_req, res) => {

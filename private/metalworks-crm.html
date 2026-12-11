@@ -733,6 +733,13 @@ Customer: 60632..."
             </section>
 
             <section class="crm-detail-view" data-crm-detail-view="conversation" hidden>
+              <section class="crm-composer-card crm-live-chat-panel" data-crm-customer-calls hidden>
+                <div class="crm-composer-head">
+                  <h3>Llamadas del negocio</h3>
+                  <button type="button" class="crm-secondary-button" data-crm-customer-call-refresh>Actualizar llamadas</button>
+                </div>
+                <div class="crm-conversation-thread" data-crm-customer-call-history></div>
+              </section>
               <section class="crm-composer-card crm-live-chat-panel" data-crm-customer-sms>
                 <div class="crm-composer-head">
                   <div>
@@ -1021,7 +1028,7 @@ Customer: 60632..."
       </details>
     </div>
 
-    <script src="/metalworks-crm/app.js?v=20261211-customer-sms"></script>
+    <script src="/metalworks-crm/app.js?v=20261211-customer-calls"></script>
     <script src="/metalworks-crm/api-keys.js?v=20261210.2"></script>
   </body>
 </html>
