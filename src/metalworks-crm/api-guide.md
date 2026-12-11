@@ -1,0 +1,106 @@
+# API del CRM de Chicago Metal Works — guía para asistentes
+
+Esta API es para el asistente digital de cada persona del equipo. Con ella el asistente ve y trabaja los leads sin usar la pantalla.
+
+## Reglas para el asistente
+
+1. **Nunca muestres ni repitas la clave.** Guárdala en el almacenamiento seguro del asistente.
+2. **Confirma con la persona antes de cambiar algo importante**: estado Ganado o Perdido, montos, o mandar un documento al cliente.
+3. **Mandar un estimado o factura siempre va en dos pasos**: primero la vista previa, después el envío con el bloque `confirm` de esa vista previa, sin cambiarlo. Antes del segundo paso, dile a la persona a quién va, qué documento es y por cuánto. Revisa la respuesta: solo se envió si contesta `delivered: true`.
+4. **Antes de crear un lead, busca si ya existe** (`GET /leads?q=...`). Si la API contesta `possible_duplicate`, enséñale el lead que ya existe a la persona. No mandes `allowDuplicate: true` sin su permiso.
+5. **Usa siempre el `id` del lead**, no el nombre, para leer o cambiar. Para hablar con la persona, usa el nombre y el `shortId`.
+6. **Mira `as_of`** en cada respuesta: es la hora exacta en que se leyeron los datos.
+7. **Las horas van en hora de Chicago**: `2026-12-11T15:00`. Si mandas zona, usa el formato completo: `2026-12-11T21:00:00Z`. No mandes solo la fecha.
+8. **Para crear leads y notas, manda un `Idempotency-Key` distinto por acción** (por ejemplo, un UUID). Si se repite la petición, no se duplica. Los envíos de documentos no lo necesitan: cada vista previa sirve una sola vez, y el mismo documento no se manda dos veces.
+9. **No hay forma de borrar leads por la API.** Si la persona lo pide, dile que lo haga desde el CRM.
+10. **WhatsApp no se usa con clientes.** Los canales con clientes son llamada, texto y correo.
+11. **`balance` no es una deuda confirmada.** Es el total menos lo que el equipo anotó como cobrado (`amountCollected`). Si el cobro no se anotó, el saldo sale de más. Antes de decirle a alguien que un cliente debe, confírmalo con la persona.
+
+## Cómo conectarse
+
+- Dirección base: `https://totalelitecoaching.com/api/metalworks-crm/v1`
+- Encabezado: `Authorization: Bearer cmw_...`
+- Mandar y recibir JSON (`Content-Type: application/json`).
+- Límite: 120 peticiones por minuto por clave.
+- Cada cambio queda en el historial del lead con la cuenta de la persona y el nombre de la clave.
+
+### Errores
+
+En JSON: `{ "error": "explicación", "code": "codigo" }`. Muchas veces también traen `field`, el campo que falló.
+
+- `400`: el CRM rechazó un dato (por ejemplo: lo cobrado es mayor que el total, o el documento no está completo). Lee `error`.
+- `401`: clave inválida o revocada, la persona ya no tiene acceso, o cambió su contraseña (`api_key_password_changed`: hay que crear una clave nueva).
+- `403`: la clave solo sirve en `/v1/`.
+- `404`: no existe ese lead o esa ruta.
+- `409`: posible duplicado, el documento cambió desde la vista previa, o el seguimiento está en Google Calendar.
+- `428`: falta una vista previa reciente para mandar el documento.
+- `502`: el documento no se pudo enviar (`not_delivered`).
+- `422`: dato inválido. `field` dice cuál; `allowed` dice los valores permitidos.
+- `429`: demasiadas peticiones; espera lo que diga `Retry-After`.
+
+## Operaciones
+
+### Quién soy
+`GET /me` — tu cuenta, el equipo (los nombres que valen para «asignado»), los estados y la zona horaria.
+
+### Leads
+`GET /leads` — lista paginada. Filtros, todos opcionales:
+- `status=new,contacted`: estados `new`, `contacted`, `quoted`, `booked`, `won`, `lost` y `archived`. Sin `status` solo salen los abiertos; `include_closed=true` incluye todos.
+- `created_today=true`, o `created_from=2026-12-01&created_to=2026-12-10` (días de Chicago).
+- `overdue=true`: seguimientos vencidos.
+- `assigned_to=Rigo`.
+- `service=gate`: busca en el tipo de trabajo.
+- `source=thumbtack`: `thumbtack`, `search_kings_google_ads`, `google_ads`, `atlas_commercial_outreach`, `assistant_organic`, `prospector`, `website`, `manual` u `other`.
+- `q=texto`: nombre, teléfono, correo, dirección o tipo de trabajo.
+- `sort=createdAt|updatedAt|nextActionAt`, `limit` (máximo 100) y `offset`. Con `sort=nextActionAt` solo salen los que tienen seguimiento, del más próximo al más lejano.
+
+La respuesta trae `total`, `limit`, `offset` y `leads[]`. Cada lead resumido trae `id`, `shortId`, contacto, estado, fuente, `assignedTo`, siguiente acción, `estimateAmount`, `amountCollected`, `balance` y fechas.
+
+`GET /leads/{id}` — ficha completa: datos, conversación, fotos (`assets[].downloadUrl`, con la misma clave) y los últimos 80 eventos.
+
+`POST /leads` — crear. Hace falta `phone` o `email`. Campos: `fullName`, `phone`, `email`, `projectType`, `location`, `details`, `status` (abierto), `source`, `assignedTo` y `nextAction`. Si ya hay un lead abierto con ese teléfono o correo, contesta `409 possible_duplicate` con el lead existente. Para crearlo de todos modos (solo con permiso de la persona), manda `allowDuplicate: true`.
+
+`PATCH /leads/{id}` — cambiar campos. Solo manda los que cambian. Contesta con el lead ya actualizado.
+- Contacto: `fullName`, `phone`, `email`, `projectType`, `location` y `details`.
+- Estado: `status`.
+- Seguimiento: `nextAction`, `nextActionAt`, `assignedTo`, `appointmentType` (`callback`, `estimate_visit`, `job`…), `appointmentStatus`, `appointmentDurationMinutes`, `nextActionReminderOffsets`, `bestContactDay` y `bestContactTime`.
+- Documento: `documentType` (`estimate` o `invoice`), `clientDocumentDescription`, `clientDocumentWorkDate` (AAAA-MM-DD), `estimateValidUntil` (AAAA-MM-DD) y `clientDocumentWarranty`.
+- Montos:
+  - `total` (o `estimateAmount`);
+  - `amountCollected`: lo que ya se cobró;
+  - partidas: `estimateMaterialsCost`, `estimateLaborCost`, `estimateCoatingCost` y `estimateMiscCost`;
+  - `estimateDiscount`.
+
+  Si mandas partidas y total juntos, las partidas menos el descuento tienen que dar el total.
+- `note`: agrega una nota junto con el cambio (hasta 600 caracteres).
+
+Si el seguimiento está en Google Calendar, no se puede borrar `nextActionAt`: contesta `409 calendar_event`.
+
+Cualquier otro campo contesta `422 unknown_fields`.
+
+`POST /leads/{id}/notes` — `{ "text": "..." }`, hasta 1,200 caracteres. Una nota más larga se rechaza.
+
+`GET /leads/{id}/timeline?limit=50&before=<fecha ISO>` — historial con quién hizo cada cosa: `actor`, `via` (`api`, `crm` o `sistema`) y `apiKeyLabel`.
+
+### Seguimientos
+`POST /leads/{id}/followup` — `{ "nextActionAt": "2026-12-11T15:00", "nextAction": "Llamar para confirmar medidas", "assignedTo": "Rigo" }`. Sirve para programar y también para posponer.
+
+Marcar como hecho: `{ "done": true, "note": "..." }`. No funciona si el seguimiento está en Google Calendar; en ese caso cambia el estado o reprograma.
+
+`GET /agenda?assigned_to=Rigo` — seguimientos agrupados en `overdue`, `today`, `tomorrow`, `this_week` y `upcoming`, más los eventos de agenda de los próximos 30 días.
+
+### Estimados y facturas
+1. Llena los datos con `PATCH /leads/{id}` (`documentType`, descripción, `total`…).
+2. `GET /leads/{id}/document` — vista previa: tipo, destinatario, total, cobrado, saldo, si está listo, qué falta, y el bloque `confirm` con su `previewToken`. El token dura 15 minutos y sirve una sola vez.
+3. Enséñale la vista previa a la persona y espera su sí.
+4. `POST /leads/{id}/document/send` con `{ "confirm": <el bloque confirm sin cambios> }`.
+   - Sin vista previa reciente, contesta `428`.
+   - Si algo cambió desde la vista previa, contesta `409` y hay que volver al paso 2.
+   - Si el correo no salió, contesta `502 not_delivered`.
+   - Si el mismo documento ya se había enviado, no se manda dos veces.
+
+### Métricas
+`GET /metrics?from=2026-12-01&to=2026-12-10` — días de Chicago, hasta 366 días; sin fechas, los últimos 30 días. La respuesta trae `definitions` con lo que cuenta cada número. Usa esas definiciones cuando le expliques los números a la persona.
+
+### Claves
+Las claves se crean y se revocan en el CRM: **More → Claves de API**. Para crear una hay que escribir la contraseña del CRM. Cada persona ve solo las suyas. La clave completa se muestra una sola vez. Si la persona cambia su contraseña, sus claves dejan de servir.

@@ -61,7 +61,7 @@ export function registerMetalworksCrmLeadOperationRoutes(app, dependencies) {
     sendWebsiteLiveChatReplyPushAlert,
   } = dependencies;
 
-  app.get("/api/metalworks-crm/leads/:leadId", async (req, res) => {
+  const handleLeadDetail = async (req, res) => {
     const auth = await requireAuth(req, res);
 
     if (!auth) {
@@ -98,9 +98,10 @@ export function registerMetalworksCrmLeadOperationRoutes(app, dependencies) {
       console.error("Error loading Metal Works lead detail:", error.message);
       respondError(res, 500, "No pude cargar ese lead.");
     }
-  });
+  };
+  app.get("/api/metalworks-crm/leads/:leadId", handleLeadDetail);
 
-  app.patch("/api/metalworks-crm/leads/:leadId", async (req, res) => {
+  const handleLeadPatch = async (req, res) => {
     const auth = await requireAuth(req, res);
 
     if (!auth) {
@@ -754,7 +755,8 @@ export function registerMetalworksCrmLeadOperationRoutes(app, dependencies) {
       console.error("Error updating Metal Works lead:", error.message);
       respondError(res, 500, "No pude guardar ese lead.");
     }
-  });
+  };
+  app.patch("/api/metalworks-crm/leads/:leadId", handleLeadPatch);
 
   app.delete("/api/metalworks-crm/leads/:leadId", async (req, res) => {
     const auth = await requireAuth(req, res);
@@ -1020,7 +1022,7 @@ export function registerMetalworksCrmLeadOperationRoutes(app, dependencies) {
     }
   });
 
-  app.get("/api/metalworks-crm/assets/:assetId/content", async (req, res) => {
+  const handleAssetContent = async (req, res) => {
     const auth = await requireAuth(req, res);
 
     if (!auth) {
@@ -1056,7 +1058,8 @@ export function registerMetalworksCrmLeadOperationRoutes(app, dependencies) {
       console.error("Error loading Metal Works asset:", error.message);
       respondError(res, 500, "No pude cargar esa foto.");
     }
-  });
+  };
+  app.get("/api/metalworks-crm/assets/:assetId/content", handleAssetContent);
 
   app.post("/api/metalworks-crm/leads/:leadId/prepare-document", async (req, res) => {
     const auth = await requireAuth(req, res);
@@ -1077,7 +1080,7 @@ export function registerMetalworksCrmLeadOperationRoutes(app, dependencies) {
     }
   });
 
-  app.post("/api/metalworks-crm/leads/:leadId/send-estimate", async (req, res) => {
+  const handleSendDocument = async (req, res) => {
     const auth = await requireAuth(req, res);
 
     if (!auth) {
@@ -1175,6 +1178,8 @@ export function registerMetalworksCrmLeadOperationRoutes(app, dependencies) {
       console.error("Error sending Metal Works estimate:", error.message);
       respondError(res, 500, "No pude enviar ese documento.");
     }
-  });
+  };
+  app.post("/api/metalworks-crm/leads/:leadId/send-estimate", handleSendDocument);
 
+  return { handleLeadDetail, handleLeadPatch, handleAssetContent, handleSendDocument };
 }

@@ -3529,3 +3529,29 @@ body.is-job-map-fullscreen-fallback {
     padding-left: 14px;
   }
 }
+
+.crm-api-key-token {
+  display: block;
+  margin: 12px 0;
+  padding: 12px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.25);
+  font-size: 0.9rem;
+  word-break: break-all;
+  user-select: all;
+}
+
+.crm-api-key-card {
+  padding: 12px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 12px;
+}
+
+.crm-api-key-card p {
+  margin: 4px 0 8px;
+  opacity: 0.8;
+}
+
+.crm-api-key-card + .crm-api-key-card {
+  margin-top: 10px;
+}

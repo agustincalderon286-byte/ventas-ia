@@ -12,7 +12,7 @@
     <link rel="manifest" href="/metalworks-crm/crm.webmanifest" />
     <link rel="icon" href="/metalworks-crm/crm-icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/metalworks-crm/crm-icon-180.png" />
-    <link rel="stylesheet" href="/metalworks-crm/styles.css?v=20261210.1" />
+    <link rel="stylesheet" href="/metalworks-crm/styles.css?v=20261210.2" />
   </head>
   <body class="crm-app-page" data-crm-skin="executive-steel">
     <div class="crm-shell">
@@ -213,6 +213,50 @@
 
         <div class="crm-prospector-user-list" data-crm-prospector-list></div>
         <p class="crm-form-result" data-crm-prospector-feedback></p>
+      </section>
+
+      <section class="crm-panel crm-api-keys" data-crm-api-keys data-crm-mobile-pane-target="more">
+        <div class="crm-panel-head crm-panel-head-stack">
+          <div>
+            <p class="crm-eyebrow">Asistente digital</p>
+            <h2>Claves de API</h2>
+            <p>
+              Cada persona crea su propia clave y se la da a su asistente. Todo lo que haga el asistente queda en el
+              historial con tu nombre y el nombre de la clave. La clave completa se muestra una sola vez.
+            </p>
+          </div>
+        </div>
+
+        <form class="crm-prospector-admin-form" data-crm-api-key-form>
+          <label class="crm-field-full">
+            <span>Nombre de la clave</span>
+            <input type="text" name="label" maxlength="60" placeholder="Asistente de Rigo" required />
+          </label>
+          <label class="crm-field-full">
+            <span>Tu contraseña del CRM</span>
+            <input type="password" name="password" autocomplete="current-password" required />
+          </label>
+          <div class="crm-form-actions crm-field-full">
+            <button type="submit" class="crm-primary-button">Crear clave</button>
+          </div>
+        </form>
+
+        <section class="crm-upload-panel" data-crm-api-key-new hidden>
+          <div class="crm-upload-panel-head">
+            <div>
+              <strong>Tu clave nueva</strong>
+              <p>Cópiala ahora y pégala en el lugar seguro de tu asistente. No se vuelve a mostrar.</p>
+            </div>
+          </div>
+          <code class="crm-api-key-token" data-crm-api-key-token></code>
+          <div class="crm-card-actions">
+            <button type="button" class="crm-card-action" data-crm-api-key-copy>Copiar clave</button>
+            <button type="button" class="crm-card-action" data-crm-api-key-copy-setup>Copiar instrucciones para el asistente</button>
+          </div>
+        </section>
+
+        <div class="crm-note-list" data-crm-api-key-list></div>
+        <p class="crm-form-result" data-crm-api-key-feedback></p>
       </section>
 
       <section class="crm-toolbar" data-crm-mobile-pane-target="inbox">
@@ -915,5 +959,6 @@ Customer: 60632..."
     </div>
 
     <script src="/metalworks-crm/app.js?v=client-documents-2"></script>
+    <script src="/metalworks-crm/api-keys.js?v=20261210.2"></script>
   </body>
 </html>

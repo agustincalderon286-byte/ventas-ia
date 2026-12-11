@@ -20,6 +20,13 @@ import {
   registerMetalworksAdminRecovery,
 } from "./metalworks-crm/password-recovery.js";
 import { registerMetalworksSearchKingsRoutes } from "./metalworks-crm/searchkings-routes.js";
+import {
+  authenticateMetalworksApiKey,
+  createMetalworksApiRateLimiter,
+  getMetalworksApiKeyModel,
+  requestUsesBearerToken,
+} from "./metalworks-crm/api-keys.js";
+import { registerMetalworksCrmApiRoutes } from "./metalworks-crm/api-routes.js";
 
 const METALWORKS_CRM_SESSION_COOKIE = "cmwf_crm_session";
 const METALWORKS_CRM_SESSION_DAYS = 30;
@@ -9220,6 +9227,8 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
   const MetalworksExternalLeadLock =
     mongoose.models.MetalworksExternalLeadLock ||
     mongoose.model("MetalworksExternalLeadLock", metalworksExternalLeadLockSchema);
+  const MetalworksCrmApiKey = getMetalworksApiKeyModel(mongoose);
+  const metalworksApiRateLimiter = createMetalworksApiRateLimiter();
 
   function setSessionCookie(res, req, token) {
     res.cookie(METALWORKS_CRM_SESSION_COOKIE, token, {
@@ -9388,6 +9397,41 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     }
 
     let auth;
+
+    // A personal API key (Authorization: Bearer cmw_...) acts as its owner, only on /v1/.
+    if (requestUsesBearerToken(req)) {
+      // API routes that reuse a CRM handler check the key twice; count the request once.
+      if (req.metalworksApiAuth) {
+        return req.metalworksApiAuth;
+      }
+
+      try {
+        const result = await authenticateMetalworksApiKey({
+          req,
+          ApiKey: MetalworksCrmApiKey,
+          getAllowedEmails,
+          normalizeEmail,
+          getCredentialVersion: async (email) => (await getManagedCredentials(email))?.credentialVersion || "",
+          rateLimiter: metalworksApiRateLimiter,
+        });
+
+        if (!result.ok) {
+          if (result.retryAfterSeconds) {
+            res.set("Retry-After", String(result.retryAfterSeconds));
+          }
+          res.status(result.status).json({ error: result.error, code: result.code });
+          return null;
+        }
+
+        req.metalworksApiKey = { id: result.auth.apiKeyId, label: result.auth.apiKeyLabel };
+        req.metalworksApiAuth = result.auth;
+        return result.auth;
+      } catch (error) {
+        console.error("Error checking Metal Works API key:", error.message);
+        res.status(503).json({ error: "No pude verificar la clave API. Intenta de nuevo.", code: "server_error" });
+        return null;
+      }
+    }
 
     // Most routes await this helper outside their own try/catch; a rejected promise here
     // (e.g. a MongoDB blip) would be unhandled and could take the whole process down.
@@ -10296,7 +10340,10 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
         externalEventKey: safeExternalEventKey,
         title: title || formatActivityTitle(activityType),
         body: cleanText(body || "", 1200),
-        meta,
+        // Changes made with a personal API key say which key (which assistant) made them.
+        meta: req?.metalworksApiKey
+          ? { ...(meta || {}), via: "api", apiKeyId: req.metalworksApiKey.id, apiKeyLabel: req.metalworksApiKey.label }
+          : meta,
         pagePath: cleanText(pagePath || "", 240),
         pageUrl: cleanText(pageUrl || "", 500),
         ipAddress: req ? cleanText(getClientIp(req), 120) : "",
@@ -13715,7 +13762,7 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
   });
 
   const documentDelivery = createChicagoDocumentDelivery({ mongoose });
-  registerMetalworksCrmLeadOperationRoutes(app, {
+  const leadOperationHandlers = registerMetalworksCrmLeadOperationRoutes(app, {
     METALWORKS_CALLBACK_TIME_ZONE,
     METALWORKS_ASSISTANT_PLACEHOLDER_NAME,
     METALWORKS_WEBSITE_CHAT_SOURCE_TYPE,
@@ -13777,6 +13824,48 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     appendActivity,
     listLeadAssets,
     sendWebsiteLiveChatReplyPushAlert,
+  });
+
+  registerMetalworksCrmApiRoutes(app, {
+    requireAuth,
+    mongoose,
+    MetalworksLead,
+    MetalworksLeadActivity,
+    MetalworksAgendaEvent,
+    MetalworksCrmApiKey,
+    cleanLead,
+    cleanActivity,
+    cleanAgendaEvent,
+    appendActivity,
+    cleanText,
+    normalizePhone,
+    normalizeEmail,
+    normalizeStatus,
+    labelStatus,
+    normalizeLeadSourceGroup,
+    getSourceGroupOverrideFields,
+    labelLeadSourceGroup,
+    getLeadSourceGroup,
+    parseCrmDatetimeInput,
+    getAllowedEmails,
+    getMetalworksCrmProfile,
+    getMetalworksAgendaBucket,
+    buildMetalworksClientDocumentSnapshot,
+    // Creating a key asks for the password again, with the same lockout as signing in.
+    verifyPasswordForApiKey: async (req, email, password) => {
+      const throttle = getCrmLoginThrottle(req, email);
+      if (throttle.blocked) return { blocked: true, retryAfterSeconds: throttle.retryAfterSeconds };
+      const credentials = password ? await verifyMetalworksCrmPassword(email, password) : null;
+      if (!credentials) {
+        const failed = recordCrmLoginFailure(req, email);
+        return failed.blocked ? { blocked: true, retryAfterSeconds: failed.retryAfterSeconds } : null;
+      }
+      return credentials;
+    },
+    statusOptions: METALWORKS_CRM_STATUS_OPTIONS,
+    closedStatuses: METALWORKS_CLOSED_LEAD_STATUSES,
+    timeZone: METALWORKS_CALLBACK_TIME_ZONE,
+    handlers: leadOperationHandlers,
   });
 
   app.post("/api/public/metalworks/leads", async (req, res) => {
