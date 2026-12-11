@@ -6,7 +6,7 @@ import { buildChicagoDocumentPdf } from "../src/metalworks-crm/client-document-p
 import { createChicagoDocumentDelivery } from "../src/metalworks-crm/client-document-mail.js";
 
 const customer = {
-  fullName: "María López", email: "client@example.test", location: "123 Sample Avenue, Chicago",
+  fullName: "María López", phoneDisplay: "(312) 555-0100", email: "client@example.test", location: "123 Sample Avenue, Chicago",
   projectType: "Steel gate repair", clientDocumentDescription: "Repair the frame and reweld the hinges.",
   estimateAmount: 625, invoiceDepositAmount: 125,
 };
@@ -29,7 +29,7 @@ test("dictation completes the client document without replacing unrelated or pri
       }) } };
     },
   });
-  assert.deepEqual(first.missing, ["correo del cliente", "dirección o ubicación del trabajo"]);
+  assert.deepEqual(first.missing, ["teléfono del cliente", "correo del cliente", "dirección o ubicación del trabajo"]);
   assert.equal(first.ready, false);
   assert.equal(first.updates.estimateAmount, 625);
   assert.equal(first.updates.privateNotes, undefined);
@@ -37,6 +37,10 @@ test("dictation completes the client document without replacing unrelated or pri
   const resolved = { ...customer, ...first.updates };
   assert.equal(validateChicagoDocument({ toObject: () => resolved }).ready, true);
   assert.match(validateChicagoDocument({ ...resolved, invoiceDepositAmount: 900 }).issues[0], /superar/);
+  // Every document carries the customer's phone: a stored lead phone counts, a short number does not.
+  const { phoneDisplay, ...withoutPhone } = resolved;
+  assert.equal(validateChicagoDocument({ ...withoutPhone, phone: "+13125550100" }).ready, true);
+  assert.deepEqual(validateChicagoDocument({ ...withoutPhone, phoneDisplay: "555-0100" }).missing, ["teléfono del cliente"]);
 });
 
 test("PDF attachment can be reopened and long customer scopes fit across pages", async () => {

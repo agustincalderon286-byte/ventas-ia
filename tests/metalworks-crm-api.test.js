@@ -145,6 +145,7 @@ function registerWithFakes(overrides = {}) {
   const lead = {
     _id: "64b000000000000000000001",
     fullName: "Test Client",
+    phone: "+13125550100",
     email: "client@example.test",
     projectType: "Gate repair",
     location: "Chicago",

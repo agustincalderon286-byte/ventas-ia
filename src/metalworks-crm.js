@@ -2491,10 +2491,21 @@ export function buildMetalworksClientDocumentSnapshot(lead = null) {
   const balanceDue = totalAmount > 0 ? formatMoneyLabel(balanceDueAmount) : "";
   const soldAt = lead?.soldAt ? new Date(lead.soldAt) : null;
   const location = cleanText(lead?.location || lead?.addressLine || "", 160);
+  // The full job address when the lead has street, city and ZIP; otherwise what was written as the location.
+  const street = cleanText(lead?.addressLine || "", 160);
+  const addressParts = [street];
+  for (const part of [lead?.city, lead?.zipCode]) {
+    const clean = cleanText(part || "", 60);
+    if (clean && !street.toLowerCase().includes(clean.toLowerCase())) addressParts.push(clean);
+  }
+  const jobAddress = street ? addressParts.filter(Boolean).join(", ") : location;
   const phone = cleanText(lead?.phoneDisplay || lead?.phone || "", 40);
   const email = normalizeEmail(lead?.email || "");
+  const reference = lead?._id ? "CMW-" + String(lead._id).slice(-6).toUpperCase() : "";
 
   return {
+    reference,
+    jobAddress,
     fullName,
     firstName,
     documentType,

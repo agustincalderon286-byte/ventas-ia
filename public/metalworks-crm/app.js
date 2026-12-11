@@ -5456,7 +5456,7 @@ async function handleDeleteLead() {
 }
 
 const documentDraftFields = [
-  "clientDocumentType", "fullName", "email", "projectType", "location", "clientDocumentDescription",
+  "clientDocumentType", "fullName", "phoneDisplay", "email", "projectType", "location", "clientDocumentDescription",
   "estimateAmount", "invoiceDepositAmount", "clientDocumentWorkDate", "estimateValidUntil", "clientDocumentWarranty",
 ];
 let sendingDocument = false;
@@ -5556,6 +5556,7 @@ async function handleSendEstimate() {
 
   const missing = [
     !snapshot.fullName && "nombre",
+    snapshot.phoneDisplay.replace(/\D/g, "").length < 10 && "teléfono",
     !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(snapshot.email) && "correo",
     !snapshot.projectType && "tipo de trabajo",
     !snapshot.location && "dirección o ubicación",

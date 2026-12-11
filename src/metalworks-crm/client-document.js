@@ -1,7 +1,16 @@
 export const CHICAGO_DOCUMENT_EMAIL = "info@cmwnf.com";
+// The business details printed on every estimate and invoice.
+export const CHICAGO_DOCUMENT_COMPANY = {
+  name: "Chicago Metal Works & Fencing",
+  owner: "Rigoberto Calderón",
+  phone: "(708) 731-6762",
+  email: "info@cmwnf.com",
+  website: "chicagometalworksandfencing.com",
+};
 const FIELDS = {
   clientDocumentType: { label: "tipo de documento", enum: ["estimate", "invoice"] },
   fullName: { label: "nombre del cliente", limit: 120 },
+  phoneDisplay: { label: "teléfono del cliente", limit: 40 },
   email: { label: "correo del cliente", limit: 254 },
   projectType: { label: "tipo de trabajo", limit: 120 },
   location: { label: "dirección o ubicación del trabajo", limit: 160 },
@@ -12,7 +21,7 @@ const FIELDS = {
   estimateValidUntil: { label: "vigencia del estimado", date: true },
   clientDocumentWarranty: { label: "garantía para el cliente", limit: 2400 },
 };
-const required = ["fullName", "email", "projectType", "location", "clientDocumentDescription", "estimateAmount"];
+const required = ["fullName", "phoneDisplay", "email", "projectType", "location", "clientDocumentDescription", "estimateAmount"];
 const emailAddress = /[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9]+(?:[.-][a-z0-9]+)*\.[a-z0-9]+/gi;
 const emailPattern = new RegExp(`^(?:${emailAddress.source})$`, "i");
 const cleaned = (value, limit) => typeof value === "string" ? value.trim().slice(0, limit) : "";
@@ -42,9 +51,11 @@ export function validateChicagoDocument(lead) {
   const source = typeof lead?.toObject === "function" ? lead.toObject() : lead;
   const fields = allowedDocumentFields({
     ...source, location: cleaned(source?.location, 160) || cleaned(source?.addressLine, 160),
+    phoneDisplay: cleaned(source?.phoneDisplay, 40) || cleaned(source?.phone, 40),
   });
   const missing = required.filter((field) => !fields[field] ||
-    (field === "email" && !emailPattern.test(fields[field]))).map((field) => FIELDS[field].label);
+    (field === "email" && !emailPattern.test(fields[field])) ||
+    (field === "phoneDisplay" && fields[field].replace(/\D/g, "").length < 10)).map((field) => FIELDS[field].label);
   const issues = [];
   if ((fields.invoiceDepositAmount || 0) > (fields.estimateAmount || 0)) {
     issues.push("El importe cobrado no puede superar el total.");

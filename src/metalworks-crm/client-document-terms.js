@@ -50,5 +50,4 @@ export const CHICAGO_ESTIMATE_TERMS = {
         "these terms, reviewed the scope of work, and agree to them.",
     },
   ],
-  signatureLines: ["Customer name", "Signature", "Date"],
 };
