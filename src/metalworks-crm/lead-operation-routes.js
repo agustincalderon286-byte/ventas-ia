@@ -1,3 +1,5 @@
+import { prepareChicagoDocument, validateChicagoDocument } from "./client-document.js";
+
 export function registerMetalworksCrmLeadOperationRoutes(app, dependencies) {
   const {
     METALWORKS_CALLBACK_TIME_ZONE,
@@ -34,6 +36,7 @@ export function registerMetalworksCrmLeadOperationRoutes(app, dependencies) {
     formatMoneyLabel,
     formatDateTimeLabel,
     buildMetalworksClientDocumentSnapshot,
+    requestMetalworksResponse,
     sendMetalworksEstimateEmail,
     labelStatus,
     labelAppointmentType,
@@ -1055,6 +1058,25 @@ export function registerMetalworksCrmLeadOperationRoutes(app, dependencies) {
     }
   });
 
+  app.post("/api/metalworks-crm/leads/:leadId/prepare-document", async (req, res) => {
+    const auth = await requireAuth(req, res);
+    if (!auth) return;
+    const leadId = String(req.params?.leadId || "").trim();
+    if (!mongoose.Types.ObjectId.isValid(leadId)) return respondError(res, 400, "Lead inválido.");
+    const transcript = cleanMultilineText(req.body?.transcript || "", 4000);
+    if (!transcript) return respondError(res, 400, "Escribe o dicta los datos del documento.");
+    const apiKey = String(process.env.OPENAI_API_KEY || "").trim();
+    if (!apiKey) return respondError(res, 503, "La IA del CRM no está disponible en este momento.");
+    try {
+      const result = await prepareChicagoDocument({
+        transcript, current: req.body?.current, request: requestMetalworksResponse, apiKey,
+      });
+      return res.json(result);
+    } catch {
+      return respondError(res, 503, "No pude preparar el documento con IA. Inténtalo de nuevo.");
+    }
+  });
+
   app.post("/api/metalworks-crm/leads/:leadId/send-estimate", async (req, res) => {
     const auth = await requireAuth(req, res);
 
@@ -1076,26 +1098,30 @@ export function registerMetalworksCrmLeadOperationRoutes(app, dependencies) {
       }
 
       const clientDocument = buildMetalworksClientDocumentSnapshot(leadDoc);
-
-      if (!normalizeEmail(leadDoc.email || "")) {
-        return respondError(res, 400, "Este lead no tiene correo todavia.");
+      const validation = validateChicagoDocument(leadDoc);
+      if (!validation.ready) {
+        return res.status(400).json({
+          error: [
+            validation.missing.length && "Falta: " + validation.missing.join(", ") + ".",
+            ...validation.issues,
+          ].filter(Boolean).join(" "),
+          ...validation,
+        });
       }
 
-      if (
-        !cleanText(clientDocument.description || "", 3200) &&
-        !normalizeMoney(leadDoc.estimateAmount || 0)
-      ) {
-        return respondError(
-          res,
-          400,
-          `Primero guarda la descripcion o el total del ${clientDocument.documentType === "invoice" ? "invoice" : "estimate"} para poder enviarlo.`,
-        );
+      const expected = req.body?.expected;
+      if (expected && (
+        expected.email !== clientDocument.email || expected.documentType !== clientDocument.documentType ||
+        Number(expected.totalAmount) !== clientDocument.totalAmount ||
+        expected.updatedAt !== leadDoc.updatedAt?.toISOString()
+      )) {
+        return respondError(res, 409, "El documento cambió. Revísalo y vuelve a confirmar el envío.");
       }
 
-      const delivery = await sendMetalworksEstimateEmail(leadDoc, auth.email);
+      const delivery = await sendMetalworksEstimateEmail(leadDoc, clientDocument);
       let activityDocs = [];
 
-      if (delivery.delivered) {
+      if (delivery.delivered && !delivery.alreadySent) {
         const sentAt = new Date();
         const statusBefore = normalizeStatus(leadDoc.status || "new");
         let statusLine = "";
@@ -1139,8 +1165,8 @@ export function registerMetalworksCrmLeadOperationRoutes(app, dependencies) {
         delivered: Boolean(delivery.delivered),
         fallbackUsed: !delivery.delivered,
         message: delivery.delivered
-          ? `${clientDocument.documentLabel} sent to the client.`
-          : delivery.error || "I could not send it from the system.",
+          ? delivery.alreadySent ? "Este mismo documento ya se envió al cliente." : "Hostinger aceptó el correo para entrega al cliente."
+          : delivery.error || "No pude enviar el documento desde el correo oficial.",
         lead: cleanLead(updatedLead, { includeConversation: true }),
         assets,
         activity: activityDocs.map(cleanActivity).filter(Boolean),

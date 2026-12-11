@@ -12,6 +12,8 @@ import { registerMetalworksCrmCalendarRoutes } from "./metalworks-crm/calendar-r
 import { registerMetalworksCrmLeadRoutes } from "./metalworks-crm/lead-routes.js";
 import { registerMetalworksCrmLeadOperationRoutes } from "./metalworks-crm/lead-operation-routes.js";
 import { registerMetalworksMessaging } from "./metalworks-crm/messaging.js";
+import { CHICAGO_DOCUMENT_EMAIL } from "./metalworks-crm/client-document.js";
+import { createChicagoDocumentDelivery } from "./metalworks-crm/client-document-mail.js";
 import {
   createMetalworksAdminCredentialModel,
   METALWORKS_RECOVERY_PATH,
@@ -2161,8 +2163,7 @@ export function buildMetalworksClientDocumentSnapshot(lead = null) {
     cleanText(lead?.projectType || "", 120) ||
     "metalwork project";
   const description =
-    cleanText(lead?.clientDocumentDescription || "", 3200) ||
-    cleanText(lead?.details || "", 2400);
+    cleanText(lead?.clientDocumentDescription || "", 3200);
   const workDate = formatDateLabel(lead?.clientDocumentWorkDate || "");
   const validUntil = formatDateLabel(lead?.estimateValidUntil || "");
   const warranty =
@@ -2174,7 +2175,7 @@ export function buildMetalworksClientDocumentSnapshot(lead = null) {
   const deposit = depositAmount > 0 ? formatMoneyLabel(depositAmount) : "";
   const balanceDue = totalAmount > 0 ? formatMoneyLabel(balanceDueAmount) : "";
   const soldAt = lead?.soldAt ? new Date(lead.soldAt) : null;
-  const location = cleanText(lead?.location || "", 160);
+  const location = cleanText(lead?.location || lead?.addressLine || "", 160);
   const phone = cleanText(lead?.phoneDisplay || lead?.phone || "", 40);
   const email = normalizeEmail(lead?.email || "");
 
@@ -2375,7 +2376,7 @@ export function buildMetalworksEstimateEmail(lead = null, replyTo = "") {
     "",
     "Chicago Metal Works & Fencing",
     METALWORKS_CONTACT_PHONE_DISPLAY,
-    METALWORKS_CONTACT_EMAIL,
+    CHICAGO_DOCUMENT_EMAIL,
     METALWORKS_WEBSITE_URL,
   ].filter(Boolean);
 
@@ -2426,7 +2427,7 @@ export function buildMetalworksEstimateEmail(lead = null, replyTo = "") {
         <p style="margin:0;color:#66717a">
           Chicago Metal Works &amp; Fencing<br />
           ${escapeHtmlMarkup(METALWORKS_CONTACT_PHONE_DISPLAY)}<br />
-          ${escapeHtmlMarkup(METALWORKS_CONTACT_EMAIL)}<br />
+          ${escapeHtmlMarkup(CHICAGO_DOCUMENT_EMAIL)}<br />
           <a href="${escapeHtmlMarkup(METALWORKS_WEBSITE_URL)}" style="color:#66717a">${escapeHtmlMarkup(METALWORKS_WEBSITE_URL)}</a>
         </p>
       </div>
@@ -2438,64 +2439,7 @@ export function buildMetalworksEstimateEmail(lead = null, replyTo = "") {
     subject,
     text: textLines.join("\n"),
     html,
-    replyTo: normalizeEmail(replyTo || "") || METALWORKS_CONTACT_EMAIL,
-  };
-}
-
-async function sendMetalworksEstimateEmail(lead = null, replyTo = "") {
-  const apiKey = String(process.env.RESEND_API_KEY || "").trim();
-  const fromEmail = String(process.env.RESEND_FROM_EMAIL || "").trim();
-
-  if (!apiKey || !fromEmail) {
-    return {
-      attempted: false,
-      delivered: false,
-      error: "Email sending is not configured yet.",
-    };
-  }
-
-  const payload = buildMetalworksEstimateEmail(lead, replyTo);
-
-  if (!payload.to) {
-    return {
-      attempted: false,
-      delivered: false,
-      error: "This lead does not have an email address yet.",
-    };
-  }
-
-  const body = {
-    from: fromEmail,
-    to: [payload.to],
-    subject: payload.subject,
-    text: payload.text,
-    html: payload.html,
-    reply_to: payload.replyTo,
-  };
-
-  const response = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(body),
-  });
-
-  if (!response.ok) {
-    const errorData = await response.json().catch(() => ({}));
-    return {
-      attempted: true,
-      delivered: false,
-      status: response.status,
-      error: errorData?.message || `Email service responded ${response.status}.`,
-    };
-  }
-
-  return {
-    attempted: true,
-    delivered: true,
-    status: response.status,
+    replyTo: normalizeEmail(replyTo || "") || CHICAGO_DOCUMENT_EMAIL,
   };
 }
 
@@ -13369,6 +13313,7 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     }
   });
 
+  const documentDelivery = createChicagoDocumentDelivery({ mongoose });
   registerMetalworksCrmLeadOperationRoutes(app, {
     METALWORKS_CALLBACK_TIME_ZONE,
     METALWORKS_ASSISTANT_PLACEHOLDER_NAME,
@@ -13404,7 +13349,12 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     formatMoneyLabel,
     formatDateTimeLabel,
     buildMetalworksClientDocumentSnapshot,
-    sendMetalworksEstimateEmail,
+    requestMetalworksResponse,
+    sendMetalworksEstimateEmail: (lead, snapshot) => documentDelivery.send({
+      leadId: lead._id,
+      snapshot,
+      message: buildMetalworksEstimateEmail(lead),
+    }),
     labelStatus,
     labelAppointmentType,
     labelAppointmentStatus,

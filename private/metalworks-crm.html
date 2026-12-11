@@ -599,6 +599,15 @@
                           <p>Esto es lo que ve el cliente por email o para copy/paste. El breakdown interno no se manda.</p>
                         </div>
                       </div>
+                      <label>
+                        <span>Dicta los datos del documento</span>
+                        <textarea data-crm-document-dictation maxlength="4000" rows="3" placeholder="Ej. Estimado para reparar la reja del frente por $850. Incluye soldar y alinear el marco."></textarea>
+                      </label>
+                      <div class="crm-quick-actions">
+                        <button type="button" class="crm-secondary-button" data-crm-dictate-document>Dictar</button>
+                        <button type="button" class="crm-primary-button" data-crm-prepare-document>Revisar con IA</button>
+                      </div>
+                      <p class="crm-form-result" data-crm-document-feedback role="status"></p>
                     </div>
 
                     <div class="crm-mobile-collapsible-grid">
@@ -905,6 +914,6 @@ Customer: 60632..."
       </details>
     </div>
 
-    <script src="/metalworks-crm/app.js"></script>
+    <script src="/metalworks-crm/app.js?v=client-documents-1"></script>
   </body>
 </html>
