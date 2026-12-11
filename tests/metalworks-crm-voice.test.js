@@ -3,6 +3,8 @@ import test from "node:test";
 import express from "express";
 import { registerMetalworksVoice, METALWORKS_VOICE_WEBHOOK as webhook } from "../src/metalworks-crm/voice.js";
 import { createMetalworksMessageAssistant } from "../src/metalworks-crm/message-assistant.js";
+import { createMetalworksVoiceOutput } from "../src/metalworks-crm/voice-output.js";
+import { pcmToWav } from "../src/coach-voice.js";
 
 test("voice only opens a session for a signed Chicago call from an attested staff number", async (t) => {
   const app = express();
@@ -14,8 +16,18 @@ test("voice only opens a session for a signed Chicago call from an attested staf
   let verifiedCall;
   let nextStep = 0;
   let replies = 0;
+  const speech = [];
   registerMetalworksVoice(app, {
     config,
+    voiceOutput: {
+      async speak(text, owner, signal) {
+        assert.equal(owner, "staff@example.test");
+        assert.equal(signal.aborted, false);
+        speech.push(text);
+        if (speech.length > 1) throw new Error("synthesis offline");
+        return "https://example.test/play.wav";
+      },
+    },
     validate: (req) => req.get("x-twilio-signature") === "test-only",
     caller: (number) => number === callerNumber.slice(1) ? { grant, user: { _id: "staff@example.test" } } : null,
     access: {
@@ -51,11 +63,54 @@ test("voice only opens a session for a signed Chicago call from an attested staf
   }
   assert.match(await (await request("/turn/0", { SpeechResult: "¿Qué leads entraron hoy?" })).text(), /Terminó la sesión/);
   assert.equal(replies, 0);
-  assert.match(await (await request("", verified)).text(), /input="speech"/);
+  assert.equal(speech.length, 0);
+  assert.match(await (await request("", verified)).text(), /input="speech"[\s\S]+<Play>https:\/\/example\.test\/play\.wav<\/Play>/);
   assert.match(await (await request("/turn/0", { CallSid: `CA${"3".repeat(32)}`, SpeechResult: "¿Qué leads entraron hoy?" })).text(), /Terminó la sesión/);
   assert.match(await (await request("/turn/0", { SpeechResult: "¿Qué leads entraron hoy?" })).text(), /Prueba &amp; prueba &lt;cliente&gt;/);
   await (await request("/turn/0", { SpeechResult: "¿Qué leads entraron hoy?" })).text();
   assert.equal(replies, 1);
+  assert.equal(speech.length, 2);
+});
+
+test("Chicago playback uses bilingual synthesis and short-lived encrypted media", async () => {
+  const app = express();
+  const wav = pcmToWav([Buffer.alloc(8)]);
+  let now = Date.now();
+  let record;
+  const model = {
+    create: async (entry) => { record = entry; },
+    findOne: (query) => ({ lean: async () => record?._id === query._id && record.expiresAt > query.expiresAt.$gt ? record : null }),
+  };
+  class Schema { index() {} }
+  const output = createMetalworksVoiceOutput({
+    app, key: Buffer.alloc(32, 1), mongoose: { Schema, models: { MetalworksVoiceAudio: model } }, now: () => now,
+    provider: {
+      async speak(text, owner, { speechStyle }) {
+        assert.equal(text, "La visita en West North Avenue es hoy.");
+        assert.equal(owner, "staff@example.test");
+        assert.match(speechStyle, /español mexicano.*inglés estadounidense/);
+        return wav;
+      },
+    },
+  });
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise((resolve, reject) => server.once("listening", resolve).once("error", reject));
+  try {
+    const url = new URL(await output.speak("La visita en West North Avenue es hoy.", "staff@example.test"));
+    assert.equal(url.origin, "https://cmwf-crm-api.onrender.com");
+    assert.notEqual(record.encrypted, wav.toString("base64"));
+    const get = (pathname) => fetch("http://127.0.0.1:" + server.address().port + pathname);
+    const valid = await get(url.pathname);
+    assert.equal(valid.headers.get("content-type"), "audio/wav");
+    assert.equal(valid.headers.get("cache-control"), "private, no-store");
+    assert.deepEqual(Buffer.from(await valid.arrayBuffer()), wav);
+    assert.equal((await get(url.pathname.replace(record._id, "0".repeat(64)))).status, 404);
+    now += 120000;
+    assert.equal((await get(url.pathname)).status, 404);
+  } finally {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  }
 });
 
 test("voice lookups are isolated per call and cannot write CRM changes", async () => {
