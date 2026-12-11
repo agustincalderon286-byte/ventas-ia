@@ -474,15 +474,16 @@ function buildNegotiationDetails({
     negotiation?.jobStatus || negotiation?.status || negotiation?.negotiationStatus || "",
     120,
   );
+  // What the customer asked for comes first: the lead card shows only the first line or two.
   const lines = [
+    description,
+    projectType ? `Project type: ${projectType}` : "",
+    location ? `Location: ${location}` : "",
+    status ? `Status: ${status}` : "",
     eventType ? `Thumbtack event: ${eventType}` : "Thumbtack lead received",
     negotiation?.negotiationID ? `Negotiation ID: ${cleanText(negotiation.negotiationID, 120)}` : "",
     negotiation?.requestID ? `Request ID: ${cleanText(negotiation.requestID, 120)}` : "",
     customer?.customerID ? `Customer ID: ${cleanText(customer.customerID, 120)}` : "",
-    status ? `Status: ${status}` : "",
-    projectType ? `Project type: ${projectType}` : "",
-    location ? `Location: ${location}` : "",
-    description ? `Description: ${description}` : "",
   ];
 
   return lines.filter(Boolean).join("\n").slice(0, 3000);
@@ -496,14 +497,15 @@ function buildMessageDetails({
 } = {}) {
   const text = cleanText(message?.text || "", 2200);
   const sender = cleanText(message?.from || message?.senderType || message?.authorType || "", 80);
+  // The message text comes first: the lead card shows only the first line or two.
   const lines = [
+    text,
+    sender ? `From: ${sender}` : "",
+    projectType ? `Project type: ${projectType}` : "",
     eventType ? `Thumbtack event: ${eventType}` : "Thumbtack message received",
     message?.negotiationID ? `Negotiation ID: ${cleanText(message.negotiationID, 120)}` : "",
     message?.messageID ? `Message ID: ${cleanText(message.messageID, 120)}` : "",
     customer?.customerID ? `Customer ID: ${cleanText(customer.customerID, 120)}` : "",
-    sender ? `From: ${sender}` : "",
-    projectType ? `Project type: ${projectType}` : "",
-    text ? `Message: ${text}` : "",
   ];
 
   return lines.filter(Boolean).join("\n").slice(0, 3000);

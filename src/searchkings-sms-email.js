@@ -64,19 +64,20 @@ export function buildSearchKingsSmsEmailCandidate(email = {}) {
   if (!gmailMessageId || sender !== "calls@searchkings.com" || !/new\s+sms\s+lead/i.test(subject)) return null;
   if (!phone || !message) return null;
 
+  // The customer's words come first: the lead card shows only the first line or two.
   const details = [
-    `Gmail Message ID: ${gmailMessageId}`,
-    receivedAt ? `Received At: ${receivedAt}` : "",
+    message,
+    ...mediaUrls.map((url) => `Media: ${url}`),
     `SMS From: ${cleanText(fromPhone, 40)}`,
     toPhone ? `SMS To: ${cleanText(toPhone, 40)}` : "",
-    `Message: ${message}`,
-    ...mediaUrls.map((url) => `Media: ${url}`),
+    receivedAt ? `Received At: ${receivedAt}` : "",
+    `Gmail Message ID: ${gmailMessageId}`,
   ].filter(Boolean).join("\n");
 
   return {
     eventType: "sms.received", entityType: "sms", externalLeadId: `gmail-${gmailMessageId}`,
     externalSystem: "searchkings", sourceType: "searchkings_sms", crmStatus: "new",
-    fullName: "SearchKings SMS lead", phone, phoneDisplay: cleanText(fromPhone, 40),
+    fullName: `SMS ${cleanText(fromPhone, 40)}`, phone, phoneDisplay: cleanText(fromPhone, 40),
     projectType: "Google Ads SMS lead", location: [city, "IL", zipCode].filter(Boolean).join(", "),
     zipCode, city, details: cleanMultilineText(details, 3000),
     tracking: { utmSource: "search_kings", utmMedium: "sms_lead", utmCampaign: "search_kings_google_ads" },

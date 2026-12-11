@@ -130,6 +130,9 @@ const METALWORKS_ASSISTANT_MAX_MESSAGES_PER_DAY = Math.max(
   1,
   Number(process.env.METALWORKS_ASSISTANT_MAX_MESSAGES_PER_DAY || 20),
 );
+// Several real visitors can share one address (an office, a phone carrier), so the
+// per-address cap is a multiple of the per-visitor cap.
+const METALWORKS_ASSISTANT_MAX_MESSAGES_PER_IP_PER_DAY = METALWORKS_ASSISTANT_MAX_MESSAGES_PER_DAY * 5;
 const METALWORKS_CALLBACK_TIME_ZONE = "America/Chicago";
 const METALWORKS_GOOGLE_CALENDAR_TIME_ZONE =
   process.env.METALWORKS_GOOGLE_CALENDAR_TIME_ZONE || METALWORKS_CALLBACK_TIME_ZONE;
@@ -398,6 +401,150 @@ function normalizePhone(value = "") {
   return digits.slice(0, 15);
 }
 
+const METALWORKS_OPEN_LEAD_PHONE_MATCH_WINDOW_MS = 90 * 24 * 60 * 60 * 1000;
+
+// One rule for every intake path: the same phone with an open lead touched in the last
+// 90 days is the same customer. Closed leads (won/lost/archived) are left alone so a
+// returning customer starts a fresh lead.
+export function buildOpenLeadByPhoneQuery(phone = "", { now = new Date(), excludeId = null } = {}) {
+  const normalized = normalizePhone(phone);
+
+  if (normalized.length < 10) {
+    return null;
+  }
+
+  const query = {
+    phone: normalized,
+    status: { $nin: METALWORKS_CLOSED_LEAD_STATUSES },
+    // On chat leads the phone was typed by an anonymous visitor. Joining a real
+    // customer's request onto one would hand that customer's data to whoever opened it.
+    sourceType: { $nin: [...METALWORKS_CHAT_SOURCE_TYPES] },
+    updatedAt: { $gte: new Date(now.getTime() - METALWORKS_OPEN_LEAD_PHONE_MATCH_WINDOW_MS) },
+  };
+
+  if (excludeId) {
+    query._id = { $ne: excludeId };
+  }
+
+  return query;
+}
+
+// Names the system makes up when an intake has no real name. A later event must never
+// replace a real name (or one the team typed in) with one of these.
+const METALWORKS_PLACEHOLDER_LEAD_NAME_PATTERN =
+  /^(thumbtack (conversation|lead)|website chat (lead|visitor)|searchkings (caller|sms lead)|(sms|caller) [+()\-\s\d.]+|wireless caller)$/i;
+
+export function isPlaceholderLeadName(value = "") {
+  const name = String(value || "").trim();
+  return !name || METALWORKS_PLACEHOLDER_LEAD_NAME_PATTERN.test(name);
+}
+
+// Keeps the current name unless it is a placeholder and the incoming one is real.
+export function pickLeadName(existingName = "", incomingName = "") {
+  const existing = String(existingName || "").trim();
+  const incoming = String(incomingName || "").trim();
+
+  if (isPlaceholderLeadName(existing) && !isPlaceholderLeadName(incoming)) {
+    return incoming;
+  }
+
+  return existing || incoming;
+}
+
+// Fields the team fills in by hand. When duplicate leads are merged, the kept lead takes
+// each group whole from one copy that is about to be deleted, if its own group is empty.
+// Groups keep related values together (a follow-up time with its own note and reminders,
+// a quote's lines with its own total) instead of mixing two copies.
+const METALWORKS_MERGE_CARRY_OVER_GROUPS = [
+  [
+    "nextAction",
+    "nextActionAt",
+    "nextActionReminderOffsets",
+    "nextActionReminderSentKeys",
+    "appointmentType",
+    "appointmentStatus",
+    "appointmentDurationMinutes",
+    "appointmentAssignedTo",
+    "googleCalendarEventId",
+    "googleCalendarEventHtmlLink",
+  ],
+  [
+    "estimateTitle",
+    "estimateScope",
+    "estimateMaterialsCost",
+    "estimateLaborCost",
+    "estimateCoatingCost",
+    "estimateMiscCost",
+    "estimateDiscount",
+    "estimateAmount",
+    "invoiceDepositAmount",
+    "estimateValidUntil",
+    "estimateNotes",
+    // clientDocumentType is left out: it defaults to "estimate", so it is never empty
+    // and would make every lead's quote look already filled in.
+    "clientDocumentDescription",
+    "clientDocumentWorkDate",
+    "clientDocumentWarranty",
+    "estimateSentAt",
+    "estimateSentTo",
+  ],
+  ["bestContactDay", "bestContactTime", "callbackIntent"],
+  ["qualificationTier", "qualificationNotes"],
+  ["soldAt"],
+  ["lastContactAt"],
+  ["conversationHistory"],
+  ["visitorIds"],
+  ["sessionIds"],
+];
+
+// Joins notes from merged leads without repeating the same note twice.
+export function mergeAssistantUniqueNotes(...notes) {
+  const seen = new Set();
+  const kept = [];
+
+  for (const note of notes) {
+    const text = String(note || "").trim();
+
+    if (text && !seen.has(text) && !kept.some((existing) => existing.includes(text))) {
+      seen.add(text);
+      kept.push(text);
+    }
+  }
+
+  return kept.join("\n\n");
+}
+
+// Adds a later request under the lead's existing details instead of replacing them.
+export function appendMetalworksLeadSubmissionDetails(
+  existingDetails = "",
+  incomingDetails = "",
+  { at = new Date(), label = "Nuevo mensaje" } = {},
+) {
+  const existing = String(existingDetails || "").trim();
+  const incoming = String(incomingDetails || "").trim();
+
+  if (!incoming || existing.includes(incoming)) {
+    return existing;
+  }
+
+  if (!existing) {
+    return incoming;
+  }
+
+  const stamp = formatDateTimeLabel(at);
+  const combined = `${existing}\n\n--- ${label}${stamp ? ` (${stamp})` : ""} ---\n${incoming}`;
+  const maxLength = 12000;
+
+  if (combined.length <= maxLength) {
+    return combined;
+  }
+
+  // Keep the original request and the newest messages; drop the middle.
+  const gap = "\n\n[...]\n\n";
+  const headLength = 3000;
+  return `${combined.slice(0, headLength)}${gap}${combined.slice(-(maxLength - headLength - gap.length))}`;
+}
+
 function parseEmailList(value = "") {
   return String(value || "")
     .split(/[,\n;]/)
@@ -564,17 +711,61 @@ function parseBasicAuthorizationHeader(header = "") {
   }
 }
 
+// Public photo uploads are stored in the database, so each sender address gets a daily
+// byte budget. A customer sending a full set of project photos stays well under it.
+const METALWORKS_PUBLIC_UPLOAD_BYTES_PER_IP_PER_DAY = 80 * 1024 * 1024;
+const METALWORKS_PUBLIC_UPLOAD_USAGE = new Map();
+
+export function consumePublicUploadBudget(ipAddress = "", bytes = 0, now = Date.now()) {
+  const safeBytes = Math.max(0, Number(bytes) || 0);
+
+  if (!safeBytes) {
+    return { allowed: true };
+  }
+
+  const key = cleanText(ipAddress || "unknown", 120) || "unknown";
+  const day = Math.floor(now / (24 * 60 * 60 * 1000));
+  const previous = METALWORKS_PUBLIC_UPLOAD_USAGE.get(key);
+  const entry = previous && previous.day === day ? previous : { day, bytes: 0 };
+
+  if (entry.bytes + safeBytes > METALWORKS_PUBLIC_UPLOAD_BYTES_PER_IP_PER_DAY) {
+    return { allowed: false };
+  }
+
+  entry.bytes += safeBytes;
+  METALWORKS_PUBLIC_UPLOAD_USAGE.set(key, entry);
+
+  if (METALWORKS_PUBLIC_UPLOAD_USAGE.size > 5000) {
+    for (const [usageKey, usage] of METALWORKS_PUBLIC_UPLOAD_USAGE.entries()) {
+      if (usage.day !== day) {
+        METALWORKS_PUBLIC_UPLOAD_USAGE.delete(usageKey);
+      }
+    }
+  }
+
+  return { allowed: true };
+}
+
 export function getClientIp(req) {
   // Express resolves req.ip from X-Forwarded-For using the "trust proxy" setting (1 hop on
   // Render). Reading the first header value directly would let a client spoof its IP.
   return req.ip || req.socket?.remoteAddress || "";
 }
 
+// Five bad passwords lock the address that sent them (and that address + email). The email
+// on its own only locks after many failures from several places, so one stranger typing
+// wrong passwords cannot keep the owner out, while a spread-out guessing attack still stops.
+const METALWORKS_CRM_LOGIN_EMAIL_MAX_FAILURES = 50;
+
 function getCrmLoginAttemptKeys(req, email = "") {
   const ipAddress = cleanText(getClientIp(req) || "unknown", 120) || "unknown";
   const normalizedEmail = normalizeEmail(email || "") || "unknown";
 
-  return [`ip:${ipAddress}`, `email:${normalizedEmail}`];
+  return [
+    { key: `ip:${ipAddress}`, maxFailures: METALWORKS_CRM_LOGIN_MAX_FAILURES },
+    { key: `ip-email:${ipAddress}:${normalizedEmail}`, maxFailures: METALWORKS_CRM_LOGIN_MAX_FAILURES },
+    { key: `email:${normalizedEmail}`, maxFailures: METALWORKS_CRM_LOGIN_EMAIL_MAX_FAILURES },
+  ];
 }
 
 function pruneExpiredCrmLoginAttempts(now = Date.now()) {
@@ -592,7 +783,7 @@ function pruneExpiredCrmLoginAttempts(now = Date.now()) {
 export function getCrmLoginThrottle(req, email = "", now = Date.now()) {
   pruneExpiredCrmLoginAttempts(now);
 
-  for (const key of getCrmLoginAttemptKeys(req, email)) {
+  for (const { key } of getCrmLoginAttemptKeys(req, email)) {
     const entry = METALWORKS_CRM_LOGIN_ATTEMPTS.get(key);
 
     if (!entry) {
@@ -617,7 +808,7 @@ export function getCrmLoginThrottle(req, email = "", now = Date.now()) {
 export function recordCrmLoginFailure(req, email = "", now = Date.now()) {
   let blockedUntil = 0;
 
-  for (const key of getCrmLoginAttemptKeys(req, email)) {
+  for (const { key, maxFailures } of getCrmLoginAttemptKeys(req, email)) {
     const previous = METALWORKS_CRM_LOGIN_ATTEMPTS.get(key);
     const entry =
       previous && previous.firstFailedAt + METALWORKS_CRM_LOGIN_WINDOW_MS > now
@@ -626,7 +817,7 @@ export function recordCrmLoginFailure(req, email = "", now = Date.now()) {
 
     entry.failures += 1;
 
-    if (entry.failures >= METALWORKS_CRM_LOGIN_MAX_FAILURES) {
+    if (entry.failures >= maxFailures) {
       entry.blockedUntil = now + METALWORKS_CRM_LOGIN_LOCK_MS;
     }
 
@@ -641,7 +832,11 @@ export function recordCrmLoginFailure(req, email = "", now = Date.now()) {
 }
 
 export function clearCrmLoginFailures(req, email = "") {
-  for (const key of getCrmLoginAttemptKeys(req, email)) {
+  // A correct password clears this address's counters, not the email-wide one,
+  // so logging in from one place doesn't wipe out a guessing attack seen from others.
+  for (const { key } of getCrmLoginAttemptKeys(req, email).filter(
+    (item) => !item.key.startsWith("email:"),
+  )) {
     METALWORKS_CRM_LOGIN_ATTEMPTS.delete(key);
   }
 }
@@ -4639,6 +4834,41 @@ function selectAssistantLongestText(...values) {
     .sort((left, right) => right.length - left.length)[0] || "";
 }
 
+// A street address beats a ZIP or city, which beats free text; length only breaks ties.
+// Picking the longest text let a stray sentence replace a real ZIP code.
+// A street number followed by a street name and a street word ("1234 W Example St").
+// Without the street word, "3 pm" passed for an address.
+const METALWORKS_STREET_ADDRESS_PATTERN =
+  /^\d{1,6}\s+(?:[NSEW]\.?\s+)?[A-Za-z0-9][A-Za-z0-9.' -]*?\b(?:st|street|ave|avenue|av|rd|road|blvd|boulevard|dr|drive|ct|court|pl|place|ln|lane|pkwy|parkway|way|ter|terrace|hwy|highway|cir|circle|sq|square)\b/i;
+
+function scoreAssistantLocation(value = "") {
+  const safeValue = cleanText(value || "", 320);
+
+  if (!safeValue) {
+    return 0;
+  }
+
+  if (METALWORKS_STREET_ADDRESS_PATTERN.test(safeValue)) {
+    return 3;
+  }
+
+  if (/^ZIP \d{5}$/i.test(safeValue) || /\b\d{5}\b/.test(safeValue) || safeValue.split(/\s+/).length <= 3) {
+    return 2;
+  }
+
+  return 1;
+}
+
+export function selectAssistantLocation(...values) {
+  return values
+    .map((value) => cleanText(value || "", 320))
+    .filter(Boolean)
+    .sort(
+      (left, right) =>
+        scoreAssistantLocation(right) - scoreAssistantLocation(left) || right.length - left.length,
+    )[0] || "";
+}
+
 function mergeAssistantUniqueValues(...lists) {
   return Array.from(
     new Set(
@@ -4664,7 +4894,7 @@ function extractAssistantContactInfo(text = "") {
   };
 }
 
-function assistantNameLooksReliable(value = "") {
+export function assistantNameLooksReliable(value = "") {
   const safeValue = cleanText(value || "", 80).replace(/[.,;!?]+$/, "");
 
   if (!safeValue) {
@@ -4676,6 +4906,20 @@ function assistantNameLooksReliable(value = "") {
     /\b(quote|estimate|repair|gate|fence|railing|welding|fabrication|project|callback|call|phone|number|email|zip|address|service|need|looking|quiero|necesito|cotizacion|cotiza|llamada|telefono|correo|zip code|today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|hoy|manana|lunes|martes|miercoles|jueves|viernes|sabado|domingo|morning|afternoon|evening|night|weekday|weekend|am|pm)\b/;
 
   if (blockedPattern.test(normalized)) {
+    return false;
+  }
+
+  // A name has no digits ("Cleavon Jones 708-603-6597, day") and no everyday words from
+  // a reply ("fine with you entering", "Stephanie and I").
+  if (/\d/.test(safeValue)) {
+    return false;
+  }
+
+  if (
+    /\b(i|we|you|he|she|they|it|my|me|our|your|and|with|fine|ok|okay|yes|no|not|sure|thanks|thank|hello|hi|please|the|is|are|was|just|si|gracias|hola|por favor)\b/.test(
+      normalized,
+    )
+  ) {
     return false;
   }
 
@@ -4702,10 +4946,11 @@ function sanitizeAssistantStoredName(value = "") {
   return safeValue;
 }
 
-function extractAssistantName(text = "") {
+export function extractAssistantName(text = "") {
+  // Word boundaries keep "im" from matching inside "him" or "Tim".
   const patterns = [
-    /(?:my name is|this is|mi nombre es|soy)\s+([a-zA-ZÀ-ÿ' -]{2,60})/i,
-    /(?:i am|i'm|im|me llamo)\s+([a-zA-ZÀ-ÿ' -]{2,60})/i,
+    /\b(?:my name is|this is|mi nombre es|soy)\s+([a-zA-ZÀ-ÿ' -]{2,60})/i,
+    /\b(?:i am|i'm|im|me llamo)\s+([a-zA-ZÀ-ÿ' -]{2,60})/i,
   ];
 
   for (const pattern of patterns) {
@@ -4716,7 +4961,7 @@ function extractAssistantName(text = "") {
     }
 
     const candidate = match[1]
-      .split(/\s+(?:and|y)\s+(?:my|mi)\b/i)[0]
+      .split(/\s+(?:and|y|but|pero|from|at|in|en)\b/i)[0]
       .split(/\s+(?:phone|telefono|tel|email|correo|zip|address|direccion)\b/i)[0]
       .trim()
       .replace(/[.,;!?]+$/, "");
@@ -4825,7 +5070,7 @@ function inferAssistantProjectTypeFromPagePath(pagePath = "") {
   return "";
 }
 
-function extractAssistantLocation(text = "") {
+export function extractAssistantLocation(text = "") {
   const safeText = String(text || "");
   const zipCode = extractAssistantZipCode(safeText);
 
@@ -4859,9 +5104,15 @@ function extractAssistantLocation(text = "") {
     }
   }
 
-  const addressMatch = safeText.match(
-    /(?:address is|located at|at|direccion es|estoy en|vivo en)\s+([^.\n]+)/i,
+  // A bare "at" matched inside words ("th-at runs through the step...") and times
+  // ("at 3 pm"), so plain "at" only counts when a full street address follows it.
+  const explicitAddressMatch = safeText.match(
+    /\b(?:address is|located at|direccion es|estoy en|vivo en)\s+([^.\n]+)/i,
   );
+  const atAddressMatch = safeText.match(/\bat\s+(\d{1,6}\s+[^.\n]+)/i);
+  const addressMatch =
+    explicitAddressMatch ||
+    (atAddressMatch && METALWORKS_STREET_ADDRESS_PATTERN.test(atAddressMatch[1]) ? atAddressMatch : null);
 
   if (addressMatch?.[1]) {
     return cleanText(addressMatch[1], 160).replace(/[.,;!?]+$/, "");
@@ -7844,7 +8095,7 @@ function isMetalworksOperatorOpenStatus(status = "") {
   return !["won", "lost", "archived"].includes(normalizeStatus(status || "new"));
 }
 
-function scoreMetalworksOperatorLead(lead = null, now = new Date()) {
+export function scoreMetalworksOperatorLead(lead = null, now = new Date()) {
   if (!lead?.id) {
     return -9999;
   }
@@ -7892,6 +8143,26 @@ function scoreMetalworksOperatorLead(lead = null, now = new Date()) {
     score += 12;
   }
 
+  // A fresh lead nobody has called yet is the most valuable thing in the queue. Without
+  // this, months-old overdue tasks kept this week's new leads out of the top ten.
+  const createdAt = lead.createdAt ? new Date(lead.createdAt) : null;
+
+  // Status "new" means nobody on the team has worked it yet. (lastContactAt can't be
+  // used: the chat sets it when the visitor leaves a phone number.)
+  if (
+    status === "new" &&
+    createdAt instanceof Date &&
+    !Number.isNaN(createdAt.getTime())
+  ) {
+    const hoursSinceCreated = (now.getTime() - createdAt.getTime()) / (60 * 60 * 1000);
+
+    if (hoursSinceCreated <= 48) {
+      score += 100;
+    } else if (hoursSinceCreated <= 7 * 24) {
+      score += 80;
+    }
+  }
+
   if (updatedAt instanceof Date && !Number.isNaN(updatedAt.getTime())) {
     const hoursSinceUpdate = (now.getTime() - updatedAt.getTime()) / (60 * 60 * 1000);
 
@@ -7911,8 +8182,14 @@ function scoreMetalworksOperatorLead(lead = null, now = new Date()) {
   ) {
     const diffHours = (nextActionAt.getTime() - now.getTime()) / (60 * 60 * 1000);
 
-    if (diffHours < 0) {
+    // Something overdue by a day or two is urgent; something overdue by months is stale
+    // and should not outrank new work forever.
+    if (diffHours < 0 && diffHours >= -48) {
       score += 70;
+    } else if (diffHours < 0 && diffHours >= -7 * 24) {
+      score += 40;
+    } else if (diffHours < 0) {
+      score += 10;
     } else if (diffHours <= 6) {
       score += 56;
     } else if (diffHours <= 24) {
@@ -9559,9 +9836,30 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
 
   if (process.env.NODE_ENV !== "test") {
     startMetalworksLeadReminderWorker();
-    void repairExistingExternalLeadDuplicates({ externalSystem: "thumbtack" });
-    void repairUnlinkedThumbtackReviewActivities();
-    void repairScheduledReminderDrift();
+
+    // These repairs query the database. They used to start before the connection was up,
+    // with no error handler, so a slow connection could crash the whole server.
+    const runStartupRepairs = () => {
+      const startupRepairs = [
+        ["duplicate Thumbtack leads", () => repairExistingExternalLeadDuplicates({ externalSystem: "thumbtack" })],
+        ["unlinked Thumbtack reviews", () => repairUnlinkedThumbtackReviewActivities()],
+        ["reminder drift", () => repairScheduledReminderDrift()],
+      ];
+
+      for (const [label, repair] of startupRepairs) {
+        Promise.resolve()
+          .then(repair)
+          .catch((error) => {
+            console.error(`Error in Metal Works startup repair (${label}):`, error?.message || error);
+          });
+      }
+    };
+
+    if (mongoose.connection?.readyState === 1) {
+      runStartupRepairs();
+    } else if (typeof mongoose.connection?.once === "function") {
+      mongoose.connection.once("connected", runStartupRepairs);
+    }
   }
 
   async function withExternalLeadLock(lockKey = "", task = async () => null) {
@@ -9699,7 +9997,10 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
           return right.length - left.length;
         })[0] || "";
 
-    primaryDoc.fullName = pickBestText(...leadDocs.map((doc) => doc.fullName || "")).slice(0, 120) || primaryDoc.fullName;
+    primaryDoc.fullName =
+      pickBestText(
+        ...leadDocs.map((doc) => (isPlaceholderLeadName(doc.fullName) ? "" : doc.fullName || "")),
+      ).slice(0, 120) || primaryDoc.fullName;
     primaryDoc.phone =
       leadDocs.map((doc) => normalizePhone(doc.phone || doc.phoneDisplay || "")).find(Boolean) ||
       primaryDoc.phone ||
@@ -9743,6 +10044,42 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
       .map((doc) => (doc.createdAt ? new Date(doc.createdAt) : null))
       .filter(Boolean)
       .sort((left, right) => left.getTime() - right.getTime())[0] || primaryDoc.createdAt;
+
+    // The copies below are deleted, so anything the team wrote on them (notes, quotes,
+    // follow-ups, appointment, sale) must move to the lead that stays.
+    const orderedDuplicates = scoredLeads
+      .map((item) => item.doc)
+      .filter((doc) => String(doc._id || "") !== String(primaryDoc._id || ""));
+    const isEmptyLeadValue = (value) =>
+      value === null ||
+      value === undefined ||
+      value === "" ||
+      value === 0 ||
+      (Array.isArray(value) && value.length === 0);
+
+    for (const group of METALWORKS_MERGE_CARRY_OVER_GROUPS) {
+      if (group.some((key) => !isEmptyLeadValue(primaryDoc[key]))) {
+        continue;
+      }
+
+      const donor = orderedDuplicates.find((doc) => group.some((key) => !isEmptyLeadValue(doc[key])));
+
+      if (donor) {
+        for (const key of group) {
+          primaryDoc[key] = donor[key];
+        }
+
+        // The document type travels with the quote it describes (estimate or invoice).
+        if (group.includes("estimateAmount") && donor.clientDocumentType) {
+          primaryDoc.clientDocumentType = donor.clientDocumentType;
+        }
+      }
+    }
+
+    primaryDoc.privateNotes = mergeAssistantUniqueNotes(
+      primaryDoc.privateNotes || "",
+      ...orderedDuplicates.map((doc) => doc.privateNotes || ""),
+    );
     primaryDoc.updatedAt = new Date();
     await primaryDoc.save();
 
@@ -10076,7 +10413,9 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
       const duplicate = Boolean(leadDoc);
 
       if (leadDoc) {
-        leadDoc.fullName = safeFullName || leadDoc.fullName;
+        // A later event (a Thumbtack message, a re-sync) adds to the lead; it must not
+        // swap a real name for a placeholder or replace the original request.
+        leadDoc.fullName = pickLeadName(leadDoc.fullName, safeFullName);
         leadDoc.phone = safePhone || leadDoc.phone || "";
         leadDoc.phoneDisplay =
           safePhoneDisplay || safePhone || leadDoc.phoneDisplay || leadDoc.phone || "";
@@ -10086,7 +10425,10 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
         leadDoc.addressLine = safeAddressLine || leadDoc.addressLine || "";
         leadDoc.zipCode = safeZipCode || leadDoc.zipCode || "";
         leadDoc.city = safeCity || leadDoc.city || "";
-        leadDoc.details = safeDetails || leadDoc.details || "";
+        leadDoc.details = appendMetalworksLeadSubmissionDetails(leadDoc.details, safeDetails, {
+          at: now,
+          label: "Nuevo mensaje",
+        });
         leadDoc.photoFileNames = photoFileNames.length
           ? mergeAssistantUniqueValues(leadDoc.photoFileNames || [], photoFileNames).slice(0, 20)
           : Array.isArray(leadDoc.photoFileNames)
@@ -10257,6 +10599,36 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
       .lean();
 
     return docs.map(cleanLeadAsset).filter(Boolean);
+  }
+
+  async function findOpenLeadByPhone(phone = "", { excludeId = null } = {}) {
+    const query = buildOpenLeadByPhoneQuery(phone, { excludeId });
+    return query ? MetalworksLead.findOne(query).sort({ updatedAt: -1, createdAt: -1 }) : null;
+  }
+
+  // The public chat cannot join a lead by a typed phone (that would show a stranger the
+  // customer's data), so it leaves a note for the team to review the match instead.
+  async function flagPossibleDuplicateLead(leadDoc = null) {
+    if (!leadDoc?._id || !leadDoc.phone) {
+      return;
+    }
+
+    const otherLead = await findOpenLeadByPhone(leadDoc.phone, { excludeId: leadDoc._id });
+
+    if (!otherLead?._id) {
+      return;
+    }
+
+    await appendActivity({
+      leadId: leadDoc._id,
+      activityType: "possible_duplicate",
+      externalEventKey: `possible_duplicate:${leadDoc._id}:${otherLead._id}`,
+      title: "Posible duplicado",
+      body: `Este telefono ya tiene otro lead abierto: ${
+        cleanText(otherLead.fullName || "", 120) || "sin nombre"
+      }. Revisalos antes de llamar.`,
+      meta: { otherLeadId: String(otherLead._id) },
+    });
   }
 
   async function resolveConversationLead({ visitorId = "", sessionId = "", email = "", phone = "" } = {}) {
@@ -10588,7 +10960,7 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
       state?.projectType || "",
       currentLead?.projectType || "",
     );
-    const effectiveLocation = selectAssistantLongestText(
+    const effectiveLocation = selectAssistantLocation(
       state?.location || "",
       currentLead?.location || "",
     );
@@ -10952,17 +11324,18 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
       history: userConversationItems,
       applicant: seededApplicant,
     });
+    // Only the visitor's own ids and a server-supplied phone hint may load an existing
+    // record. A phone or email typed into the public chat is unverified: matching on it
+    // would load a stranger's name, address, conversation and photos into the reply.
     const resolvedLead = await resolveConversationLead({
       visitorId,
       sessionId,
-      email: leadConversationState.email,
-      phone: leadConversationState.phone || normalizedPhoneHint,
+      phone: normalizedPhoneHint,
     });
     const resolvedApplicant = await resolveConversationApplicant({
       visitorId,
       sessionId,
-      email: applicantConversationState.email,
-      phone: applicantConversationState.phone || normalizedPhoneHint,
+      phone: normalizedPhoneHint,
     });
 
     if (
@@ -11079,8 +11452,21 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
           "meta.visitorId": safeVisitorId,
         })
       : 0;
+    // The visitor id comes from the browser, so leaving it out (or changing it) used to
+    // skip the daily cap. The sender's address gets its own, roomier cap.
+    const safeClientIp = req ? cleanText(getClientIp(req), 120) : "";
+    const usedTodayFromIp = safeClientIp
+      ? await MetalworksLeadActivity.countDocuments({
+          activityType: { $in: ["assistant_user_message", "applicant_user_message"] },
+          createdAt: { $gte: startOfDay },
+          ipAddress: safeClientIp,
+        })
+      : 0;
 
-    if (safeVisitorId && usedToday >= METALWORKS_ASSISTANT_MAX_MESSAGES_PER_DAY) {
+    if (
+      usedToday >= METALWORKS_ASSISTANT_MAX_MESSAGES_PER_DAY ||
+      usedTodayFromIp >= METALWORKS_ASSISTANT_MAX_MESSAGES_PER_IP_PER_DAY
+    ) {
       return {
         ok: false,
         status: 429,
@@ -11483,6 +11869,12 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
       assistantReply: result.reply,
       sourceType,
     });
+
+    try {
+      await flagPossibleDuplicateLead(leadDoc);
+    } catch (error) {
+      console.error("Error checking Metal Works chat lead duplicates:", error.message);
+    }
 
     const leadCreatedThisTurn = Boolean(!leadExistedBeforeMessage && leadDoc?._id);
 
@@ -11908,12 +12300,21 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
       const now = new Date();
       const fourteenDaysAgo = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000);
 
+      // A prospector may only update leads they submitted themselves. Matching any lead
+      // by phone + ZIP let one rep overwrite another source's lead and take its credit.
+      const ownProspectorLeadQuery = {
+        sourceType: "field_prospector",
+        sourceProspectorEmail: auth.email,
+      };
       let leadDoc = clientSubmissionId
-        ? await MetalworksLead.findOne({ clientSubmissionId }).sort({ createdAt: -1 })
+        ? await MetalworksLead.findOne({ ...ownProspectorLeadQuery, clientSubmissionId }).sort({
+            createdAt: -1,
+          })
         : null;
 
       if (!leadDoc) {
         leadDoc = await MetalworksLead.findOne({
+          ...ownProspectorLeadQuery,
           createdAt: { $gte: fourteenDaysAgo },
           phone,
           zipCode,
@@ -13454,30 +13855,47 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
         $or: email ? [{ phone }, { email }] : [{ phone }],
       };
 
+      if (!consumePublicUploadBudget(getClientIp(req), totalPhotoBytes).allowed) {
+        return respondError(res, 429, "Demasiadas fotos por hoy. Llamanos o intenta manana.");
+      }
+
       let leadDoc = await MetalworksLead.findOne(duplicateQuery).sort({
         createdAt: -1,
       });
+      let exactRepeat = Boolean(leadDoc);
+
+      // A new request from a phone that already has an open lead joins that lead
+      // instead of starting a second one.
+      if (!leadDoc) {
+        leadDoc = await findOpenLeadByPhone(phone);
+        // A double-click or browser resend of a request that already joined this lead.
+        exactRepeat = Boolean(leadDoc && String(leadDoc.details || "").includes(details));
+      }
+
       const now = new Date();
       const duplicate = Boolean(leadDoc);
 
       if (leadDoc) {
-        leadDoc.fullName = fullName;
-        leadDoc.phone = phone;
-        leadDoc.phoneDisplay = phoneDisplay;
-        leadDoc.email = email;
-        leadDoc.projectType = projectType;
-        leadDoc.location = location;
+        // This form is public: a submission may only add to the existing lead, never
+        // replace the name, email or location the team already has.
+        leadDoc.fullName = pickLeadName(leadDoc.fullName, fullName);
+        leadDoc.phoneDisplay = leadDoc.phoneDisplay || phoneDisplay;
+        leadDoc.email = leadDoc.email || email;
+        leadDoc.projectType = leadDoc.projectType || projectType;
+        leadDoc.location = leadDoc.location || location;
+        leadDoc.zipCode = leadDoc.zipCode || zipCode;
         leadDoc.photoFileNames = mergeAssistantUniqueValues(
           leadDoc.photoFileNames || [],
           photoFileNames,
         ).slice(0, 20);
-        leadDoc.pageTitle = pageTitle;
-        leadDoc.pagePath = pagePath;
-        leadDoc.pageUrl = pageUrl;
-        leadDoc.referrer = referrer;
-        leadDoc.ipAddress = cleanText(getClientIp(req), 120);
-        leadDoc.userAgent = cleanText(req.headers["user-agent"] || "", 400);
-        leadDoc.tracking = tracking;
+
+        if (!exactRepeat) {
+          leadDoc.details = appendMetalworksLeadSubmissionDetails(leadDoc.details, details, {
+            at: now,
+            label: "Nuevo formulario del sitio",
+          });
+        }
+
         leadDoc.updatedAt = now;
         await leadDoc.save();
       } else {
@@ -13570,10 +13988,16 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
         activityType: "quote_submit",
         title: duplicate ? "Quote repetido" : "Quote enviado",
         body: duplicate
-          ? "El cliente volvio a enviar el formulario."
+          ? exactRepeat
+            ? "El cliente volvio a enviar el formulario."
+            : cleanText(
+                `El cliente envio otro formulario${fullName ? ` como ${fullName}` : ""}: ${details}`,
+                2000,
+              )
           : "El formulario del sitio se guardo en el CRM.",
         meta: {
           duplicate,
+          exactRepeat,
           projectType,
           location,
           photoFileCount: photoFileNames.length,
@@ -13590,7 +14014,8 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
         delivered: false,
       };
 
-      if (!duplicate) {
+      // A different request from a known customer is new information worth an alert.
+      if (!duplicate || !exactRepeat) {
         try {
           pushDelivery = await sendMetalworksPushAlert({
             lead: leadDoc.toObject ? leadDoc.toObject() : leadDoc,
@@ -13601,11 +14026,17 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
         }
       }
 
+      // Anyone can type any phone into this form, so the answer must not reveal whether
+      // that phone already had a lead or how far along it is.
+      const publicReceipt = cleanExternalLeadReceipt(leadDoc.toObject ? leadDoc.toObject() : leadDoc);
+
       res.json({
         ok: true,
-        duplicate,
+        duplicate: exactRepeat,
         notified: Boolean(pushDelivery.delivered),
-        lead: cleanExternalLeadReceipt(leadDoc.toObject ? leadDoc.toObject() : leadDoc),
+        lead: publicReceipt
+          ? { ...publicReceipt, status: "new", statusLabel: labelStatus("new"), receivedAt: now.toISOString() }
+          : null,
       });
     } catch (error) {
       console.error("Error saving public Metal Works lead:", error.message);
@@ -13629,6 +14060,9 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     appendActivity,
     sendMetalworksPushAlert,
     cleanExternalLeadReceipt,
+    findOpenLeadByPhone,
+    externalEventExists: async (externalEventKey) =>
+      Boolean(await MetalworksLeadActivity.exists({ externalEventKey })),
   });
 
   app.post("/api/public/metalworks/external-leads", async (req, res) => {
@@ -14218,6 +14652,10 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
         return respondError(res, 400, "Total image upload is too large.");
       }
 
+      if (!consumePublicUploadBudget(getClientIp(req), totalBytes).allowed) {
+        return respondError(res, 429, "Too many photos today. Please call or try again tomorrow.");
+      }
+
       let leadDoc = await resolveConversationLead({
         visitorId,
         sessionId,
@@ -14547,6 +14985,10 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
 
       if (totalBytes > METALWORKS_LEAD_ASSET_MAX_TOTAL_BYTES) {
         return respondError(res, 400, "Total image upload is too large.");
+      }
+
+      if (!consumePublicUploadBudget(getClientIp(req), totalBytes).allowed) {
+        return respondError(res, 429, "Too many photos today. Please call or try again tomorrow.");
       }
 
       let leadDoc = await resolveWebsiteLiveChatLead({

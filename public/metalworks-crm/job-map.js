@@ -29,7 +29,8 @@
   const $$ = (selector) => Array.from(document.querySelectorAll(selector));
 
   function escapeHtml(value = "") {
-    return String(value || "")
+    // `?? ""` keeps a count of 0 visible; `|| ""` turned it into a blank box.
+    return String(value ?? "")
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")

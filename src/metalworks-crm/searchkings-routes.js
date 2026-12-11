@@ -3,6 +3,23 @@ import { buildSearchKingsSmsEmailCandidate } from "../searchkings-sms-email.js";
 
 const SEARCHKINGS_SMS_CONVERSATION_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 
+// Names the system makes up when it has none. A real name (or one the team typed in)
+// must never be replaced by one of these on a later call or text.
+const SEARCHKINGS_PLACEHOLDER_NAME_PATTERN =
+  /^(searchkings (caller|sms lead)|(sms|caller) [+()\-\s\d.]+|wireless caller)$/i;
+
+export function pickSearchKingsLeadName(existingName = "", incomingName = "") {
+  const existing = String(existingName || "").trim();
+  const incoming = String(incomingName || "").trim();
+
+  if (!existing || (SEARCHKINGS_PLACEHOLDER_NAME_PATTERN.test(existing) && incoming &&
+    !SEARCHKINGS_PLACEHOLDER_NAME_PATTERN.test(incoming))) {
+    return incoming || existing;
+  }
+
+  return existing;
+}
+
 function mergeSearchKingsSmsDetails(existingDetails = "", incomingDetails = "") {
   const existing = String(existingDetails || "").trim();
   const incoming = String(incomingDetails || "").trim();
@@ -30,6 +47,8 @@ export function registerMetalworksSearchKingsRoutes(app, dependencies) {
     appendActivity,
     sendMetalworksPushAlert,
     cleanExternalLeadReceipt,
+    findOpenLeadByPhone = async () => null,
+    externalEventExists = async () => false,
   } = dependencies;
 
   app.post(
@@ -72,17 +91,41 @@ export function registerMetalworksSearchKingsRoutes(app, dependencies) {
         if (!phone) return respondError(res, 400, "The phone number is required.");
 
         const now = new Date();
-        let leadDoc = await MetalworksLead.findOne({ sourceExternalId: externalLeadId }).sort({
+        let leadDoc = await MetalworksLead.findOne({
+          sourceExternalSystem: externalSystem,
+          sourceExternalId: externalLeadId,
+        }).sort({
           updatedAt: -1,
           createdAt: -1,
         });
         const duplicate = Boolean(leadDoc);
+        // A new call from a phone that already has an open lead (an earlier call, an SMS,
+        // the website form...) belongs on that lead, not on a new one.
+        const existingCustomerLead = leadDoc ? null : await findOpenLeadByPhone(phone);
+        // The joined lead keeps its own source and id, so a marker activity remembers which
+        // calls were already joined: SearchKings re-sends and updates the same call.
+        const callJoinMarkerKey = `searchkings:call-joined:${externalSystem}:${externalLeadId}`;
+        const callJoinedBefore = existingCustomerLead
+          ? await externalEventExists(callJoinMarkerKey)
+          : false;
 
-        if (leadDoc) {
-          leadDoc.fullName = fullName || leadDoc.fullName;
+        if (existingCustomerLead) {
+          leadDoc = existingCustomerLead;
+          leadDoc.fullName = pickSearchKingsLeadName(leadDoc.fullName, fullName);
+          leadDoc.phoneDisplay = leadDoc.phoneDisplay || phoneDisplay || phone;
+          leadDoc.email = leadDoc.email || email;
+          leadDoc.location = leadDoc.location || location;
+          leadDoc.addressLine = leadDoc.addressLine || addressLine;
+          leadDoc.zipCode = leadDoc.zipCode || zipCode;
+          leadDoc.city = leadDoc.city || city;
+          leadDoc.details = mergeSearchKingsSmsDetails(leadDoc.details, details);
+          leadDoc.updatedAt = now;
+          await leadDoc.save();
+        } else if (leadDoc) {
+          leadDoc.fullName = pickSearchKingsLeadName(leadDoc.fullName, fullName);
           leadDoc.phone = phone;
           leadDoc.phoneDisplay = phoneDisplay || phone;
-          leadDoc.email = email;
+          leadDoc.email = email || leadDoc.email;
           leadDoc.projectType = projectType || leadDoc.projectType;
           leadDoc.location = location || leadDoc.location;
           leadDoc.addressLine = addressLine || leadDoc.addressLine;
@@ -103,7 +146,7 @@ export function registerMetalworksSearchKingsRoutes(app, dependencies) {
           await leadDoc.save();
         } else {
           leadDoc = await MetalworksLead.create({
-            fullName: fullName || "SearchKings caller",
+            fullName: fullName || `Caller ${phoneDisplay || phone}`,
             phone,
             phoneDisplay: phoneDisplay || phone,
             email,
@@ -152,16 +195,37 @@ export function registerMetalworksSearchKingsRoutes(app, dependencies) {
           activityType: cleanText(parsedEvent?.activity?.activityType || "", 80) || "searchkings_call",
           title: cleanText(parsedEvent?.activity?.title || "", 160) || "Llamada de SearchKings",
           body: cleanText(parsedEvent?.activity?.body || "", 2000) || "SearchKings call data received.",
-          meta: { ...(parsedEvent?.activity?.meta || {}), duplicate, webhookPayload },
+          meta: {
+            ...(parsedEvent?.activity?.meta || {}),
+            duplicate,
+            joinedExistingLead: Boolean(existingCustomerLead),
+            externalLeadId,
+            webhookPayload,
+          },
           req,
           pagePath,
           pageUrl,
           tracking,
         });
 
+        if (existingCustomerLead && !callJoinedBefore) {
+          await appendActivity({
+            leadId: leadDoc._id,
+            activityType: "searchkings_call_joined",
+            externalEventKey: callJoinMarkerKey,
+            title: "Llamada unida a este lead",
+            body: "SearchKings registro una llamada de un telefono que ya tenia este lead abierto.",
+            meta: { externalLeadId, externalSystem },
+            req,
+            pagePath,
+            pageUrl,
+            tracking,
+          });
+        }
+
         let pushDelivery = { attempted: false, delivered: false };
 
-        if (!duplicate) {
+        if (!duplicate && !callJoinedBefore) {
           try {
             pushDelivery = await sendMetalworksPushAlert({
               lead: leadDoc.toObject ? leadDoc.toObject() : leadDoc,
@@ -226,10 +290,26 @@ export function registerMetalworksSearchKingsRoutes(app, dependencies) {
       }
 
       const duplicate = Boolean(leadDoc);
+      // A text from a phone that already has an open lead from another source (a call,
+      // the website form...) is added to that lead instead of opening a new one.
+      const existingCustomerLead =
+        leadDoc || !candidate.phone ? null : await findOpenLeadByPhone(candidate.phone);
+      // SearchKings splits one text into several emails; alert once, not once per piece.
+      const joinedLeadWasJustUpdated =
+        Boolean(existingCustomerLead?.updatedAt) &&
+        now.getTime() - new Date(existingCustomerLead.updatedAt).getTime() < 10 * 60 * 1000;
 
-      if (leadDoc) {
+      if (existingCustomerLead) {
+        leadDoc = existingCustomerLead;
+        leadDoc.phoneDisplay = leadDoc.phoneDisplay || candidate.phoneDisplay || candidate.phone;
+        leadDoc.location = leadDoc.location || candidate.location;
+        leadDoc.zipCode = leadDoc.zipCode || candidate.zipCode;
+        leadDoc.city = leadDoc.city || candidate.city;
+        leadDoc.updatedAt = now;
+        await leadDoc.save();
+      } else if (leadDoc) {
         Object.assign(leadDoc, {
-          fullName: candidate.fullName || leadDoc.fullName,
+          fullName: pickSearchKingsLeadName(leadDoc.fullName, candidate.fullName),
           phone: candidate.phone,
           phoneDisplay: candidate.phoneDisplay || leadDoc.phoneDisplay || candidate.phone,
           projectType: candidate.projectType || leadDoc.projectType,
@@ -263,13 +343,14 @@ export function registerMetalworksSearchKingsRoutes(app, dependencies) {
 
       await appendActivity({
         leadId: leadDoc._id, activityType: candidate.activity.activityType, title: candidate.activity.title,
-        body: candidate.activity.body, meta: { ...candidate.activity.meta, duplicate },
+        body: candidate.activity.body,
+        meta: { ...candidate.activity.meta, duplicate, joinedExistingLead: Boolean(existingCustomerLead) },
         externalEventKey: `searchkings:sms:${candidate.externalLeadId}`,
         req, pagePath, pageUrl, tracking,
       });
 
       let pushDelivery = { attempted: false, delivered: false };
-      if (!duplicate) {
+      if (!duplicate && !joinedLeadWasJustUpdated) {
         try {
           pushDelivery = await sendMetalworksPushAlert({
             lead: leadDoc.toObject ? leadDoc.toObject() : leadDoc, alertType: "website_lead",
