@@ -70,7 +70,7 @@ test("customer call routes keep the internal assistant line and unsigned request
 test("each notice finishes before recording starts and the staff needs no keypress", async () => {
   const testCall = setup();
   const opening = await testCall.call(hook);
-  assert.match(opening.xml, /recorded and transcribed.*hang up now.*<Pause length="3"\/>.*\/connect/);
+  assert.match(opening.xml, /<Play>.*\/caller\.wav<\/Play><Pause length="3"\/>.*\/connect/);
   assert.doesNotMatch(opening.xml, /<Dial|<Record/);
   assert.equal(testCall.writes.length, 0);
 
@@ -84,7 +84,7 @@ test("each notice finishes before recording starts and the staff needs no keypre
   assert.equal(testCall.twilioRequests.length, 0);
 
   const staffNotice = await testCall.call(hook + "/staff/:sid", staffLeg);
-  assert.match(staffNotice.xml, /recorded\.<\/Say><Gather.*actionOnEmptyResult="true".*\/record/);
+  assert.match(staffNotice.xml, /<Play>.*\/staff\.wav<\/Play><Gather.*actionOnEmptyResult="true".*\/record/);
   await testCall.call(hook + "/record/:sid", staffLeg);
   await testCall.call(hook + "/record/:sid", staffLeg);
   assert.equal(testCall.twilioRequests.length, 1);

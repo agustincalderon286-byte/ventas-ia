@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import ffmpeg from "ffmpeg-static";
 
@@ -12,14 +13,15 @@ const run = promisify(execFile);
 const root = "/webhooks/metalworks-crm/customer-calls";
 const apiRoot = "/api/metalworks-crm/leads";
 const origin = "https://totalelitecoaching.com";
-const notice = "Thank you for calling Chicago Metal Works and Fencing. This call will be recorded and transcribed by our service providers for training and to document your service request. If you do not agree, please hang up now. By staying on the line, you agree to the recording.";
-const staffNotice = "Chicago Metal Works. This customer call will be recorded.";
+const notice = "Chicago Metal Works and Fencing. Our service providers record and transcribe calls for training and follow-up. If you do not agree, please hang up. By staying on the line, you consent.";
+const notices = ["caller", "staff", "unavailable"];
+const noticePath = "/chicago-metalworks/voice-notices/v1";
 const accountPattern = /^AC[a-f0-9]{32}$/i;
 const callPattern = /^CA[a-f0-9]{32}$/i;
 const recordingPattern = /^RE[a-f0-9]{32}$/i;
 const usPhone = (value) => typeof value === "string" && /^\+1[2-9]\d{9}$/.test(value);
 const xml = (response, body) => response.type("text/xml").send(`<Response>${body}</Response>`);
-const label = (text) => `<Say voice="man" language="en-US">${text}</Say>`;
+const play = (name) => `<Play>${origin}${noticePath}/${name}.wav</Play>`;
 const splitLimit = 24 * 1024 * 1024;
 const maxRecordingBytes = 64 * 1024 * 1024;
 
@@ -89,9 +91,16 @@ export function registerMetalworksCustomerCalls(app, {
     signal: options.signal || AbortSignal.timeout(20000),
   });
 
+  for (const name of notices) {
+    const file = fileURLToPath(new URL(`./call-notices/${name}.wav`, import.meta.url));
+    app.get(`${noticePath}/${name}.wav`, (_req, res) => res.type("audio/wav").sendFile(file, {
+      immutable: true, maxAge: "30d",
+    }));
+  }
+
   app.post(root, (req, res) => {
     if (!incoming(req)) return res.sendStatus(403);
-    return xml(res, `${label(notice)}<Pause length="3"/><Redirect method="POST">${link("connect")}</Redirect>`);
+    return xml(res, `${play("caller")}<Pause length="3"/><Redirect method="POST">${link("connect")}</Redirect>`);
   });
 
   app.post(`${root}/connect`, async (req, res) => {
@@ -111,7 +120,7 @@ export function registerMetalworksCustomerCalls(app, {
       !callPattern.test(req.body.CallSid || "")) return res.sendStatus(403);
     const call = await calls.findById(req.params.sid).select("noticeCompletedAt").lean();
     if (!call?.noticeCompletedAt) return res.sendStatus(403);
-    return xml(res, `${label(staffNotice)}<Gather input="dtmf" numDigits="1" timeout="1" actionOnEmptyResult="true" action="${link(`record/${req.params.sid}`)}" method="POST"/>`);
+    return xml(res, `${play("staff")}<Gather input="dtmf" numDigits="1" timeout="1" actionOnEmptyResult="true" action="${link(`record/${req.params.sid}`)}" method="POST"/>`);
   });
 
   app.post(`${root}/record/:sid`, async (req, res) => {
@@ -173,7 +182,7 @@ export function registerMetalworksCustomerCalls(app, {
     const statuses = new Set(["completed", "busy", "no-answer", "failed", "canceled"]);
     const status = statuses.has(providerStatus) ? providerStatus : "completed";
     await attachCall(req.body.CallSid, status, Number(req.body.DialCallDuration) || 0);
-    const message = status === "completed" ? "" : label("Sorry, we could not answer. Please text this number or call us again.");
+    const message = status === "completed" ? "" : play("unavailable");
     return xml(res, message);
   });
 
