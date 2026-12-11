@@ -156,7 +156,8 @@ test("la confirmación consume la propuesta una vez, usa la versión real del le
       },
       findOneAndUpdate(filter, { $set, $unset }, options) {
         assert.equal(options.session, session);
-        if (state._id !== filter._id || state.code !== filter.code || state.channel !== filter.channel ||
+        const matches = filter.channel === "Voice" ? state.confirmationTurn === filter.confirmationTurn : state.code === filter.code;
+        if (state._id !== filter._id || !matches || state.channel !== filter.channel ||
           state.until <= filter.until.$gt) return cursor(null);
         const before = state;
         state = { ...state, ...$set };
@@ -165,10 +166,10 @@ test("la confirmación consume la propuesta una vez, usa la versión real del le
       },
     },
   });
-  const propose = (snapshot = current, code = "0A2B3C") => store.propose({
+  const propose = (snapshot = current, code = "0A2B3C", overrides = {}) => store.propose({
     stateId: "fixture", code, lead: snapshot,
     edit: { fields: { status: "contacted" }, note: "Nota de prueba", summary: ["Estado: Contactado", "Nota interna: Nota de prueba"] },
-    channel: "WhatsApp", now: time,
+    channel: "WhatsApp", now: time, ...overrides,
   });
   const confirm = (overrides = {}) => store.resolve({
     stateId: "fixture", code: "0A2B3C", cancel: false, channel: "WhatsApp", actorEmail: owner,
@@ -192,4 +193,14 @@ test("la confirmación consume la propuesta una vez, usa la versión real del le
   current.updatedAt = new Date(time.getTime() + 1000);
   assert.match(await confirm({ messageId: "message-3" }), /lead cambió/);
   assert.equal(events.length, 2);
+
+  await propose(current, "7A2F40", { channel: "Voice", confirmationTurn: 4 });
+  const voiceConfirm = { channel: "Voice", code: undefined, voiceTurn: 4, messageId: "call:4" };
+  assert.match(await confirm({ ...voiceConfirm, voiceTurn: 5, messageId: "call:5" }), /No hay un cambio pendiente/);
+  assert.match(await confirm({ ...voiceConfirm, stateId: "otra llamada" }), /No hay un cambio pendiente/);
+  assert.equal(events.length, 2);
+  assert.match(await confirm(voiceConfirm), /Guardado/);
+  assert.match(await confirm(voiceConfirm), /ya quedó guardado/);
+  assert.equal(events.length, 4);
+  assert.equal(events[2].meta.channel, "Voice");
 });

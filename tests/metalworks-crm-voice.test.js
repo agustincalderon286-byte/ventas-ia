@@ -26,9 +26,11 @@ test("voice only opens a session for a signed Chicago call from an attested staf
         return true;
       },
     },
-    async answer(event) {
+    async answer(event, messageId) {
       replies += 1;
       assert.equal(event.callId, CallSid);
+      assert.equal(event.voiceTurn, 0);
+      assert.equal(messageId, CallSid + ":0");
       assert.equal(event.text, "¿Qué leads entraron hoy?");
       return "Prueba & prueba <cliente>";
     },
@@ -64,7 +66,7 @@ test("voice lookups are isolated per call and cannot write CRM changes", async (
     activeActor: () => true, readOnly: true,
     parseIntent: async (message) => ({ action: message === "cambia" ? "update" : "find", target: "Jamie" }),
     store: {
-      selection: async () => null,
+      voiceContext: async () => ({ selected: null, listed: [] }),
       find: async () => [{ _id: "lead-1", fullName: "Jamie", status: "new", phone: "555-0199" }],
       select: async (stateId) => selected.push(stateId),
       propose: async () => { proposed = true; },
@@ -74,7 +76,65 @@ test("voice lookups are isolated per call and cannot write CRM changes", async (
   const call = { owner: "staff@example.test", grant: "test-grant", from: "+13125550121", callId: "CA1" };
   assert.match(await answer({ ...call, text: "cambia" }), /por SMS/);
   assert.equal(proposed, false);
-  assert.equal(await answer({ ...call, text: "busca" }), "Jamie · Nuevo");
+  assert.equal(await answer({ ...call, text: "busca" }), "Jamie. Está como nuevo.");
   await answer({ ...call, callId: "CA2", text: "busca" });
   assert.notEqual(selected[0], selected[1]);
+});
+
+test("voice remembers the lead from today's results and previews edits for spoken confirmation", async () => {
+  const fixture = {
+    _id: "lead-1", fullName: "Noemí Rivera", projectType: "Reparación de escalera", location: "Chicago",
+    phone: "3125550100", email: "fixture@example.test", status: "new", details: "Se aflojó un escalón.",
+  };
+  const other = { ...fixture, _id: "lead-2", fullName: "Marta Ortiz", projectType: "Barandal" };
+  const states = new Map();
+  const calls = [];
+  let today = [fixture];
+  const answer = createMetalworksMessageAssistant({
+    key: Buffer.alloc(32, 3), labelStatus: (status) => status === "new" ? "Nuevo" : "Contactado",
+    activeActor: () => true, normalizePhone: String,
+    parseIntent: async (message, selected, listed) => {
+      calls.push({ message, selected, listed });
+      if (message.includes("entraron hoy")) return { action: "list", period: "today" };
+      return { action: "update", target: "@selected", changes: { status: "contacted", note: "Pidió visita el viernes" } };
+    },
+    store: {
+      voiceContext: async (id) => states.get(id) || { selected: null, listed: [] },
+      recent: async ({ today: todayOnly, limit }) => { assert.equal(todayOnly, true); assert.equal(limit, 5); return today; },
+      select: async (id, target, _now, listed) => states.set(id, {
+        selected: target, listed: listed || states.get(id)?.listed || [],
+      }),
+      find: async (target) => [fixture, other].filter((lead) => lead._id === target),
+      propose: async (proposal) => { calls.push({ proposal }); },
+      resolve: async (confirmation) => { calls.push({ confirmation }); return "Guardado en el CRM."; },
+    },
+  });
+  const call = { owner: "staff@example.test", grant: "test-grant", from: "+13125550121", callId: "test-call-1" };
+  const say = (text, voiceTurn, extra = {}) => answer({ ...call, text, voiceTurn, ...extra }, "turn-" + voiceTurn);
+  assert.match(await say("¿Qué leads entraron hoy?", 0), /Hoy entró un lead.*Noemí Rivera/);
+  const summary = await say("OK, dame la información de él", 1);
+  assert.match(summary, /Noemí Rivera.*Reparación de escalera.*escalón/);
+  assert.doesNotMatch(summary, /·|fixture@example|3125550100|lead-1/);
+  assert.match(await say("Del lead que llegó hoy", 2), /Noemí Rivera/);
+  assert.match(await say("Dame su teléfono", 3), /3 1 2, 5 5 5/);
+  assert.equal(calls.filter((entry) => entry.message).length, 0);
+
+  const preview = await say("Márcala como contactada y anota que pidió visita el viernes", 4);
+  assert.match(preview, /Noemí Rivera.*Contactado.*viernes.*Di confirmar o cancelar/);
+  assert.doesNotMatch(preview, /\b[A-F\d]{6}\b/);
+  assert.equal(calls.find((entry) => entry.proposal).proposal.confirmationTurn, 5);
+  assert.equal(calls.some((entry) => entry.confirmation), false);
+  assert.match(await say("Sí, confirma.", 5), /Guardado/);
+  const { confirmation } = calls.find((entry) => entry.confirmation);
+  assert.equal(confirmation.voiceTurn, 5);
+  assert.equal(confirmation.messageId, "turn-5");
+  assert.equal(confirmation.cancel, false);
+
+  today = [fixture, other];
+  assert.match(await say("¿Qué leads entraron hoy?", 6), /Primero, Noemí Rivera.*Segundo, Marta Ortiz.*Cuál/);
+  assert.match(await say("Dame la información de él", 7), /Mencioné varios leads/);
+  assert.match(await say("La segunda", 8), /Marta Ortiz.*Barandal/);
+  assert.match(await say("Dame la información de ella", 0, { callId: "another-call" }), /A qué cliente/);
+  assert.match(await say("Márcala como contactada", 11, { lastTurn: true }), /Vuelve a llamar/);
+  assert.equal(calls.filter((entry) => entry.proposal).length, 1);
 });
