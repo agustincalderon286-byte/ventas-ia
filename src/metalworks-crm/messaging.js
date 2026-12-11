@@ -51,7 +51,7 @@ async function sendMetalworksMessage(config, to, text, fetchImpl = fetch) {
   const body = new URLSearchParams({
     From: "+" + config.phone,
     To: to,
-    Body: clipped + "\nPara dejar de recibir SMS, responde STOP.",
+    Body: "Chicago Metal Works: " + clipped + "\nPara dejar de recibir SMS, responde STOP.",
     ValidityPeriod: "300",
     ...(config.serviceSid ? { MessagingServiceSid: config.serviceSid } : {}),
   });
@@ -124,7 +124,7 @@ export function registerMetalworksMessaging(app, {
           const valid = await access.consume("sms", event.grant, activation[1]);
           if (valid !== true) return "No pude verificar ese código. Revisa el código vigente o genera otro desde el CRM.";
           await access.enrollSms(event.grant);
-          return "SMS activados para el asistente de Chicago Metal Works. Puedes preguntar qué leads entraron hoy. Responde HELP para ayuda.";
+          return "SMS activados para el asistente. La frecuencia depende de tus consultas. Pueden aplicar tarifas de mensajes y datos. Responde HELP para ayuda.";
         }
         if (!await access.hasSms(event.grant)) {
           return "Para activar tus SMS de Chicago Metal Works, entra a Acceso telefónico en el CRM y sigue las instrucciones.";

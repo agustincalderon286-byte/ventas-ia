@@ -79,7 +79,7 @@ export function registerMetalworksSmsInfo(app, phone) {
   const publicInfo = layout("SMS internos de Chicago Metal Works &amp; Fencing", `
     <p>Programa privado para el equipo autorizado. Los textos sirven para consultar el CRM y confirmar cambios solicitados por el equipo.</p>
     <p>Para inscribirte, inicia sesión en el <a href="${PHONE_ACCESS_PATH}">CRM</a>, selecciona «Código para SMS» y manda ACTIVAR seguido de tu código de ocho dígitos al ${phone} desde el celular autorizado. Al enviarlo aceptas recibir respuestas del asistente. La frecuencia depende de las consultas que envíes. Pueden aplicar tarifas de mensajes y datos.</p>
-    <p>Responde STOP para cancelar o HELP para ayuda. También puedes escribir a <a href="mailto:info@cmwnf.com">info@cmwnf.com</a>. Los números, los datos de inscripción y el consentimiento SMS se utilizan para prestar el servicio y no se comparten con terceros para marketing.</p>
+    <p>Responde STOP para cancelar o HELP para ayuda. Si ya habías cancelado, manda START antes de activar el servicio con un código nuevo. También puedes escribir a <a href="mailto:info@cmwnf.com">info@cmwnf.com</a>. Los números, los datos de inscripción y el consentimiento SMS se utilizan para prestar el servicio y no se comparten con terceros para marketing.</p>
     <p><a href="${policyOrigin}/privacy.html">Política de privacidad</a> · <a href="${policyOrigin}/terms.html">Términos</a></p>`);
   app.get(SMS_INFO_PATH, (_req, res) => res.type("html").send(publicInfo));
 }
