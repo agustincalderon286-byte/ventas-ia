@@ -119,6 +119,9 @@ export function registerMetalworksMessaging(app, {
       webhookPath: METALWORKS_MESSAGES_WEBHOOK,
       validate: validateRequest,
       async answer(event, messageId) {
+        if (/^ACTIVAR$/i.test(event.text)) {
+          return "Solicitaste el alta para el asistente. La frecuencia depende de tus consultas. Pueden aplicar tarifas de mensajes y datos. Responde HELP para ayuda. Para completar el alta, abre Acceso telefónico en el CRM y envía ACTIVAR con tu código.";
+        }
         const activation = /^ACTIVAR\s+(\d{8})$/i.exec(event.text);
         if (activation) {
           const valid = await access.consume("sms", event.grant, activation[1]);
