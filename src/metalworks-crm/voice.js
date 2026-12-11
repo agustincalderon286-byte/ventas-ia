@@ -1,5 +1,5 @@
 import express from "express";
-import { PHONE_ACCESS_PATH } from "./phone-access.js";
+import { attested } from "../coach-wa-call.js";
 
 export const METALWORKS_VOICE_WEBHOOK = "/webhooks/metalworks-crm/voice";
 const MAX_TURNS = 8;
@@ -9,11 +9,6 @@ const xmlText = (value) => value.replace(/[<>&]/g, (character) => ({ "<": "&lt;"
 const say = (value) => `<Say voice="woman" language="es-MX">${xmlText(value.replace(/\n/g, ". ").slice(0, 550))}</Say>`;
 const end = (message) => say(message) + "<Hangup/>";
 const unavailable = "El asistente no está disponible en este momento. Puedes consultar el CRM directamente.";
-
-function pinPrompt(message) {
-  return `<Gather input="dtmf" numDigits="8" timeout="12" action="${METALWORKS_VOICE_WEBHOOK}/verify" method="POST">
-    ${say(message)}</Gather>${end("La llamada terminó por falta de un código.")}`;
-}
 
 function voicePrompt(step, message) {
   return `<Gather input="speech" language="es-MX" speechTimeout="auto" timeout="5" action="${METALWORKS_VOICE_WEBHOOK}/turn/${step}" method="POST">
@@ -40,23 +35,17 @@ export function registerMetalworksVoice(app, { config, validate, caller, access,
     });
   }
 
-  register(METALWORKS_VOICE_WEBHOOK, () => {
-    return pinPrompt("Asistente de Chicago Metal Works. Abre Acceso telefónico en el CRM y marca tu código de ocho dígitos.");
-  });
-  register(`${METALWORKS_VOICE_WEBHOOK}/verify`, async (body, who, authorized) => {
-    const code = typeof body.Digits === "string" ? body.Digits : "";
-    const valid = await access.consume("call", who.grant, code);
-    if (valid === "retry") return pinPrompt("Ese código no coincide. Marca nuevamente el código de ocho dígitos.");
-    if (!valid || authorized()?.grant !== who.grant) {
-      return end("No pude verificar el código. Genera uno nuevo en el CRM y vuelve a llamar.");
+  register(METALWORKS_VOICE_WEBHOOK, async (body, who) => {
+    if (!attested(body.StirVerstat)) {
+      return end("No pude verificar tu número con el operador. Vuelve a llamar desde tu celular autorizado.");
     }
     await access.openCall(who.grant, body.CallSid);
-    return voicePrompt(0, "Acceso verificado. Puedes preguntar por los leads de hoy o buscar un cliente por nombre.");
+    return voicePrompt(0, "Hola, soy el asistente de Chicago Metal Works. ¿En qué te ayudo?");
   });
   register(`${METALWORKS_VOICE_WEBHOOK}/turn/:step`, async (body, who, authorized, params) => {
     const step = Number(params.step);
     if (!/^[0-7]$/.test(params.step) || !await access.nextTurn(who.grant, body.CallSid, step)) {
-      return end("Terminó la sesión. Para volver a consultar, genera otro código en el CRM.");
+      return end("Terminó la sesión. Si quieres hacer otra consulta, vuelve a llamar.");
     }
     const message = typeof body.SpeechResult === "string" ? body.SpeechResult.trim().slice(0, 500) : "";
     if (!message || /^(?:adi[oó]s|hasta luego|colgar|terminar)[.!]?$/i.test(message)) return end("Hasta luego.");

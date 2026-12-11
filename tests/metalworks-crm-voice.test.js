@@ -4,7 +4,7 @@ import express from "express";
 import { registerMetalworksVoice, METALWORKS_VOICE_WEBHOOK as webhook } from "../src/metalworks-crm/voice.js";
 import { createMetalworksMessageAssistant } from "../src/metalworks-crm/message-assistant.js";
 
-test("voice requires a signed Chicago call and a single-use code before speaking CRM data", async (t) => {
+test("voice only opens a session for a signed Chicago call from an attested staff number", async (t) => {
   const app = express();
   const callerNumber = "+13125550121";
   const config = { phone: "13125550122", accountSid: `AC${"1".repeat(32)}` };
@@ -13,19 +13,12 @@ test("voice requires a signed Chicago call and a single-use code before speaking
   const payload = { CallSid, From: callerNumber, To: `+${config.phone}`, AccountSid: config.accountSid };
   let verifiedCall;
   let nextStep = 0;
-  let attempts = 0;
   let replies = 0;
   registerMetalworksVoice(app, {
     config,
     validate: (req) => req.get("x-twilio-signature") === "test-only",
     caller: (number) => number === callerNumber.slice(1) ? { grant, user: { _id: "staff@example.test" } } : null,
     access: {
-      async consume(kind, actor, code) {
-        assert.equal(kind, "call");
-        assert.equal(actor, grant);
-        attempts += 1;
-        return code === "01234567" && attempts === 2 ? true : "retry";
-      },
       async openCall(actor, callId) { verifiedCall = [actor, callId]; },
       async nextTurn(actor, callId, step) {
         if (verifiedCall?.join() !== [actor, callId].join() || step !== nextStep) return false;
@@ -47,13 +40,17 @@ test("voice requires a signed Chicago call and a single-use code before speaking
     `http://127.0.0.1:${server.address().port}${webhook}${path}`,
     { method: "POST", headers: { "x-twilio-signature": signature }, body: new URLSearchParams({ ...payload, ...extra }) },
   );
-  assert.equal((await request("", {}, "invalid")).status, 403);
-  assert.match(await (await request("", { From: "+13125550198" })).text(), /<Reject/);
-  assert.match(await (await request()).text(), /input="dtmf"/);
+  const verified = { StirVerstat: "TN-Validation-Passed-A" };
+  assert.equal((await request("", verified, "invalid")).status, 403);
+  assert.equal((await request("", { ...verified, To: "+13125550199" })).status, 403);
+  assert.match(await (await request("", { ...verified, From: "+13125550198" })).text(), /<Reject/);
+  for (const level of ["", "TN-Validation-Passed-B", "TN-Validation-Passed-C", "TN-Validation-Failed-A"]) {
+    assert.match(await (await request("", { StirVerstat: level })).text(), /No pude verificar tu número/);
+  }
   assert.match(await (await request("/turn/0", { SpeechResult: "¿Qué leads entraron hoy?" })).text(), /Terminó la sesión/);
   assert.equal(replies, 0);
-  assert.match(await (await request("/verify", { Digits: "12345678" })).text(), /no coincide/);
-  assert.match(await (await request("/verify", { Digits: "01234567" })).text(), /input="speech"/);
+  assert.match(await (await request("", verified)).text(), /input="speech"/);
+  assert.match(await (await request("/turn/0", { CallSid: `CA${"3".repeat(32)}`, SpeechResult: "¿Qué leads entraron hoy?" })).text(), /Terminó la sesión/);
   assert.match(await (await request("/turn/0", { SpeechResult: "¿Qué leads entraron hoy?" })).text(), /Prueba &amp; prueba &lt;cliente&gt;/);
   await (await request("/turn/0", { SpeechResult: "¿Qué leads entraron hoy?" })).text();
   assert.equal(replies, 1);
