@@ -158,10 +158,15 @@ export function registerMetalworksEstimateApproval(app, {
       );
       if (result.modifiedCount === 1) {
         const record = state.record;
-        // The approved estimate becomes the invoice draft; the team sends it when payment is due.
+        // The approved estimate closes the deal: the lead is Won and the document becomes the
+        // invoice draft, which the team sends when payment is due.
         await leads.updateOne({ _id: record.leadId }, {
-          $set: { estimateApprovedAt: approvedAt, clientDocumentType: "invoice", updatedAt: approvedAt, lastContactAt: approvedAt },
+          $set: {
+            estimateApprovedAt: approvedAt, clientDocumentType: "invoice", status: "won",
+            updatedAt: approvedAt, lastContactAt: approvedAt,
+          },
         });
+        await leads.updateOne({ _id: record.leadId, soldAt: null }, { $set: { soldAt: approvedAt } });
         if (appendActivity) {
           await appendActivity({
             leadId: record.leadId,
@@ -170,7 +175,7 @@ export function registerMetalworksEstimateApproval(app, {
             body: [
               `Aprobó el estimado ${record.reference || ""} por ${record.snapshot?.total || ""} con el botón del correo.`,
               `Fecha: ${longDate(approvedAt)} (Chicago).`,
-              "Aceptó también los términos del proyecto. El documento quedó listo como invoice para cuando toque cobrar.",
+              "Aceptó también los términos del proyecto. Estado cambiado a Ganado. El documento quedó listo como invoice para cuando toque cobrar.",
             ].join("\n"),
             meta: { reference: record.reference, total: record.snapshot?.totalAmount, approvedIp: ip, approvedUserAgent: userAgent, via: "estimate_email" },
           }).catch((error) => console.error("[metalworks-estimate-approval] Activity failed", { message: error?.message }));

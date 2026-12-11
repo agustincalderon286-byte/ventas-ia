@@ -78,8 +78,10 @@ test("pressing Approve records it once, turns the estimate into the invoice and 
   assert.ok(saved.approvedAt instanceof Date);
   assert.equal(saved.approvedIp, "203.0.113.9");
   assert.equal(saved.approvedUserAgent, "Test phone");
-  assert.equal(leadUpdates.length, 1);
+  assert.equal(leadUpdates.length, 2);
   assert.equal(leadUpdates[0][1].$set.clientDocumentType, "invoice");
+  assert.equal(leadUpdates[0][1].$set.status, "won");
+  assert.deepEqual(leadUpdates[1][0], { _id: "lead1", soldAt: null }, "the sale date is kept if it was already set");
   assert.ok(leadUpdates[0][1].$set.estimateApprovedAt instanceof Date);
   assert.equal(activities[0].activityType, "estimate_approved");
   assert.match(activities[0].body, /CMW-ABC123 por \$1,200\.00/);
@@ -90,7 +92,7 @@ test("pressing Approve records it once, turns the estimate into the invoice and 
   assert.match(again.body, /was approved on/);
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(alerts.length, 1);
-  assert.equal(leadUpdates.length, 1);
+  assert.equal(leadUpdates.length, 2);
 });
 
 test("an older emailed estimate cannot be approved once a newer one was sent, nor an expired one", async () => {
