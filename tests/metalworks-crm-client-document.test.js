@@ -48,6 +48,21 @@ test("PDF attachment can be reopened and long customer scopes fit across pages",
   assert.ok(long.getPageCount() > 1);
 });
 
+test("an explicitly supplied email survives an AI spelling change and ambiguous addresses require review", async () => {
+  const args = {
+    current: customer,
+    apiKey: "fixture",
+    request: async () => ({ response: { ok: true }, data: { output_text: JSON.stringify({ email: "mistyped@example.com" }) } }),
+  };
+  const exact = await prepareChicagoDocument({ ...args, transcript: "El correo correcto es quotes@example.com." });
+  assert.equal(exact.updates.email, "quotes@example.com");
+  const ambiguous = await prepareChicagoDocument({ ...args, transcript: "Correo: quotes@example.com o client@example.com." });
+  assert.equal(ambiguous.updates.email, undefined);
+  assert.equal(ambiguous.ready, false);
+  assert.match(ambiguous.issues[0], /más de un correo/);
+  assert.equal(validateChicagoDocument({ ...customer, email: "quotes@example.com." }).ready, false);
+});
+
 test("the official mailbox sends the PDF once and repeated sends reuse the delivery result", async () => {
   const events = new Map();
   const outgoing = [];
