@@ -2,7 +2,7 @@ import express from "express";
 import { attested } from "../coach-wa-call.js";
 
 export const METALWORKS_VOICE_WEBHOOK = "/webhooks/metalworks-crm/voice";
-const MAX_TURNS = 8;
+const MAX_TURNS = 12;
 const phone = /^\+[1-9]\d{6,14}$/;
 const callSid = /^CA[a-f0-9]{32}$/i;
 const xmlText = (value) => value.replace(/[<>&]/g, (character) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" })[character]);
@@ -44,16 +44,19 @@ export function registerMetalworksVoice(app, { config, validate, caller, access,
   });
   register(`${METALWORKS_VOICE_WEBHOOK}/turn/:step`, async (body, who, authorized, params) => {
     const step = Number(params.step);
-    if (!/^[0-7]$/.test(params.step) || !await access.nextTurn(who.grant, body.CallSid, step)) {
+    if (!/^(?:0|[1-9]\d?)$/.test(params.step) || step >= MAX_TURNS ||
+        !await access.nextTurn(who.grant, body.CallSid, step)) {
       return end("Terminó la sesión. Si quieres hacer otra consulta, vuelve a llamar.");
     }
     const message = typeof body.SpeechResult === "string" ? body.SpeechResult.trim().slice(0, 500) : "";
     if (!message || /^(?:adi[oó]s|hasta luego|colgar|terminar)[.!]?$/i.test(message)) return end("Hasta luego.");
+    const lastTurn = step + 1 === MAX_TURNS;
     const reply = await answer({
-      owner: who.user._id, grant: who.grant, from: body.From, text: message, callId: body.CallSid,
-    });
+      owner: who.user._id, grant: who.grant, from: body.From, text: message, callId: body.CallSid, voiceTurn: step, lastTurn,
+    }, body.CallSid + ":" + step);
     if (authorized()?.grant !== who.grant) return end("Tu sesión de voz terminó.");
     const response = reply || unavailable;
-    return step + 1 === MAX_TURNS ? end(`${response}. Terminó esta llamada.`) : voicePrompt(step + 1, `${response}. ¿Qué más quieres consultar?`);
+    const followup = /\?$/.test(response.trim()) ? response : response.replace(/[. !]+$/, "") + ". ¿Qué más quieres consultar?";
+    return lastTurn ? end(response + " Terminó esta llamada.") : voicePrompt(step + 1, followup);
   });
 }

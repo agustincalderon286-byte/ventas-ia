@@ -103,8 +103,8 @@ export function registerMetalworksMessaging(app, {
     registerMetalworksVoice(app, {
       config, caller, access, validate: validateRequest,
       answer: createMetalworksMessageAssistant({
-        ...assistantOptions, readOnly: true,
-        parseIntent: createMetalworksIntentParser({ request, apiKey, timeoutMs: 8500 }),
+        ...assistantOptions,
+        parseIntent: createMetalworksIntentParser({ request, apiKey, timeoutMs: 8500, voice: true }),
       }),
     });
   }

@@ -4,6 +4,7 @@ const ONE_DAY = 24 * 60 * 60 * 1000;
 const CONFIRMATION_WINDOW = 10 * 60 * 1000;
 const LEAD_SELECT = "fullName phone phoneDisplay email projectType location addressLine status nextAction details updatedAt createdAt sourceType sourceExternalSystem tracking";
 const NO_PROPOSAL = "Ese código venció o no corresponde a una propuesta de este chat. Pide el cambio otra vez.";
+const NO_VOICE_PROPOSAL = "No hay un cambio pendiente de confirmar en este turno. Dime qué quieres actualizar.";
 const ALREADY_SAVED = "El cambio ya quedó guardado en el CRM.";
 const STALE = "El lead cambió desde que preparé la propuesta. Consulta la ficha y solicita el cambio otra vez.";
 const expiresAt = (now) => new Date(now.getTime() + ONE_DAY);
@@ -12,8 +13,10 @@ export function createMetalworksMessageStateModel(mongoose) {
   const schema = new mongoose.Schema({
     _id: String,
     selectedLead: mongoose.Schema.Types.ObjectId,
+    listedLeads: [mongoose.Schema.Types.ObjectId],
     proposal: String,
     code: String,
+    confirmationTurn: Number,
     channel: String,
     until: Date,
     lastConfirmation: String,
@@ -31,13 +34,13 @@ export function createMetalworksMessageStore({
     .select(LEAD_SELECT).sort({ createdAt: -1, _id: -1 }).limit(limit).lean();
 
   return {
-    recent({ today, status, now }) {
+    recent({ today, status, now, limit = 4 }) {
       const filters = { status: status || { $ne: "archived" } };
       if (today) {
         const { start, end } = getTodayRange(now);
         filters.createdAt = { $gte: start, $lte: end };
       }
-      return queryLeads(filters, 4);
+      return queryLeads(filters, limit);
     },
     find(target) {
       if (/^[a-f\d]{24}$/i.test(target)) return queryLeads({ _id: target }, 1);
@@ -55,41 +58,55 @@ export function createMetalworksMessageStore({
       const state = await states.findOne({ _id: stateId, expiresAt: { $gt: now } }).select("selectedLead").lean();
       return state?.selectedLead || null;
     },
+    async voiceContext(stateId, now) {
+      const state = await states.findOne({ _id: stateId, expiresAt: { $gt: now } })
+        .select("selectedLead listedLeads").lean();
+      return { selected: state?.selectedLead || null, listed: state?.listedLeads || [] };
+    },
     async latestNote(leadId) {
       const note = await activities.findOne({ leadId, activityType: "note_added" })
         .sort({ createdAt: -1 }).select("body").lean();
       return note?.body || "";
     },
-    select(stateId, leadId, now) {
+    select(stateId, leadId, now, listedLeads) {
       return states.updateOne({ _id: stateId }, { $set: {
         selectedLead: leadId, expiresAt: expiresAt(now),
+        ...(listedLeads && { listedLeads }),
       } }, { upsert: true });
     },
-    propose({ stateId, code, lead, edit, channel, now }) {
+    propose({ stateId, code, lead, edit, channel, now, confirmationTurn }) {
       const proposal = sealToken(JSON.stringify({
         leadId: String(lead._id), updatedAt: lead.updatedAt || null, edit,
       }), key, stateId + ":" + code);
       return states.updateOne({ _id: stateId }, { $set: {
         proposal, code, channel, selectedLead: lead._id,
+        ...(channel === "Voice" && { confirmationTurn }),
         until: new Date(now.getTime() + CONFIRMATION_WINDOW), expiresAt: expiresAt(now),
       } }, { upsert: true });
     },
-    resolve({ stateId, code, cancel, channel, actorEmail, messageId, now, authorized }) {
+    resolve({ stateId, code, cancel, channel, actorEmail, messageId, now, authorized, voiceTurn }) {
       return transaction(async (session) => {
         if (!authorized()) return null;
-        const filter = { _id: stateId, code, channel, until: { $gt: now } };
+        const voice = channel === "Voice";
+        if (voice ? !Number.isInteger(voiceTurn) || !messageId : !code) {
+          return voice ? NO_VOICE_PROPOSAL : NO_PROPOSAL;
+        }
+        const filter = {
+          _id: stateId, channel, until: { $gt: now },
+          ...(voice ? { confirmationTurn: voiceTurn } : { code }),
+        };
         const state = await states.findOneAndUpdate(filter, {
           $set: { lastConfirmation: messageId, expiresAt: expiresAt(now) },
-          $unset: { proposal: 1, code: 1, channel: 1, until: 1 },
+          $unset: { proposal: 1, code: 1, channel: 1, until: 1, confirmationTurn: 1 },
         }, { session, new: false }).lean();
         if (!state?.proposal) {
           const previous = await states.findOne({ _id: stateId, lastConfirmation: messageId })
             .session(session).select("lastOutcome").lean();
-          return previous?.lastOutcome || NO_PROPOSAL;
+          return previous?.lastOutcome || (voice ? NO_VOICE_PROPOSAL : NO_PROPOSAL);
         }
         let reply = "Cancelé la propuesta.";
         if (!cancel) {
-          const { leadId, updatedAt, edit } = JSON.parse(openToken(state.proposal, key, stateId + ":" + code));
+          const { leadId, updatedAt, edit } = JSON.parse(openToken(state.proposal, key, stateId + ":" + state.code));
           const previousVersion = updatedAt ? new Date(updatedAt) : null;
           const updated = await leads.findOneAndUpdate({
             _id: leadId, updatedAt: previousVersion,
@@ -101,13 +118,14 @@ export function createMetalworksMessageStore({
           if (updated) {
             const metadata = { source: "internal_messaging", channel, adminEmail: actorEmail };
             const changed = edit.summary.filter((line) => !line.startsWith("Nota interna: "));
+            const source = voice ? "por llamada" : "por mensaje";
             const events = [];
             if (changed.length) events.push({
-              leadId, activityType: "lead_updated", title: "Lead actualizado por mensaje",
+              leadId, activityType: "lead_updated", title: "Lead actualizado " + source,
               body: changed.join(" · "), meta: metadata, createdAt: now,
             });
             if (edit.note) events.push({
-              leadId, activityType: "note_added", title: "Nota interna por mensaje",
+              leadId, activityType: "note_added", title: "Nota interna " + source,
               body: edit.note, meta: metadata, createdAt: now,
             });
             await activities.create(events, { session, ordered: true });
