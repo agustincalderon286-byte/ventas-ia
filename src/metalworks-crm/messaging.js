@@ -7,6 +7,8 @@ import {
   metalworksMessageReplyLimit,
 } from "./message-assistant.js";
 import { createMetalworksMessageStateModel, createMetalworksMessageStore } from "./message-store.js";
+import { createMetalworksPhoneAccess, registerMetalworksPhoneAccess, registerMetalworksSmsInfo } from "./phone-access.js";
+import { registerMetalworksVoice } from "./voice.js";
 
 export const METALWORKS_MESSAGES_WEBHOOK = "/webhooks/metalworks-crm/messages";
 const e164 = /^\+[1-9]\d{6,14}$/;
@@ -14,16 +16,20 @@ const emailAddress = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const read = (env, key) => String(env[key] || "").trim();
 
 export function metalworksMessagingConfig(env) {
-  if (read(env, "CMWF_MESSAGES_ENABLED") !== "1") return null;
+  const smsEnabled = read(env, "CMWF_MESSAGES_ENABLED") === "1";
+  const voiceEnabled = read(env, "CMWF_VOICE_ENABLED") === "1";
+  if (!smsEnabled && !voiceEnabled) return null;
   const phone = read(env, "CMWF_MESSAGES_PHONE");
   const accountSid = read(env, "CMWF_MESSAGES_TWILIO_ACCOUNT_SID");
   const authToken = read(env, "CMWF_MESSAGES_TWILIO_AUTH_TOKEN");
+  const serviceSid = read(env, "CMWF_MESSAGES_TWILIO_MESSAGING_SERVICE_SID");
   const privateKey = read(env, "CMWF_MESSAGES_ENCRYPTION_KEY");
   const key = Buffer.from(privateKey, "base64url");
   const reservedLines = ["COACH_WA_INBOX_PHONE", "TWILIO_SMS_FROM", "TWILIO_WHATSAPP_FROM", "WHATSAPP_CHEF_NUMBER"]
     .map((name) => read(env, name).replace(/\D/g, "")).filter(Boolean);
   if (!e164.test(phone) || reservedLines.includes(phone.slice(1)) || !/^AC[a-f0-9]{32}$/i.test(accountSid) ||
-      authToken.length < 16 || key.length !== 32 || key.toString("base64url") !== privateKey) return null;
+      (serviceSid && !/^MG[a-f0-9]{32}$/i.test(serviceSid)) || authToken.length < 16 ||
+      key.length !== 32 || key.toString("base64url") !== privateKey) return null;
 
   let users;
   try { users = JSON.parse(read(env, "CMWF_MESSAGES_USERS_JSON")); }
@@ -37,17 +43,17 @@ export function metalworksMessagingConfig(env) {
     const grant = createHmac("sha256", key).update([accountSid, phone, number, email].join("\n")).digest("hex");
     people.set(number.slice(1), { user: { _id: email }, grant });
   }
-  return people.size ? { phone: phone.slice(1), accountSid, authToken, key, people } : null;
+  return people.size ? { phone: phone.slice(1), accountSid, authToken, serviceSid, key, people, smsEnabled, voiceEnabled } : null;
 }
 
 async function sendMetalworksMessage(config, to, text, fetchImpl = fetch) {
-  const prefix = to.startsWith("whatsapp:") ? "whatsapp:" : "";
-  const clipped = text.slice(0, metalworksMessageReplyLimit(prefix ? "WhatsApp" : "SMS"));
+  const clipped = text.slice(0, metalworksMessageReplyLimit("SMS"));
   const body = new URLSearchParams({
-    From: prefix + "+" + config.phone,
+    From: "+" + config.phone,
     To: to,
-    Body: prefix ? clipped : clipped + "\nPara dejar de recibir SMS, responde STOP.",
-    ...(prefix ? {} : { ValidityPeriod: "300" }),
+    Body: clipped + "\nPara dejar de recibir SMS, responde STOP.",
+    ValidityPeriod: "300",
+    ...(config.serviceSid ? { MessagingServiceSid: config.serviceSid } : {}),
   });
   const response = await fetchImpl("https://api.twilio.com/2010-04-01/Accounts/" + config.accountSid + "/Messages.json", {
     method: "POST", body,
@@ -61,44 +67,85 @@ async function sendMetalworksMessage(config, to, text, fetchImpl = fetch) {
 }
 
 export function registerMetalworksMessaging(app, {
-  mongoose, env = process.env, validate, getAllowedEmails, request, leads, activities,
+  mongoose, env = process.env, validate, getAllowedEmails, requireAuth, request, leads, activities,
   normalizePhone, labelStatus, formatDate, sourceLabel, getTodayRange,
 }) {
+  const publishedPhone = read(env, "CMWF_MESSAGES_PHONE");
+  if (e164.test(publishedPhone) && typeof app.get === "function") registerMetalworksSmsInfo(app, publishedPhone);
   const config = metalworksMessagingConfig(env);
   const apiKey = read(env, "OPENAI_API_KEY");
-  if (!config || !apiKey || typeof validate !== "function") return null;
+  if (!config || !apiKey || typeof validate !== "function" || typeof requireAuth !== "function") return null;
 
-  const jobs = createCoachSmsJobs(mongoose, "MetalworksMessageJob");
+  const jobs = config.smsEnabled ? createCoachSmsJobs(mongoose, "MetalworksMessageJob") : null;
   const states = createMetalworksMessageStateModel(mongoose);
+  const access = createMetalworksPhoneAccess({ mongoose, key: config.key });
   const caller = (digits) => {
     const binding = config.people.get(digits);
     return binding && getAllowedEmails().includes(binding.user._id) ? binding : null;
   };
-  const answer = createMetalworksMessageAssistant({
+  const assistantOptions = {
     key: config.key, labelStatus, normalizePhone, formatDate, sourceLabel,
     activeActor: (digits, owner, grant) => {
       const binding = caller(digits);
       return Boolean(binding && binding.user._id === owner && binding.grant === grant);
     },
-    parseIntent: createMetalworksIntentParser({ request, apiKey }),
     store: createMetalworksMessageStore({
       leads, activities, states, key: config.key, normalizePhone, getTodayRange,
       transaction: (work) => mongoose.connection.transaction(work),
     }),
+  };
+  const validateRequest = (req) => validate(req, config.authToken);
+  registerMetalworksPhoneAccess(app, {
+    phone: publishedPhone, config, access, requireAuth,
+    smsAvailable: config.smsEnabled, voiceAvailable: config.voiceEnabled,
   });
-  const inbox = createCoachSmsInbox({
-    config, enabled: true, jobs, caller, answer,
-    webhookPath: METALWORKS_MESSAGES_WEBHOOK, acceptWhatsApp: true,
-    validate: (req) => validate(req, config.authToken),
-    send: (to, text) => sendMetalworksMessage(config, to, text),
-    fallbackReply: "No pude consultar el CRM o verificar ese cambio. Revisa la ficha antes de volver a intentarlo.",
-    logPrefix: "[cmwf-messages]",
-  });
-  inbox.register(app);
+  if (config.voiceEnabled) {
+    registerMetalworksVoice(app, {
+      config, caller, access, validate: validateRequest,
+      answer: createMetalworksMessageAssistant({
+        ...assistantOptions, readOnly: true,
+        parseIntent: createMetalworksIntentParser({ request, apiKey, timeoutMs: 8500 }),
+      }),
+    });
+  }
+
+  let inbox;
+  if (jobs) {
+    const answer = createMetalworksMessageAssistant({
+      ...assistantOptions, parseIntent: createMetalworksIntentParser({ request, apiKey }),
+    });
+    inbox = createCoachSmsInbox({
+      config, enabled: true, jobs, caller,
+      webhookPath: METALWORKS_MESSAGES_WEBHOOK,
+      validate: validateRequest,
+      async answer(event, messageId) {
+        const activation = /^ACTIVAR\s+(\d{8})$/i.exec(event.text);
+        if (activation) {
+          const valid = await access.consume("sms", event.grant, activation[1]);
+          if (valid !== true) return "No pude verificar ese código. Revisa el código vigente o genera otro desde el CRM.";
+          await access.enrollSms(event.grant);
+          return "SMS activados para el asistente de Chicago Metal Works. Puedes preguntar qué leads entraron hoy. Responde HELP para ayuda.";
+        }
+        if (!await access.hasSms(event.grant)) {
+          return "Para activar tus SMS de Chicago Metal Works, entra a Acceso telefónico en el CRM y sigue las instrucciones.";
+        }
+        return answer(event, messageId);
+      },
+      async handleOptOut(digits) {
+        const who = caller(digits);
+        if (who) await access.revokeSms(who.grant);
+      },
+      send: (to, text) => sendMetalworksMessage(config, to, text),
+      fallbackReply: "No pude consultar el CRM o verificar ese cambio. Revisa la ficha antes de volver a intentarlo.",
+      logPrefix: "[cmwf-messages]",
+    });
+    inbox.register(app);
+  }
   return {
-    init: () => Promise.all([jobs.init(), states.init()]),
-    start: inbox.start,
-    stop: inbox.stop,
-    busy: inbox.busy,
+    init: () => Promise.all([jobs?.init(), states.init(), access.init()]),
+    canUsePhone: (email) => [...config.people.values()].some(({ user }) => user._id === String(email || "").toLowerCase()),
+    start: () => inbox?.start(),
+    stop: () => inbox?.stop(),
+    busy: () => Boolean(inbox?.busy()),
   };
 }

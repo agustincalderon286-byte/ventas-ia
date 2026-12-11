@@ -905,7 +905,11 @@ function normalizeMetalworksCrmSkin(value = "") {
 async function sendMetalworksCrmShell(res, filePath, profile = {}) {
   const safeSkin = normalizeMetalworksCrmSkin(profile?.skin || "executive-steel");
   const template = await fs.readFile(filePath, "utf8");
-  const html = template.replace(/data-crm-skin="[^"]*"/, `data-crm-skin="${safeSkin}"`);
+  const phoneLink = profile.phoneAccess
+    ? '<a class="crm-secondary-button crm-action-link" href="/metalworks-crm/phone-access/">Acceso telefónico</a>'
+    : "";
+  const html = template.replace(/data-crm-skin="[^"]*"/, `data-crm-skin="${safeSkin}"`)
+    .replace("<!-- CRM phone access -->", phoneLink);
   res.type("html").send(html);
 }
 
@@ -9351,6 +9355,7 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     mongoose,
     validate: validateMessageWebhook,
     getAllowedEmails,
+    requireAuth,
     request: requestMetalworksResponse,
     leads: MetalworksLead,
     activities: MetalworksLeadActivity,
@@ -12218,7 +12223,7 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
       await sendMetalworksCrmShell(
         res,
         path.join(privateDir, "metalworks-crm.html"),
-        getMetalworksCrmProfile(auth.email),
+        { ...getMetalworksCrmProfile(auth.email), phoneAccess: messageAssistant?.canUsePhone(auth.email) },
       );
     } catch (error) {
       console.error("Error loading Metal Works CRM shell:", error.message);

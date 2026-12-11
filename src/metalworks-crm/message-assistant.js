@@ -14,7 +14,7 @@ const HELP = "Puedes pedir «qué leads entraron hoy», «busca a María López�
 const UNAVAILABLE = "En este momento no pude interpretar tu mensaje. Puedes volver a escribirlo o abrir el CRM.";
 const allowedStatuses = ["new", "contacted", "quoted", "booked", "won", "lost"];
 const text = (value, limit) => typeof value === "string" ? value.trim().replace(/\s+/g, " ").slice(0, limit) : "";
-export const metalworksMessageReplyLimit = (channel) => channel === "WhatsApp" ? 1400 : 850;
+export const metalworksMessageReplyLimit = (channel) => ({ Voice: 550, WhatsApp: 1400 })[channel] || 850;
 
 const intentSchema = {
   type: "object",
@@ -36,7 +36,7 @@ const intentSchema = {
   },
 };
 
-export function createMetalworksIntentParser({ request, apiKey }) {
+export function createMetalworksIntentParser({ request, apiKey, timeoutMs = 15000 }) {
   return async (message, hasSelectedLead) => {
     if (!apiKey) return null;
     const { response, data } = await request({
@@ -59,7 +59,7 @@ export function createMetalworksIntentParser({ request, apiKey }) {
         { role: "user", content: message },
       ],
       text: { format: { type: "json_schema", name: "metalworks_crm_message", strict: true, schema: intentSchema } },
-    }, { apiKey, signal: AbortSignal.timeout(15000) });
+    }, { apiKey, signal: AbortSignal.timeout(timeoutMs) });
     if (!response.ok) return null;
     const parts = (data?.output || []).filter((item) => item.type === "message").flatMap((item) => item.content || []);
     const raw = data?.output_text || parts.find((item) => item.type === "output_text")?.text;
@@ -109,29 +109,34 @@ function buildEdit(input, lead, labelStatus, normalizePhone) {
 
 export function createMetalworksMessageAssistant({
   store, parseIntent, key, labelStatus, normalizePhone, activeActor,
-  formatDate = () => "", sourceLabel = () => "",
+  formatDate = () => "", sourceLabel = () => "", readOnly = false,
   now = () => new Date(),
 }) {
-  return async ({ owner, grant, from, text: message }, messageId) => {
+  return async ({ owner, grant, from, text: message, callId }, messageId) => {
     const who = () => activeActor(from.replace(/^whatsapp:/, "").slice(1), owner, grant);
     if (!who()) return null;
-    const stateId = createHmac("sha256", key).update(grant).digest("hex");
-    const channel = from.startsWith("whatsapp:") ? "WhatsApp" : "SMS";
+    const stateId = createHmac("sha256", key).update(callId ? `${grant}\n${callId}` : grant).digest("hex");
+    const channel = callId ? "Voice" : from.startsWith("whatsapp:") ? "WhatsApp" : "SMS";
     const confirmation = /^(CONFIRMAR|CANCELAR)\s+([0-9A-F]{6})[.!]?$/i.exec(message.trim());
-    if (confirmation) {
+    if (confirmation && !readOnly) {
       return store.resolve({
         stateId, code: confirmation[2].toUpperCase(), cancel: /^cancelar$/i.test(confirmation[1]),
         channel, actorEmail: owner, messageId, now: now(), authorized: who,
       });
     }
-    if (/^s[ií][.!]?$/i.test(message.trim())) {
+    if (!readOnly && /^s[ií][.!]?$/i.test(message.trim())) {
       return "Para guardar un cambio, responde CONFIRMAR seguido del código que aparece en la propuesta.";
     }
     const selected = await store.selection(stateId, now());
     const intent = await parseIntent(message, Boolean(selected)).catch(() => null);
     if (!who()) return null;
-    if (!intent) return UNAVAILABLE;
-    if (intent.action === "help") return HELP;
+    if (!intent) return readOnly ? "No entendí la consulta. Intenta con el nombre del cliente." : UNAVAILABLE;
+    if (readOnly && (confirmation || intent.action === "update")) {
+      return "Puedes consultar por teléfono. Para cambiar una ficha, escribe al asistente por SMS.";
+    }
+    if (intent.action === "help") {
+      return readOnly ? "Puedes preguntar qué leads entraron hoy o buscar a un cliente por nombre." : HELP;
+    }
 
     if (intent.action === "list") {
       const leads = await store.recent({
@@ -159,6 +164,10 @@ export function createMetalworksMessageAssistant({
     const [lead] = leads;
     await store.select(stateId, lead._id, now());
     if (intent.action === "find") {
+      if (readOnly) {
+        return [describe(lead, labelStatus), text(lead.projectType, 100),
+          lead.nextAction && "Próximo paso: " + text(lead.nextAction, 130)].filter(Boolean).join(". ");
+      }
       const note = await store.latestNote(lead._id);
       return formatLead(lead, { labelStatus, formatDate, sourceLabel, note });
     }
