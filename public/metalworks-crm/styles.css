@@ -4075,3 +4075,499 @@ a.crm-gcal-status[href]:hover {
   filter: brightness(0.95);
   text-decoration: underline;
 }
+
+/* ===== Ficha del cliente tipo celular (contacto + mensajes) ===== */
+.crm-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+[data-crm-detail-wrap] {
+  --crm-phone-bubble-in: rgba(120, 120, 128, 0.16);
+  --crm-phone-bubble-out: #0a84ff;
+  --crm-phone-group: rgba(120, 120, 128, 0.08);
+  --crm-phone-link: #0a84ff;
+}
+
+@media (min-width: 1081px) {
+  [data-crm-detail-wrap]:not([hidden]) {
+    max-width: 460px;
+    margin: 0 auto;
+    padding: 14px 12px 18px;
+    border: 1px solid var(--crm-line);
+    border-radius: 44px;
+    background: var(--crm-panel);
+    box-shadow: 0 0 0 8px rgba(16, 20, 23, 0.06), var(--crm-shadow);
+  }
+}
+
+.crm-detail-tabs.crm-phone-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 2px;
+  padding: 3px;
+  margin-bottom: 12px;
+  border-radius: 12px;
+  background: var(--crm-phone-group);
+}
+
+.crm-phone-tabs .crm-tab-button {
+  min-height: 34px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--crm-ink);
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+.crm-phone-tabs .crm-tab-button.is-active {
+  background: var(--crm-panel);
+  color: var(--crm-ink);
+  box-shadow: 0 1px 4px rgba(16, 20, 23, 0.14);
+}
+
+.crm-tab-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  margin-left: 2px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #ff3b30;
+  color: #fff;
+  font-size: 0.7rem;
+  line-height: 1;
+  vertical-align: 1px;
+}
+
+/* Contacto */
+.crm-phone-contact-top {
+  display: flex;
+  justify-content: flex-end;
+  min-height: 28px;
+}
+
+.crm-phone-link-button {
+  border: 0;
+  background: none;
+  color: var(--crm-phone-link);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 4px 6px;
+}
+
+.crm-phone-contact-hero {
+  text-align: center;
+  padding: 0 8px 4px;
+}
+
+.crm-phone-avatar {
+  display: grid;
+  place-items: center;
+  width: 92px;
+  height: 92px;
+  margin: 0 auto 10px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #a5abb6 0%, #848a96 100%);
+  color: #fff;
+  font-size: 2.2rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.crm-phone-avatar[data-tone="1"] { background: linear-gradient(180deg, #7fb2e8 0%, #4d86c9 100%); }
+.crm-phone-avatar[data-tone="2"] { background: linear-gradient(180deg, #e8a87f 0%, #c97a4d 100%); }
+.crm-phone-avatar[data-tone="3"] { background: linear-gradient(180deg, #8fd0a8 0%, #4fa575 100%); }
+
+.crm-phone-contact-hero h3 {
+  margin: 0;
+  font-size: 1.6rem;
+  font-weight: 600;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.crm-phone-contact-hero p {
+  margin: 4px 0 0;
+  color: var(--crm-muted);
+  font-size: 0.92rem;
+}
+
+.crm-phone-quick {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 16px 0 12px;
+}
+
+.crm-phone-quick-action {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 9px 4px 8px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--crm-phone-group);
+  color: var(--crm-phone-link);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.crm-phone-quick-action span {
+  font-size: 1.25rem;
+  line-height: 1.2;
+}
+
+.crm-phone-quick-action.is-disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.crm-phone-notice {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 204, 0, 0.16);
+  color: var(--crm-ink);
+  font-size: 0.86rem;
+  line-height: 1.4;
+}
+
+.crm-phone-field-picker {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--crm-line);
+  border-radius: 12px;
+}
+
+.crm-phone-field-picker legend {
+  padding: 0 4px;
+  color: var(--crm-muted);
+  font-size: 0.82rem;
+}
+
+.crm-phone-field-picker > div {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 10px;
+}
+
+.crm-phone-field-option {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.88rem;
+  min-height: 30px;
+}
+
+.crm-phone-groups {
+  display: grid;
+  gap: 10px;
+}
+
+.crm-phone-group {
+  border-radius: 12px;
+  background: var(--crm-phone-group);
+  overflow: hidden;
+}
+
+.crm-phone-row {
+  display: grid;
+  gap: 1px;
+  padding: 9px 14px;
+}
+
+.crm-phone-row + .crm-phone-row,
+.crm-phone-row-button + .crm-phone-row-button {
+  border-top: 1px solid var(--crm-line);
+}
+
+.crm-phone-row-label {
+  color: var(--crm-ink);
+  font-size: 0.78rem;
+}
+
+.crm-phone-row-value {
+  font-size: 1rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.crm-phone-row-value.is-link {
+  color: var(--crm-phone-link);
+  text-decoration: none;
+}
+
+.crm-phone-links {
+  margin-top: 10px;
+}
+
+.crm-phone-row-button {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  background: none;
+  color: var(--crm-ink);
+  font: inherit;
+  font-size: 1rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.crm-phone-row-end {
+  color: var(--crm-muted);
+}
+
+.crm-phone-empty {
+  margin: 24px 8px;
+  color: var(--crm-muted);
+  text-align: center;
+  font-size: 0.9rem;
+}
+
+/* Mensajes */
+.crm-phone-chat {
+  display: flex;
+  flex-direction: column;
+}
+
+.crm-phone-chat-line {
+  margin: 0 0 6px;
+  color: var(--crm-muted);
+  font-size: 0.76rem;
+  text-align: center;
+}
+
+.crm-phone-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  height: min(62vh, 560px);
+  padding: 6px 2px 10px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.crm-phone-day {
+  margin: 12px 0 6px;
+  color: var(--crm-muted);
+  font-size: 0.74rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+.crm-bubble-row {
+  display: flex;
+  flex-direction: column;
+  max-width: 80%;
+  margin-top: 4px;
+}
+
+.crm-bubble-row.is-in {
+  align-self: flex-start;
+  align-items: flex-start;
+}
+
+.crm-bubble-row.is-out {
+  align-self: flex-end;
+  align-items: flex-end;
+}
+
+.crm-bubble {
+  display: grid;
+  gap: 4px;
+  padding: 7px 12px;
+  border-radius: 18px;
+  font-size: 0.98rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.is-in .crm-bubble {
+  background: var(--crm-phone-bubble-in);
+  color: var(--crm-ink);
+  border-bottom-left-radius: 6px;
+}
+
+.is-out .crm-bubble {
+  background: var(--crm-phone-bubble-out);
+  color: #fff;
+  border-bottom-right-radius: 6px;
+}
+
+.is-failed .crm-bubble {
+  background: rgba(255, 59, 48, 0.85);
+}
+
+.crm-bubble-media {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: -3px -8px 0;
+}
+
+.crm-bubble-media a {
+  display: block;
+}
+
+.crm-bubble-media img {
+  display: block;
+  width: 180px;
+  max-width: 100%;
+  height: 140px;
+  object-fit: cover;
+  border-radius: 14px;
+}
+
+.crm-bubble-meta {
+  margin: 2px 6px 0;
+  color: var(--crm-muted);
+  font-size: 0.7rem;
+}
+
+.crm-phone-call {
+  align-self: stretch;
+  margin: 8px 0 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--crm-line);
+  border-radius: 14px;
+  background: var(--crm-panel);
+  font-size: 0.88rem;
+}
+
+.crm-phone-call p {
+  margin: 0 0 6px;
+  line-height: 1.4;
+}
+
+.crm-phone-call-title {
+  font-weight: 700;
+}
+
+.crm-phone-call-title small {
+  color: var(--crm-muted);
+  font-weight: 400;
+}
+
+.crm-phone-call.is-missed .crm-phone-call-title {
+  color: #d70015;
+}
+
+.crm-phone-call audio {
+  width: 100%;
+  height: 36px;
+}
+
+.crm-phone-call details summary {
+  color: var(--crm-phone-link);
+  cursor: pointer;
+  font-size: 0.84rem;
+}
+
+.crm-phone-system {
+  align-self: center;
+  max-width: 92%;
+  margin: 8px 0;
+  color: var(--crm-muted);
+  font-size: 0.78rem;
+  text-align: center;
+  line-height: 1.4;
+}
+
+.crm-phone-composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--crm-line);
+}
+
+.crm-phone-composer textarea {
+  flex: 1;
+  min-height: 38px;
+  max-height: 140px;
+  padding: 8px 14px;
+  border: 1px solid var(--crm-line);
+  border-radius: 20px;
+  background: var(--crm-panel);
+  color: var(--crm-ink);
+  font: inherit;
+  font-size: 1rem;
+  line-height: 1.3;
+  resize: none;
+}
+
+.crm-phone-send {
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  margin-bottom: 1px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--crm-phone-bubble-out);
+  color: #fff;
+  font-size: 1.2rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.crm-phone-send:disabled {
+  opacity: 0.5;
+}
+
+.crm-phone-feedback:empty {
+  display: none;
+}
+
+.crm-phone-webchat {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--crm-line);
+}
+
+.crm-phone-webchat summary {
+  color: var(--crm-muted);
+  font-size: 0.86rem;
+  cursor: pointer;
+}
+
+.crm-phone-messages .crm-phone-notice {
+  margin: 8px 0;
+}
+
+@media (max-width: 1080px) {
+  body[data-crm-mobile-layout="true"] .crm-detail-tabs.crm-phone-tabs {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 2px;
+  }
+
+  body[data-crm-mobile-layout="true"] .crm-phone-tabs .crm-tab-button {
+    min-height: 34px;
+    font-size: 0.82rem;
+  }
+
+  .crm-phone-thread {
+    height: calc(100dvh - 330px);
+    min-height: 300px;
+  }
+}
+
+/* Con un cliente abierto, el celular ya muestra su nombre y estado. */
+.crm-detail-panel:has(> [data-crm-detail-wrap]:not([hidden])) > .crm-panel-head {
+  display: none;
+}

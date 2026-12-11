@@ -376,7 +376,7 @@ const state = {
   selectedLeadId:
     readSelectedLeadFromQuery() || String(readStoredJson(CRM_SELECTED_LEAD_STORAGE_KEY, "") || ""),
   selectedApplicantId: String(readStoredJson(CRM_SELECTED_APPLICANT_STORAGE_KEY, "") || ""),
-  detailTab: "profile",
+  detailTab: "contact",
   applicantDetailTab: "profile",
   filters: {
     search: "",
@@ -489,7 +489,6 @@ const systemStatus = document.querySelector("[data-crm-system-status]");
 const callLink = document.querySelector("[data-crm-call-link]");
 const textLink = document.querySelector("[data-crm-text-link]");
 const customerSmsPanel = document.querySelector("[data-crm-customer-sms]");
-const customerCallsPanel = document.querySelector("[data-crm-customer-calls]");
 const customerSmsStatus = customerSmsPanel?.querySelector("[data-crm-sms-status]");
 const customerSmsHistory = customerSmsPanel?.querySelector("[data-crm-sms-history]");
 const customerSmsForm = customerSmsPanel?.querySelector("[data-crm-sms-form]");
@@ -1979,8 +1978,8 @@ function buildEstimateSnapshot() {
   };
 }
 
-function setDetailTab(tab = "profile") {
-  const nextTab = String(tab || "profile").trim() || "profile";
+function setDetailTab(tab = "contact") {
+  const nextTab = String(tab || "contact").trim() || "contact";
   state.detailTab = nextTab;
 
   detailTabButtons.forEach((button) => {
@@ -1995,54 +1994,207 @@ function setDetailTab(tab = "profile") {
   });
 
   if (nextTab === "conversation") {
-    void refreshCustomerSms();
-    void refreshCustomerCalls();
+    // The thread was drawn while hidden, so it opens at the newest message.
+    if (customerSmsHistory) customerSmsHistory.scrollTop = customerSmsHistory.scrollHeight;
+    void refreshPhoneThread();
+    markPhoneThreadSeen(state.leadDetail?.lead?.id || "");
   }
+  syncPhoneThreadPolling();
+}
+
+const CRM_PHONE_THREAD_POLL_MS = 10000;
+const CRM_TIME_ZONE = "America/Chicago";
+const customerSmsNotice = customerSmsPanel?.querySelector("[data-crm-sms-notice]");
+const messagesBadge = document.querySelector("[data-crm-messages-badge]");
+let customerCallsCache = { leadId: "", calls: [] };
+let phoneThreadTimer = 0;
+let phoneThreadHtml = "";
+
+function chicagoDayKey(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleDateString("en-CA", { timeZone: CRM_TIME_ZONE });
+}
+
+function formatPhoneDay(value) {
+  const key = chicagoDayKey(value);
+  if (!key) return "";
+  const today = chicagoDayKey(Date.now());
+  const yesterday = chicagoDayKey(Date.now() - 86400000);
+  if (key === today) return "Hoy";
+  if (key === yesterday) return "Ayer";
+  return new Date(value).toLocaleDateString("es-MX", {
+    timeZone: CRM_TIME_ZONE, weekday: "short", day: "numeric", month: "short",
+  });
+}
+
+function formatPhoneTime(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleTimeString("es-MX", { timeZone: CRM_TIME_ZONE, hour: "numeric", minute: "2-digit" });
+}
+
+function formatUsPhone(value = "") {
+  const digits = String(value || "").replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "");
+  return digits.length === 10 ? `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}` : String(value || "");
+}
+
+function formatCallDuration(seconds = 0) {
+  const total = Math.max(0, Math.round(Number(seconds) || 0));
+  if (!total) return "";
+  if (total < 60) return `${total} s`;
+  return `${Math.round(total / 60)} min`;
+}
+
+function phoneThreadSeenKey(leadId) {
+  return `crm-thread-seen:${leadId}`;
+}
+
+function markPhoneThreadSeen(leadId) {
+  if (!leadId) return;
+  try {
+    localStorage.setItem(phoneThreadSeenKey(leadId), new Date().toISOString());
+  } catch {
+    // Private browsing can block storage; the badge simply stays.
+  }
+  syncMessagesBadge();
+}
+
+function syncMessagesBadge() {
+  if (!messagesBadge) return;
+  const leadId = state.leadDetail?.lead?.id || "";
+  const messages = customerSmsThread?.leadId === leadId ? customerSmsThread.messages || [] : [];
+  let seenAt = 0;
+  try {
+    seenAt = Date.parse(localStorage.getItem(phoneThreadSeenKey(leadId)) || "") || 0;
+  } catch {
+    seenAt = 0;
+  }
+  const unread = state.detailTab === "conversation" ? 0
+    : messages.filter((message) => message.direction === "incoming" && Date.parse(message.createdAt) > seenAt).length;
+  messagesBadge.hidden = !unread;
+  messagesBadge.textContent = unread > 9 ? "9+" : String(unread || "");
+}
+
+function renderPhoneBubbleMedia(media = []) {
+  return media.length
+    ? `<span class="crm-bubble-media">${media.map((item) => `
+        <a href="${escapeAttribute(item.url)}" target="_blank" rel="noreferrer">
+          <img src="${escapeAttribute(item.url)}" alt="Foto que mandó el cliente" loading="lazy" />
+        </a>`).join("")}</span>`
+    : "";
+}
+
+function renderPhoneThreadItem(kind, item) {
+  const time = formatPhoneTime(item.createdAt);
+  if (kind === "call") {
+    const answered = item.status === "completed";
+    const duration = formatCallDuration(item.duration);
+    const title = `${answered ? "Llamada contestada" : "Llamada sin conectar"}${duration ? ` · ${duration}` : ""}`;
+    const summary = item.summary || (item.processingFailed ? "La transcripción quedó pendiente de revisión."
+      : item.recording ? "Preparando el resumen de la llamada…" : "");
+    const audioUrl = `/api/metalworks-crm/leads/${encodeURIComponent(state.leadDetail?.lead?.id || "")}/customer-calls/${encodeURIComponent(item.id)}/audio`;
+    return `<article class="crm-phone-call${answered ? "" : " is-missed"}">
+      <p class="crm-phone-call-title"><span aria-hidden="true">${answered ? "📞" : "☎️"}</span> ${escapeHtml(title)} <small>${escapeHtml(time)}</small></p>
+      ${summary ? `<p>${escapeHtml(summary)}</p>` : ""}
+      ${item.recording ? `<audio controls preload="none" aria-label="Grabación de la llamada" src="${escapeAttribute(audioUrl)}"></audio>` : ""}
+      ${item.transcript ? `<details><summary>Ver transcripción</summary><p>${escapeHtml(item.transcript).replace(/\n/g, "<br>")}</p></details>` : ""}
+    </article>`;
+  }
+  if (kind === "agent") {
+    const label = item.meta?.apiKeyLabel || "Asistente";
+    const body = String(item.body || "").trim();
+    return `<p class="crm-phone-system"><span aria-hidden="true">🤖</span> ${escapeHtml(label)}: ${escapeHtml(item.title || "Actividad")}${
+      body ? ` — ${escapeHtml(body.length > 140 ? `${body.slice(0, 140)}…` : body)}` : ""} <small>${escapeHtml(time)}</small></p>`;
+  }
+  const incoming = item.direction === "incoming";
+  const media = Array.isArray(item.media) ? item.media : [];
+  const onlyMediaNote = media.length && /^El cliente envió un archivo por MMS\.?$/.test(String(item.text || "").trim());
+  const text = onlyMediaNote ? "" : escapeHtml(item.text || "").replace(/\n/g, "<br>");
+  const failed = ["failed", "undelivered", "canceled"].includes(item.status);
+  const meta = incoming
+    ? time
+    : [item.sender, customerSmsStatusLabels[item.status] || "Procesando", time].filter(Boolean).join(" · ");
+  return `<div class="crm-bubble-row ${incoming ? "is-in" : "is-out"}${failed ? " is-failed" : ""}">
+    <div class="crm-bubble">${renderPhoneBubbleMedia(media)}${text ? `<span>${text}</span>` : ""}</div>
+    <span class="crm-bubble-meta">${escapeHtml(meta)}</span>
+  </div>`;
+}
+
+function renderPhoneThread() {
+  const lead = state.leadDetail?.lead;
+  if (!customerSmsHistory || !lead?.id) return;
+  const items = [];
+  if (customerSmsThread?.leadId === lead.id) {
+    (customerSmsThread.messages || []).forEach((item) => items.push({ kind: "sms", item }));
+  }
+  if (customerCallsCache.leadId === lead.id) {
+    customerCallsCache.calls.forEach((item) => items.push({ kind: "call", item }));
+  }
+  (state.leadDetail?.activity || []).forEach((item) => {
+    if (item?.meta?.via === "api") items.push({ kind: "agent", item });
+  });
+  items.sort((a, b) => (Date.parse(a.item.createdAt) || 0) - (Date.parse(b.item.createdAt) || 0));
+
+  let lastDay = "";
+  const html = items.length
+    ? items.map(({ kind, item }) => {
+        const day = formatPhoneDay(item.createdAt);
+        const separator = day && day !== lastDay ? `<p class="crm-phone-day">${escapeHtml(day)}</p>` : "";
+        lastDay = day || lastDay;
+        return separator + renderPhoneThreadItem(kind, item);
+      }).join("")
+    : '<p class="crm-phone-empty">Todavía no hay textos ni llamadas con este cliente por la línea del negocio.</p>';
+  const signature = `${lead.id}|${html}`;
+  syncMessagesBadge();
+  // Re-rendering the same thread would stop a recording that is playing.
+  if (signature === phoneThreadHtml) return;
+  const sameLead = phoneThreadHtml.startsWith(`${lead.id}|`);
+  const nearBottom = customerSmsHistory.scrollHeight - customerSmsHistory.scrollTop - customerSmsHistory.clientHeight < 120;
+  phoneThreadHtml = signature;
+  customerSmsHistory.innerHTML = html;
+  if (!sameLead || nearBottom) customerSmsHistory.scrollTop = customerSmsHistory.scrollHeight;
 }
 
 async function refreshCustomerCalls() {
   const lead = state.leadDetail?.lead;
-  if (!customerCallsPanel || !lead?.id) return;
-  const history = customerCallsPanel.querySelector("[data-crm-customer-call-history]");
-  const url = `/api/metalworks-crm/leads/${encodeURIComponent(lead.id)}/customer-calls`;
+  if (!lead?.id) return;
   try {
-    const { calls } = await apiRequest(url);
+    const { calls } = await apiRequest(`/api/metalworks-crm/leads/${encodeURIComponent(lead.id)}/customer-calls`);
     if (state.leadDetail?.lead?.id !== lead.id) return;
-    customerCallsPanel.hidden = !calls.length;
-    history.innerHTML = calls.map((call) => {
-      const title = call.status === "completed" ? "Llamada contestada" : "Llamada sin conectar";
-      const audio = call.recording
-        ? `<audio controls preload="none" aria-label="Grabación de la llamada" src="${url}/${encodeURIComponent(call.id)}/audio"></audio>` : "";
-      const summary = call.summary || (call.processingFailed ? "Transcripción pendiente de revisión." : call.recording ? "Procesando transcripción…" : "");
-      const transcript = call.transcript
-        ? `<details><summary>Ver transcripción</summary><p>${escapeHtml(call.transcript).replace(/\n/g, "<br>")}</p></details>` : "";
-      return `<article class="crm-conversation-card">
-        <strong>${title}</strong> <small>${escapeHtml(formatDate(call.createdAt))}</small>
-        ${summary ? `<p>${escapeHtml(summary)}</p>` : ""}${audio}${transcript}
-      </article>`;
-    }).join("");
+    customerCallsCache = { leadId: lead.id, calls: Array.isArray(calls) ? calls : [] };
+    renderPhoneThread();
   } catch {
-    if (state.leadDetail?.lead?.id === lead.id && !customerCallsPanel.hidden) {
-      history.textContent = "No pude actualizar las llamadas. Intenta de nuevo.";
-    }
+    // The thread keeps the calls it already had; the next refresh tries again.
   }
 }
 
 const customerSmsStatusLabels = {
-  sending: "Procesando", accepted: "Aceptado por Twilio", queued: "En cola", sent: "Enviado",
-  delivered: "Entregado", failed: "Rechazado", undelivered: "Sin entregar", canceled: "Cancelado",
+  sending: "Enviando", accepted: "Enviado", queued: "Enviado", sent: "Enviado",
+  delivered: "Entregado", failed: "No se entregó", undelivered: "No se entregó", canceled: "Cancelado",
   unknown: "Por confirmar",
 };
 
 function resetCustomerSms(leadId) {
-  customerSmsThread = { leadId, loading: false, sending: false, recipient: "", requestId: "" };
+  customerSmsThread = { leadId, loading: false, sending: false, recipient: "", requestId: "", messages: [] };
+  customerCallsCache = { leadId: "", calls: [] };
+  phoneThreadHtml = "";
   customerSmsForm?.reset();
   if (!customerSmsPanel) return;
   customerSmsInput.readOnly = false;
+  customerSmsInput.style.height = "";
   customerSmsForm.hidden = true;
   customerSmsHistory.replaceChildren();
   customerSmsFeedback.textContent = "";
   customerSmsStatus.textContent = "";
+  if (customerSmsNotice) customerSmsNotice.hidden = true;
+  syncMessagesBadge();
+}
+
+function setCustomerSmsNotice(message = "") {
+  if (!customerSmsNotice) return;
+  customerSmsNotice.hidden = !message;
+  customerSmsNotice.textContent = message;
 }
 
 async function refreshCustomerSms() {
@@ -2057,37 +2209,58 @@ async function refreshCustomerSms() {
     if (thread !== customerSmsThread) return;
     if (thread.recipient && thread.recipient !== data.recipient) {
       resetCustomerSms(lead.id);
+      thread.loading = false;
       return refreshCustomerSms();
     }
     thread.recipient = data.recipient || "";
-    customerSmsForm.hidden = !(data.canSend && data.hasConsent);
+    thread.messages = Array.isArray(data.messages) ? data.messages : [];
+    const canWrite = Boolean(data.enabled && data.canSend && data.hasConsent && !data.optedOut);
+    customerSmsForm.hidden = !canWrite;
     customerSmsButton.disabled = thread.sending;
-    if (!data.enabled) {
-      customerSmsStatus.textContent = "La línea del negocio está pendiente de configuración.";
-      return;
-    }
-    const route = `Línea ${data.sender} · Cliente ${data.recipient}`;
-    const notice = !data.canSend ? "Envío pendiente de activación en Twilio."
-      : data.hasConsent ? "" : "El cliente debe enviar START a la línea del negocio.";
-    customerSmsStatus.textContent = `${route}${notice ? ` · ${notice}` : ""}`;
-    customerSmsHistory.innerHTML = data.messages.map((message) => {
-      const label = message.direction === "incoming" ? "Cliente" : `Negocio · ${customerSmsStatusLabels[message.status] || "Procesando"}`;
-      return `<article class="crm-conversation-card">
-        <strong>${escapeHtml(label)}</strong> <small>${escapeHtml(formatDate(message.createdAt))}</small>
-        <p>${escapeHtml(message.text).replace(/\n/g, "<br>")}</p>
-      </article>`;
-    }).join("");
+    customerSmsStatus.textContent = data.enabled
+      ? `Línea del negocio ${formatUsPhone(data.sender)} · cliente ${formatUsPhone(data.recipient)}`
+      : "";
+    setCustomerSmsNotice(
+      !data.enabled ? "La línea de textos del negocio todavía no está configurada."
+        : data.optedOut ? "Este cliente pidió no recibir textos (mandó STOP). Solo él puede volver a activarlos mandando START."
+          : !data.canSend ? "El envío de textos espera la activación en Twilio. Los mensajes del cliente sí llegan aquí."
+            : !data.hasConsent ? "Sus textos y fotos llegan aquí. Para contestarle por texto, primero tiene que mandar START a la línea del negocio."
+              : "",
+    );
+    renderPhoneThread();
   } catch (error) {
     if (thread !== customerSmsThread) return;
-    customerSmsStatus.textContent = error.message;
+    setCustomerSmsNotice(error.message);
     customerSmsForm.hidden = true;
   } finally {
     thread.loading = false;
   }
 }
 
+async function refreshPhoneThread() {
+  await Promise.all([refreshCustomerSms(), refreshCustomerCalls()]);
+}
+
+function syncPhoneThreadPolling() {
+  const active = state.detailTab === "conversation" && Boolean(state.leadDetail?.lead?.id);
+  if (active && !phoneThreadTimer) {
+    phoneThreadTimer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void refreshPhoneThread();
+    }, CRM_PHONE_THREAD_POLL_MS);
+  } else if (!active && phoneThreadTimer) {
+    window.clearInterval(phoneThreadTimer);
+    phoneThreadTimer = 0;
+  }
+}
+
+function resizeCustomerSmsInput() {
+  if (!customerSmsInput) return;
+  customerSmsInput.style.height = "auto";
+  customerSmsInput.style.height = `${Math.min(customerSmsInput.scrollHeight, 140)}px`;
+}
+
 async function sendCustomerSms(event) {
-  event.preventDefault();
+  event?.preventDefault();
   const thread = customerSmsThread;
   const message = customerSmsInput.value.trim();
   if (!thread?.recipient || thread.sending || customerSmsForm.hidden || !message) return;
@@ -2102,10 +2275,11 @@ async function sendCustomerSms(event) {
     });
     if (thread !== customerSmsThread) return;
     customerSmsForm.reset();
+    resizeCustomerSmsInput();
     thread.requestId = "";
     customerSmsFeedback.textContent = result.status === "unknown"
-      ? "Twilio todavía no confirmó el envío. Consulta el historial antes de reenviar."
-      : customerSmsStatusLabels[result.status] || "Consulta el estado en el historial.";
+      ? "Twilio todavía no confirma el envío. Revisa la conversación antes de mandarlo otra vez."
+      : "";
   } catch (error) {
     if (thread === customerSmsThread) customerSmsFeedback.textContent = error.message;
   } finally {
@@ -2118,9 +2292,17 @@ async function sendCustomerSms(event) {
   }
 }
 
+function handleCustomerSmsKeydown(event) {
+  const touch = window.matchMedia?.("(pointer: coarse)")?.matches;
+  if (event.key === "Enter" && !event.shiftKey && !event.isComposing && !touch) {
+    event.preventDefault();
+    void sendCustomerSms();
+  }
+}
+
 function openCustomerSmsPanel() {
   setDetailTab("conversation");
-  customerSmsPanel?.scrollIntoView({ block: "nearest" });
+  if (!customerSmsForm?.hidden) customerSmsInput?.focus({ preventScroll: true });
 }
 
 function bindCustomerSmsButtons(container, openLead) {
@@ -4023,6 +4205,192 @@ function syncManualPhotoUploadUi(lead = null) {
   }
 }
 
+const contactView = document.querySelector('[data-crm-detail-view="contact"]');
+const contactAvatar = contactView?.querySelector("[data-crm-contact-avatar]");
+const contactName = contactView?.querySelector("[data-crm-contact-name]");
+const contactSubtitle = contactView?.querySelector("[data-crm-contact-subtitle]");
+const contactNotice = contactView?.querySelector("[data-crm-contact-notice]");
+const contactGroups = contactView?.querySelector("[data-crm-contact-groups]");
+const contactFieldsToggle = contactView?.querySelector("[data-crm-contact-fields-toggle]");
+const contactFieldsPicker = contactView?.querySelector("[data-crm-contact-fields-picker]");
+const contactFieldsOptions = contactView?.querySelector("[data-crm-contact-fields-options]");
+const contactPhotoCount = contactView?.querySelector("[data-crm-contact-photo-count]");
+
+const CRM_CONTACT_GROUPS = [
+  { key: "contact", label: "" },
+  { key: "work", label: "" },
+  { key: "money", label: "" },
+  { key: "other", label: "" },
+];
+
+const CRM_CONTACT_FIELDS = [
+  { key: "phone", label: "celular", group: "contact", value: (lead) => formatUsPhone(lead.phoneDisplay || lead.phone || ""),
+    href: (lead) => (getLeadPhoneDigits(lead) ? buildTelHref(getLeadPhoneDigits(lead)) : "") },
+  { key: "email", label: "email", group: "contact", value: (lead) => lead.email || "",
+    href: (lead) => (lead.email ? `mailto:${lead.email}` : "") },
+  { key: "address", label: "dirección", group: "contact",
+    value: (lead) => (lead.addressLine
+      ? [lead.addressLine, lead.city, lead.zipCode].filter(Boolean).join(", ")
+      : lead.location || [lead.city, lead.zipCode].filter(Boolean).join(", ")),
+    href: (lead) => { const href = buildMapsHref(lead); return href !== "#" ? href : ""; }, external: true },
+  { key: "bestTime", label: "mejor hora para llamar", group: "contact",
+    value: (lead) => [lead.bestContactDay, lead.bestContactTime].filter(Boolean).join(" · ") },
+  { key: "nextAction", label: "próxima cita o seguimiento", group: "work",
+    value: (lead) => (lead.nextActionAt ? `${formatDate(lead.nextActionAt)}${lead.nextAction ? ` · ${lead.nextAction}` : ""}` : "") },
+  { key: "assigned", label: "lo atiende", group: "work", value: (lead) => lead.appointmentAssignedTo || "" },
+  { key: "service", label: "servicio", group: "work", value: (lead) => lead.projectType || "" },
+  { key: "project", label: "proyecto", group: "work", value: (lead) => lead.details || "" },
+  { key: "estimate", label: "estimado", group: "money", value: (lead) => (lead.estimateAmount ? formatCurrency(lead.estimateAmount) : "") },
+  { key: "collected", label: "cobrado", group: "money", value: (lead) => (lead.invoiceDepositAmount ? formatCurrency(lead.invoiceDepositAmount) : "") },
+  { key: "balance", label: "saldo pendiente", group: "money",
+    value: (lead) => (lead.invoiceBalanceDue && lead.clientDocumentType === "invoice" ? formatCurrency(lead.invoiceBalanceDue) : "") },
+  { key: "source", label: "de dónde llegó", group: "other", value: (lead) => getLeadSourceLabel(lead) || "" },
+  { key: "created", label: "llegó el", group: "other", value: (lead) => formatDate(lead.createdAt) || "" },
+  { key: "lastContact", label: "último contacto", group: "other", value: (lead) => formatDate(lead.lastContactAt) || "" },
+  { key: "notes", label: "notas privadas", group: "other", value: (lead) => lead.privateNotes || "" },
+];
+
+const CRM_CONTACT_DEFAULT_FIELDS = ["phone", "email", "address", "nextAction", "assigned", "service", "project", "estimate"];
+
+function contactFieldsStorageKey() {
+  return `crm-contact-fields:${String(userChip?.textContent || "equipo").trim().toLowerCase()}`;
+}
+
+function getVisibleContactFields() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(contactFieldsStorageKey()) || "null");
+    if (Array.isArray(saved)) return saved.filter((key) => CRM_CONTACT_FIELDS.some((field) => field.key === key));
+  } catch {
+    // Unreadable preferences fall back to the default card.
+  }
+  return CRM_CONTACT_DEFAULT_FIELDS.slice();
+}
+
+function saveVisibleContactFields(keys = []) {
+  try {
+    localStorage.setItem(contactFieldsStorageKey(), JSON.stringify(keys));
+  } catch {
+    // Without storage the choice lasts until the page reloads.
+  }
+}
+
+function getContactDisplayName(lead = {}) {
+  const name = String(lead.fullName || "").trim();
+  if (!name || /^SMS \+?\d+$/i.test(name)) return formatUsPhone(lead.phoneDisplay || lead.phone || "") || "Sin nombre";
+  return name;
+}
+
+function getContactInitials(lead = {}) {
+  const name = String(lead.fullName || "").trim();
+  if (!name || /^SMS \+?\d+$/i.test(name)) return "#";
+  const words = name.split(/\s+/).filter((word) => /[a-záéíóúñ]/i.test(word));
+  return (words.length > 1 ? words[0][0] + words[words.length - 1][0] : (words[0] || "?").slice(0, 2)).toUpperCase();
+}
+
+function renderContactFieldsPicker() {
+  if (!contactFieldsOptions) return;
+  const visible = new Set(getVisibleContactFields());
+  contactFieldsOptions.innerHTML = CRM_CONTACT_FIELDS.map((field) => `
+    <label class="crm-phone-field-option">
+      <input type="checkbox" value="${escapeAttribute(field.key)}" ${visible.has(field.key) ? "checked" : ""} />
+      <span>${escapeHtml(field.label)}</span>
+    </label>`).join("");
+}
+
+function renderContactCard(lead = null, assets = []) {
+  if (!contactView) return;
+  if (!lead) {
+    contactGroups.innerHTML = "";
+    return;
+  }
+  const initials = getContactInitials(lead);
+  contactAvatar.textContent = initials;
+  contactAvatar.dataset.tone = String([...String(lead.id || "")].reduce((sum, char) => sum + char.charCodeAt(0), 0) % 4);
+  contactName.textContent = getContactDisplayName(lead);
+  contactSubtitle.textContent = [lead.statusLabel, lead.projectType, lead.appointmentAssignedTo].filter(Boolean).join(" · ");
+
+  const unnamed = initials === "#";
+  contactNotice.hidden = !unnamed;
+  contactNotice.textContent = unnamed
+    ? "Este cliente escribió por texto y todavía no tiene nombre. Pónselo en Detalles. Si ya existía con otro número, pídele a tu asistente que los una."
+    : "";
+
+  const phoneDigits = getLeadPhoneDigits(lead);
+  const mapsHref = buildMapsHref(lead);
+  const quick = {
+    text: { enabled: Boolean(phoneDigits) },
+    call: { enabled: Boolean(phoneDigits), href: phoneDigits ? buildTelHref(phoneDigits) : "#" },
+    map: { enabled: mapsHref !== "#", href: mapsHref },
+    email: { enabled: Boolean(lead.email), href: lead.email ? `mailto:${lead.email}` : "#" },
+  };
+  contactView.querySelectorAll("[data-crm-contact-quick]").forEach((element) => {
+    const action = quick[element.dataset.crmContactQuick] || { enabled: false };
+    element.classList.toggle("is-disabled", !action.enabled);
+    element.setAttribute("aria-disabled", action.enabled ? "false" : "true");
+    if (element.tagName === "A") element.setAttribute("href", action.enabled ? action.href : "#");
+  });
+
+  const visible = new Set(getVisibleContactFields());
+  contactGroups.innerHTML = CRM_CONTACT_GROUPS.map((group) => {
+    const rows = CRM_CONTACT_FIELDS.filter((field) => field.group === group.key && visible.has(field.key))
+      .map((field) => ({ field, value: String(field.value(lead) || "").trim() }))
+      .filter(({ value }) => value)
+      .map(({ field, value }) => {
+        const href = field.href?.(lead) || "";
+        const shown = escapeHtml(value).replace(/\n/g, "<br>");
+        return `<div class="crm-phone-row">
+          <span class="crm-phone-row-label">${escapeHtml(field.label)}</span>
+          ${href
+            ? `<a class="crm-phone-row-value is-link" href="${escapeAttribute(href)}"${field.external ? ' target="_blank" rel="noreferrer"' : ""}>${shown}</a>`
+            : `<span class="crm-phone-row-value">${shown}</span>`}
+        </div>`;
+      });
+    return rows.length ? `<div class="crm-phone-group">${rows.join("")}</div>` : "";
+  }).join("") || '<p class="crm-phone-empty">No hay datos para mostrar. Usa «Elegir datos» o llénalos en Detalles.</p>';
+
+  const photos = (assets || []).length;
+  if (contactPhotoCount) contactPhotoCount.textContent = photos ? `${photos} ›` : "›";
+}
+
+function bindContactCard() {
+  if (!contactView) return;
+  contactFieldsToggle?.addEventListener("click", () => {
+    const open = contactFieldsPicker.hidden;
+    if (open) renderContactFieldsPicker();
+    contactFieldsPicker.hidden = !open;
+    contactFieldsToggle.setAttribute("aria-expanded", open ? "true" : "false");
+    contactFieldsToggle.textContent = open ? "Listo" : "Elegir datos";
+  });
+  contactFieldsOptions?.addEventListener("change", () => {
+    const keys = Array.from(contactFieldsOptions.querySelectorAll("input:checked")).map((input) => input.value);
+    saveVisibleContactFields(keys);
+    renderContactCard(state.leadDetail?.lead || null, state.leadDetail?.assets || []);
+  });
+  contactView.querySelectorAll("[data-crm-contact-quick]").forEach((element) => {
+    element.addEventListener("click", (event) => {
+      if (element.classList.contains("is-disabled")) {
+        event.preventDefault();
+        return;
+      }
+      if (element.dataset.crmContactQuick === "text") {
+        event.preventDefault();
+        openCustomerSmsPanel();
+      }
+    });
+  });
+  contactView.querySelectorAll("[data-crm-contact-open]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const target = button.dataset.crmContactOpen;
+      if (target === "photos") {
+        setDetailTab("profile");
+        document.querySelector("[data-crm-photo-section]")?.scrollIntoView({ block: "start", behavior: "smooth" });
+        return;
+      }
+      setDetailTab(target);
+    });
+  });
+}
+
 function syncDetailQuickActions(lead = null) {
   const phoneDigits = getLeadPhoneDigits(lead);
   const hasPhone = Boolean(phoneDigits);
@@ -4270,10 +4638,6 @@ function renderLeadDetail(detail = null) {
   const previousLeadId = state.leadDetail?.lead?.id || "";
   if ((detail?.lead?.id || "") !== previousLeadId) {
     resetCustomerSms(detail?.lead?.id || "");
-    if (customerCallsPanel) {
-      customerCallsPanel.hidden = true;
-      customerCallsPanel.querySelector("[data-crm-customer-call-history]").replaceChildren();
-    }
     if (documentDictation) documentDictation.value = "";
     setDocumentFeedback("");
   }
@@ -4301,7 +4665,8 @@ function renderLeadDetail(detail = null) {
     setPhotoUploadFeedback("", "");
     syncDetailQuickActions(null);
     syncLiveChatComposer(null);
-    setDetailTab("profile");
+    renderContactCard(null);
+    setDetailTab("contact");
     applyMobilePaneLayout();
     return;
   }
@@ -4531,7 +4896,10 @@ function renderLeadDetail(detail = null) {
     conversationSummary: lead.conversationSummary || "",
   });
   renderActivityCards(activityList, detail.activity || []);
-  setDetailTab(state.detailTab || "profile");
+  renderContactCard(lead, detail.assets || []);
+  if (lead.id !== previousLeadId && state.detailTab !== "conversation") void refreshCustomerSms();
+  renderPhoneThread();
+  setDetailTab(state.detailTab || "contact");
   applyMobilePaneLayout();
 }
 
@@ -5444,12 +5812,13 @@ function bindDetailActions() {
     event.preventDefault();
     openCustomerSmsPanel();
   });
-  customerSmsPanel?.querySelector("[data-crm-sms-refresh]")?.addEventListener("click", refreshCustomerSms);
-  customerCallsPanel?.querySelector("[data-crm-customer-call-refresh]")?.addEventListener("click", refreshCustomerCalls);
   customerSmsForm?.addEventListener("submit", sendCustomerSms);
+  customerSmsInput?.addEventListener("keydown", handleCustomerSmsKeydown);
   customerSmsInput?.addEventListener("input", () => {
     if (customerSmsThread) customerSmsThread.requestId = "";
+    resizeCustomerSmsInput();
   });
+  bindContactCard();
   manualLeadForm?.addEventListener("submit", handleManualLeadCreate);
   liveChatForm?.addEventListener("submit", handleSendLiveChatReply);
   newLeadToggleButton?.addEventListener("click", handleManualLeadToggle);
@@ -5493,7 +5862,7 @@ function bindDetailActions() {
 
   detailTabButtons.forEach((button) => {
     button.addEventListener("click", () => {
-      setDetailTab(button.dataset.crmDetailTab || "profile");
+      setDetailTab(button.dataset.crmDetailTab || "contact");
     });
   });
 

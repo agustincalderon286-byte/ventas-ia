@@ -1,10 +1,13 @@
 import express from "express";
+import { classifyMediaType } from "./media.js";
 
 const webhook = "/webhooks/metalworks-crm/customer-sms";
 const publicPath = "/chicago-metalworks/texts/";
 const brand = "Chicago Metal Works & Fencing";
 const emptyTwiml = "<Response/>";
 const validSid = /^(?:SM|MM)[a-f\d]{32}$/i;
+const apiLeadPath = "/api/metalworks-crm/v1/leads/:leadId/sms";
+const maxIncomingMedia = 10;
 const validRequest = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
 const statusOrder = ["sending", "accepted", "queued", "sent", "delivered"];
 const failedStatuses = ["failed", "undelivered", "canceled"];
@@ -43,7 +46,7 @@ function defineModels(mongoose) {
   }, { versionKey: false });
   const message = new mongoose.Schema({
     _id: String, phone: String, direction: String, text: String, actor: String,
-    status: String, twilioSid: String, createdAt: Date,
+    status: String, twilioSid: String, createdAt: Date, agent: String, media: [String],
   }, { versionKey: false });
   message.index({ phone: 1, createdAt: -1 });
   return {
@@ -67,6 +70,7 @@ function publicSmsPage(phone) {
 
 export function registerMetalworksCustomerSms(app, {
   mongoose, leads, requireAuth, validate, findOpenLead, env = process.env, fetchImpl = fetch,
+  assets = null, appendActivity = null, staffName = () => "",
 }) {
   const config = smsConfig(env);
   const { contacts, messages } = defineModels(mongoose);
@@ -92,6 +96,7 @@ export function registerMetalworksCustomerSms(app, {
     const text = messageText(body.Body).slice(0, 1600) || (Number(body.NumMedia) > 0 ? "El cliente envió un archivo por MMS." : "");
     if (!text && command === "message") return empty(res);
     const now = new Date();
+    let leadId = null;
     try {
       await mongoose.connection.transaction(async (session) => {
         await messages.create([{ _id: sid, phone, text, direction: "incoming", status: "received", createdAt: now }], { session });
@@ -101,14 +106,22 @@ export function registerMetalworksCustomerSms(app, {
         const lead = await findOpenLead(phone, now, session);
         const activity = { updatedAt: now, lastContactAt: now, lastUserMessage: text };
         if (lead) {
+          leadId = lead._id;
           await leads.updateOne({ _id: lead._id }, { $set: activity }, { session });
         } else {
-          await leads.create([{
+          const [created] = await leads.create([{
             fullName: `SMS ${phone}`, phone: phone.slice(2), phoneDisplay: phone, sourceType: "customer_sms",
             sourceExternalSystem: "twilio_customer_sms", status: "new", details: text, ...activity,
           }], { session });
+          leadId = created?._id || null;
         }
       });
+      if (leadId && Number(body.NumMedia) > 0) {
+        // Twilio waits at most 15 seconds for this answer, so the photos are copied afterwards.
+        void saveIncomingMedia(sid, leadId, body, now).catch((err) => {
+          console.error("[metalworks-customer-sms] Incoming photos could not be saved", { message: err?.message });
+        });
+      }
       return empty(res);
     } catch (err) {
       if (err?.code === 11000 && await messages.exists({ _id: sid, phone })) return empty(res);
@@ -134,6 +147,53 @@ export function registerMetalworksCustomerSms(app, {
     return res.sendStatus(204);
   });
 
+  function isTwilioMediaUrl(value) {
+    try {
+      const url = new URL(value);
+      return url.protocol === "https:" && url.hostname === "api.twilio.com"
+        && url.pathname.startsWith(`/2010-04-01/Accounts/${config.accountSid}/Messages/`);
+    } catch {
+      return false;
+    }
+  }
+
+  // Photos a customer texts in are copied into the lead's photos, so they stay after Twilio deletes them.
+  async function saveIncomingMedia(sid, leadId, body, receivedAt) {
+    if (!assets) return;
+    const authorization = `Basic ${Buffer.from(`${config.accountSid}:${config.authToken}`).toString("base64")}`;
+    const saved = [];
+    const count = Math.min(Number(body.NumMedia) || 0, maxIncomingMedia);
+    for (let index = 0; index < count; index += 1) {
+      const url = body[`MediaUrl${index}`];
+      const type = classifyMediaType(body[`MediaContentType${index}`]);
+      if (type?.kind !== "image" || !isTwilioMediaUrl(url)) continue;
+      try {
+        const response = await fetchImpl(url, { headers: { Authorization: authorization }, signal: AbortSignal.timeout(20000) });
+        if (!response.ok) continue;
+        const bytes = Buffer.from(await response.arrayBuffer());
+        if (!bytes.length || bytes.length > type.maxBytes) continue;
+        const extension = type.mimeType.split("/")[1].replace("jpeg", "jpg");
+        const fileName = `texto-${sid.slice(-6).toLowerCase()}-${index + 1}.${extension}`;
+        const doc = await assets.create({
+          leadId, sourceType: "customer_sms", fileName, mimeType: type.mimeType, sizeBytes: bytes.length,
+          storage: "mongo", fileData: bytes, uploadedAt: receivedAt, createdAt: receivedAt, updatedAt: receivedAt,
+        });
+        saved.push({ id: String(doc._id), fileName });
+      } catch (err) {
+        console.error("[metalworks-customer-sms] One incoming photo could not be copied", { message: err?.message });
+      }
+    }
+    if (!saved.length) return;
+    await messages.updateOne({ _id: sid }, { $set: { media: saved.map((item) => item.id) } });
+    await leads.updateOne({ _id: leadId }, { $addToSet: { photoFileNames: { $each: saved.map((item) => item.fileName) } } });
+    await appendActivity?.({
+      leadId, activityType: "crm_photo_uploaded",
+      title: saved.length === 1 ? "Foto recibida por texto" : `${saved.length} fotos recibidas por texto`,
+      body: `El cliente mandó ${saved.map((item) => item.fileName).join(", ")} a la línea del negocio.`,
+      meta: { via: "customer_sms", fileNames: saved.map((item) => item.fileName), assetIds: saved.map((item) => item.id) },
+    });
+  }
+
   async function leadPhone(req, res) {
     if (!mongoose.Types.ObjectId.isValid(req.params.leadId)) { error(res, 400, "Lead inválido."); return ""; }
     const lead = await leads.findById(req.params.leadId).select("phone phoneDisplay status").lean();
@@ -144,20 +204,26 @@ export function registerMetalworksCustomerSms(app, {
     return phone;
   }
 
-  app.get(leadPath, async (req, res) => {
+  async function readThread(req, res) {
     if (!await requireAuth(req, res)) return;
     if (!config) return res.json({ enabled: false });
     const phone = await leadPhone(req, res);
     if (!phone) return;
     const [contact, items] = await Promise.all([
       contacts.findById(phone).lean(),
-      messages.find({ phone }).select("direction text status createdAt").sort({ createdAt: -1, _id: -1 }).limit(60).lean(),
+      messages.find({ phone }).select("direction text status createdAt actor agent media").sort({ createdAt: -1, _id: -1 }).limit(80).lean(),
     ]);
+    // Staff emails stay on the server; the thread only says who wrote each message.
+    const thread = items.reverse().map(({ actor, agent, media, ...item }) => ({
+      ...item,
+      sender: item.direction === "outgoing" ? agent || staffName(actor) || "" : "",
+      media: (media || []).map((id) => ({ id, url: `/api/metalworks-crm/assets/${encodeURIComponent(id)}/content` })),
+    }));
     return res.json({ enabled: true, sender: config.phone, recipient: phone, canSend: config.canSend,
-      hasConsent: canText(contact), optedOut: Boolean(contact?.optedOut), messages: items.reverse() });
-  });
+      hasConsent: canText(contact), optedOut: Boolean(contact?.optedOut), messages: thread });
+  }
 
-  app.post(leadPath, async (req, res) => {
+  async function sendToLead(req, res) {
     const auth = await requireAuth(req, res);
     if (!auth) return;
     if (!config?.canSend) return error(res, 503, "El envío de SMS espera la activación de la campaña de Twilio.");
@@ -170,8 +236,9 @@ export function registerMetalworksCustomerSms(app, {
     const contact = await contacts.findById(phone).lean();
     if (!canText(contact)) return error(res, 409, "El cliente debe enviar START a la línea del negocio para autorizar los SMS.");
     const track = { _id: id, phone, direction: "outgoing", text, actor: auth.email };
+    const agent = req.metalworksApiKey?.label || auth.apiKeyLabel || "";
     try {
-      await messages.create({ ...track, status: "sending", createdAt: new Date() });
+      await messages.create({ ...track, ...(agent ? { agent } : {}), status: "sending", createdAt: new Date() });
     } catch (err) {
       if (err?.code !== 11000) throw err;
       const prior = await messages.findOne(track).select("status").lean();
@@ -202,5 +269,11 @@ export function registerMetalworksCustomerSms(app, {
     if (Number(result.code) === 21610) await contacts.updateOne({ _id: phone }, { $set: { optedOut: true } });
     if (status === "failed") return error(res, 502, "Twilio rechazó el SMS. Revisa el estado de la línea o del destinatario.");
     return res.json({ status });
-  });
+  }
+
+  // The CRM screen and the assistants (personal API key, /v1/) read and write the same thread.
+  app.get(leadPath, readThread);
+  app.post(leadPath, sendToLead);
+  app.get(apiLeadPath, readThread);
+  app.post(apiLeadPath, sendToLead);
 }

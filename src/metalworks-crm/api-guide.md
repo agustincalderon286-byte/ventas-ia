@@ -103,6 +103,17 @@ Marcar como hecho: `{ "done": true, "note": "..." }`. No funciona si el seguimie
 
 `GET /agenda?assigned_to=Rigo` — seguimientos agrupados en `overdue`, `today`, `tomorrow`, `this_week` y `upcoming`, más los eventos de agenda de los próximos 30 días.
 
+### Mensajes de texto con el cliente
+Los textos salen por la línea de Twilio del negocio y quedan en la misma conversación que el equipo ve en la ficha del cliente.
+
+`GET /leads/{id}/sms` — la conversación: `messages` (cada uno con `direction` `incoming` u `outgoing`, `text`, `status`, `sender`, `media` y `createdAt`), `recipient`, `canSend`, `hasConsent` y `optedOut`.
+
+`POST /leads/{id}/sms` — `{ "message": "...", "recipient": "<el recipient del GET>", "requestId": "<UUID nuevo por mensaje>" }`.
+- Antes de mandar, enséñale el texto a la persona y espera su sí.
+- Si se repite con el mismo `requestId`, no se manda dos veces.
+- `409` si el cliente no ha autorizado textos (`hasConsent: false`), si mandó STOP o si cambió su teléfono.
+- El mensaje queda firmado con el nombre de tu clave.
+
 ### Estimados y facturas
 1. Llena los datos con `PATCH /leads/{id}` (`documentType`, descripción, `total`…).
 2. `GET /leads/{id}/document` — vista previa: tipo, destinatario, total, cobrado, saldo, si está listo, qué falta, y el bloque `confirm` con su `previewToken`. El token dura 15 minutos y sirve una sola vez.

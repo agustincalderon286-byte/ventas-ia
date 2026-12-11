@@ -11,7 +11,7 @@ const requestId = "00000000-1111-2222-3333-444444444444";
 const webhook = "/webhooks/metalworks-crm/customer-sms";
 const thread = "/api/metalworks-crm/leads/:leadId/customer-sms";
 
-function setup({ contact = null, sendEnabled = true } = {}) {
+function setup({ contact = null, sendEnabled = true, deps = {}, items = [] } = {}) {
   const handlers = new Map();
   const app = {
     get: (path, ...entries) => handlers.set("get " + path, entries.at(-1)),
@@ -25,8 +25,9 @@ function setup({ contact = null, sendEnabled = true } = {}) {
       updateOne: async (filter, update) => { writes.push({ filter, update }); },
     },
     MetalworksCustomerSmsMessage: {
-      create: async (items) => { writes.push(items); },
+      create: async (created) => { writes.push(created); },
       updateOne: async (filter, update) => { writes.push({ filter, update }); return { matchedCount: 1 }; },
+      find: () => ({ select: () => ({ sort: () => ({ limit: () => ({ lean: async () => items.slice() }) }) }) }),
     },
   };
   const mongoose = {
@@ -55,6 +56,7 @@ function setup({ contact = null, sendEnabled = true } = {}) {
       sent.push(Object.fromEntries(body));
       return { ok: true, json: async () => ({ sid: smsId }) };
     },
+    ...deps,
   });
   async function invoke(route, request, session = false) {
     const response = {
@@ -98,4 +100,61 @@ test("customer SMS sends only with CRM session, enabled sender, matching phone a
   assert.equal(sent[0].MessagingServiceSid, service);
   assert.equal(sent[0].To, recipient);
   assert.match(sent[0].Body, /Reply STOP to opt out/);
+});
+
+test("photos texted in are copied into the lead and linked to the message", async () => {
+  const saved = [];
+  const activity = [];
+  const fetched = [];
+  const mediaUrl = `https://api.twilio.com/2010-04-01/Accounts/${account}/Messages/${smsId}/Media/ME${"4".repeat(32)}`;
+  const { invoke, writes } = setup({ deps: {
+    assets: { create: async (doc) => { saved.push(doc); return { _id: "asset" + saved.length }; } },
+    appendActivity: async (entry) => { activity.push(entry); },
+    fetchImpl: async (url, options) => {
+      fetched.push({ url, auth: options.headers.Authorization });
+      return { ok: true, arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer };
+    },
+  } });
+  const body = {
+    AccountSid: account, To: number, From: recipient, MessageSid: "MM" + "5".repeat(32), Body: "", NumMedia: "3",
+    MediaUrl0: mediaUrl, MediaContentType0: "image/jpeg",
+    MediaUrl1: "https://example.test/not-twilio.jpg", MediaContentType1: "image/jpeg",
+    MediaUrl2: mediaUrl, MediaContentType2: "text/vcard",
+  };
+  assert.equal((await invoke("post " + webhook, { body, signatureValid: true })).code, 200);
+  await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(fetched.length, 1);
+  assert.match(fetched[0].auth, /^Basic /);
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].leadId, "lead");
+  assert.equal(saved[0].sourceType, "customer_sms");
+  assert.equal(saved[0].mimeType, "image/jpeg");
+  assert.ok(writes.some((entry) => entry.update?.$set?.media?.[0] === "asset1"));
+  assert.equal(activity[0].title, "Foto recibida por texto");
+});
+
+test("the thread names who wrote each message without exposing staff emails", async () => {
+  const items = [
+    { _id: "a", direction: "incoming", text: "Hola", status: "received", createdAt: new Date(1) },
+    { _id: "b", direction: "outgoing", text: "Gracias", status: "delivered", actor: "staff@example.test", createdAt: new Date(2) },
+    { _id: "c", direction: "outgoing", text: "Listo", status: "sent", actor: "staff@example.test", agent: "Atlas", media: ["x1"], createdAt: new Date(3) },
+  ].reverse();
+  const { invoke } = setup({ items, deps: { staffName: (email) => email === "staff@example.test" ? "Rigo" : "" } });
+  const { body } = await invoke("get " + thread, {}, true);
+  assert.deepEqual(body.messages.map((item) => item.sender), ["", "Rigo", "Atlas"]);
+  assert.equal(body.messages[2].media[0].url, "/api/metalworks-crm/assets/x1/content");
+  assert.ok(!JSON.stringify(body).includes("staff@example.test"));
+});
+
+test("assistants read and send on the same thread through the v1 API", async () => {
+  const optedIn = { optInAt: new Date(), optedOut: false };
+  const { invoke, sent, writes } = setup({ contact: optedIn });
+  const api = "/api/metalworks-crm/v1/leads/:leadId/sms";
+  const body = { message: "Le confirmo la cita del sábado.", recipient, requestId };
+  const result = await invoke("post " + api, { body, metalworksApiKey: { id: "k1", label: "Atlas" } }, true);
+  assert.equal(result.body.status, "accepted");
+  assert.equal(sent.length, 1);
+  assert.equal(writes.find((entry) => entry.direction === "outgoing").agent, "Atlas");
+  assert.equal((await invoke("get " + api, {}, true)).body.enabled, true);
 });

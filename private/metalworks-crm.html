@@ -12,7 +12,7 @@
     <link rel="manifest" href="/metalworks-crm/crm.webmanifest" />
     <link rel="icon" href="/metalworks-crm/crm-icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/metalworks-crm/crm-icon-180.png" />
-    <link rel="stylesheet" href="/metalworks-crm/styles.css?v=20261211.2" />
+    <link rel="stylesheet" href="/metalworks-crm/styles.css?v=20261211-phone" />
   </head>
   <body class="crm-app-page" data-crm-skin="executive-steel">
     <div class="crm-shell">
@@ -291,19 +291,66 @@
           </div>
 
           <div class="crm-detail-wrap" data-crm-detail-wrap hidden>
-            <div class="crm-detail-tabs" data-crm-detail-tabs>
-              <button type="button" class="crm-tab-button is-active" data-crm-detail-tab="profile">
-                Perfil
+            <div class="crm-detail-tabs crm-phone-tabs" data-crm-detail-tabs>
+              <button type="button" class="crm-tab-button is-active" data-crm-detail-tab="contact">
+                Contacto
               </button>
               <button type="button" class="crm-tab-button" data-crm-detail-tab="conversation">
-                Conversacion
+                Mensajes <span class="crm-tab-badge" data-crm-messages-badge hidden></span>
+              </button>
+              <button type="button" class="crm-tab-button" data-crm-detail-tab="profile">
+                Detalles
               </button>
               <button type="button" class="crm-tab-button" data-crm-detail-tab="timeline">
                 Historial
               </button>
             </div>
 
-            <section class="crm-detail-view" data-crm-detail-view="profile">
+            <section class="crm-detail-view crm-phone-contact" data-crm-detail-view="contact">
+              <div class="crm-phone-contact-top">
+                <button type="button" class="crm-phone-link-button" data-crm-contact-fields-toggle aria-expanded="false">
+                  Elegir datos
+                </button>
+              </div>
+              <div class="crm-phone-contact-hero">
+                <div class="crm-phone-avatar" data-crm-contact-avatar aria-hidden="true"></div>
+                <h3 data-crm-contact-name></h3>
+                <p data-crm-contact-subtitle></p>
+              </div>
+              <div class="crm-phone-quick" aria-label="Contactar al cliente">
+                <button type="button" class="crm-phone-quick-action" data-crm-contact-quick="text">
+                  <span aria-hidden="true">💬</span>Texto
+                </button>
+                <a href="#" class="crm-phone-quick-action" data-crm-contact-quick="call">
+                  <span aria-hidden="true">📞</span>Llamar
+                </a>
+                <a href="#" class="crm-phone-quick-action" data-crm-contact-quick="map" target="_blank" rel="noreferrer">
+                  <span aria-hidden="true">📍</span>Mapa
+                </a>
+                <a href="#" class="crm-phone-quick-action" data-crm-contact-quick="email">
+                  <span aria-hidden="true">✉️</span>Email
+                </a>
+              </div>
+              <p class="crm-phone-notice" data-crm-contact-notice hidden></p>
+              <fieldset class="crm-phone-field-picker" data-crm-contact-fields-picker hidden>
+                <legend>Datos que quieres ver en esta tarjeta</legend>
+                <div data-crm-contact-fields-options></div>
+              </fieldset>
+              <div class="crm-phone-groups" data-crm-contact-groups></div>
+              <div class="crm-phone-group crm-phone-links">
+                <button type="button" class="crm-phone-row-button" data-crm-contact-open="photos">
+                  <span>Fotos y videos</span><span class="crm-phone-row-end" data-crm-contact-photo-count></span>
+                </button>
+                <button type="button" class="crm-phone-row-button" data-crm-contact-open="profile">
+                  <span>Estimado y detalles</span><span class="crm-phone-row-end">›</span>
+                </button>
+                <button type="button" class="crm-phone-row-button" data-crm-contact-open="timeline">
+                  <span>Historial</span><span class="crm-phone-row-end">›</span>
+                </button>
+              </div>
+            </section>
+
+            <section class="crm-detail-view" data-crm-detail-view="profile" hidden>
               <div class="crm-detail-meta" data-crm-detail-meta></div>
               <div class="crm-contact-actions" aria-label="Contactar al cliente">
                 <a href="#" class="crm-contact-action" data-crm-call-link hidden>
@@ -732,31 +779,20 @@ Customer: 60632..."
               </div>
             </section>
 
-            <section class="crm-detail-view" data-crm-detail-view="conversation" hidden>
-              <section class="crm-composer-card crm-live-chat-panel" data-crm-customer-calls hidden>
-                <div class="crm-composer-head">
-                  <h3>Llamadas del negocio</h3>
-                  <button type="button" class="crm-secondary-button" data-crm-customer-call-refresh>Actualizar llamadas</button>
-                </div>
-                <div class="crm-conversation-thread" data-crm-customer-call-history></div>
-              </section>
-              <section class="crm-composer-card crm-live-chat-panel" data-crm-customer-sms>
-                <div class="crm-composer-head">
-                  <div>
-                    <h3>SMS del negocio</h3>
-                    <p data-crm-sms-status role="status"></p>
-                  </div>
-                  <button type="button" class="crm-secondary-button" data-crm-sms-refresh>Actualizar</button>
-                </div>
-                <div class="crm-conversation-thread" data-crm-sms-history></div>
-                <form class="crm-live-chat-form" data-crm-sms-form hidden>
-                  <label>Mensaje<textarea name="message" rows="3" maxlength="1450" required></textarea></label>
-                  <div class="crm-form-actions">
-                    <button type="submit" class="crm-primary-button">Enviar SMS</button>
-                  </div>
+            <section class="crm-detail-view crm-phone-messages" data-crm-detail-view="conversation" hidden>
+              <section class="crm-phone-chat" data-crm-customer-sms>
+                <p class="crm-phone-chat-line" data-crm-sms-status role="status"></p>
+                <div class="crm-phone-thread" data-crm-sms-history aria-live="polite"></div>
+                <p class="crm-phone-notice" data-crm-sms-notice hidden></p>
+                <form class="crm-phone-composer" data-crm-sms-form hidden>
+                  <label class="crm-sr-only" for="crm-sms-message">Mensaje de texto</label>
+                  <textarea id="crm-sms-message" name="message" rows="1" maxlength="1450" required placeholder="Mensaje de texto"></textarea>
+                  <button type="submit" class="crm-phone-send" aria-label="Enviar texto">↑</button>
                 </form>
-                <p class="crm-form-result" data-crm-sms-feedback role="status"></p>
+                <p class="crm-form-result crm-phone-feedback" data-crm-sms-feedback role="status"></p>
               </section>
+              <details class="crm-phone-webchat" data-crm-webchat-details>
+                <summary>Chat de la página web</summary>
               <div class="crm-panel-head tight">
                 <h3>Conversacion completa</h3>
                 <p data-crm-conversation-summary>Sin transcript guardado.</p>
@@ -789,6 +825,7 @@ Customer: 60632..."
                 </form>
               </section>
               <div class="crm-conversation-thread" data-crm-conversation-thread></div>
+              </details>
             </section>
 
             <section class="crm-detail-view" data-crm-detail-view="timeline" hidden>
@@ -1028,7 +1065,7 @@ Customer: 60632..."
       </details>
     </div>
 
-    <script src="/metalworks-crm/app.js?v=20261211-customer-calls"></script>
+    <script src="/metalworks-crm/app.js?v=20261211-phone"></script>
     <script src="/metalworks-crm/api-keys.js?v=20261210.2"></script>
   </body>
 </html>

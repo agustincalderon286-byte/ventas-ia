@@ -9755,7 +9755,12 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
         .sort({ updatedAt: -1, _id: -1 }).select("_id").session(session).lean();
     },
   };
-  registerMetalworksCustomerSms(app, customerLineDependencies);
+  registerMetalworksCustomerSms(app, {
+    ...customerLineDependencies,
+    assets: MetalworksLeadAsset,
+    appendActivity,
+    staffName: (email) => getMetalworksCrmProfile(email)?.displayName || "",
+  });
   registerMetalworksCustomerCalls(app, {
     ...customerLineDependencies,
     appendActivity, requestSummary: requestMetalworksResponse, extractResponseText: extractAssistantResponseText,
