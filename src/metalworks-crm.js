@@ -2687,6 +2687,9 @@ export function buildMetalworksEstimateEmail(lead = null, replyTo = "") {
     snapshot.description ? `Work to be performed:\n${snapshot.description}` : "",
     snapshot.warranty ? `Warranty / terms:\n${snapshot.warranty}` : "",
     "",
+    snapshot.documentType === "estimate"
+      ? "Our project terms are on the second page of the attached PDF. Please review them before approving."
+      : "",
     `To move forward, reply to this email or call/text ${METALWORKS_CONTACT_PHONE_DISPLAY}.`,
     "",
     "Chicago Metal Works & Fencing",
@@ -2736,6 +2739,11 @@ export function buildMetalworksEstimateEmail(lead = null, replyTo = "") {
         ${
           snapshot.warranty
             ? `<div style="margin:0 0 18px"><p style="margin:0 0 8px"><strong>Warranty / terms</strong></p><p style="margin:0;white-space:pre-wrap">${formatMultilineHtml(snapshot.warranty)}</p></div>`
+            : ""
+        }
+        ${
+          snapshot.documentType === "estimate"
+            ? `<p style="margin:0 0 12px">Our project terms are on the second page of the attached PDF. Please review them before approving.</p>`
             : ""
         }
         <p style="margin:0 0 18px">To move forward, reply to this email or call/text <strong>${escapeHtmlMarkup(METALWORKS_CONTACT_PHONE_DISPLAY)}</strong>.</p>

@@ -40,8 +40,11 @@ test("dictation completes the client document without replacing unrelated or pri
 });
 
 test("PDF attachment can be reopened and long customer scopes fit across pages", async () => {
+  // An estimate is the price page plus the one-page project terms; an invoice has no terms page.
   const short = await PDFDocument.load(await buildChicagoDocumentPdf(estimate));
   assert.equal(short.getPageCount(), 1);
+  const quote = await PDFDocument.load(await buildChicagoDocumentPdf({ ...estimate, documentType: "estimate", documentLabel: "Estimate" }));
+  assert.equal(quote.getPageCount(), 2);
   const long = await PDFDocument.load(await buildChicagoDocumentPdf({
     ...estimate, description: Array(64).fill("Repair the existing handrail and inspect its fasteners.").join("\n"),
   }));

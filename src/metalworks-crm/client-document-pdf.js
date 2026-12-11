@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { CHICAGO_DOCUMENT_EMAIL } from "./client-document.js";
+import { CHICAGO_ESTIMATE_TERMS } from "./client-document-terms.js";
 
 const logoFile = new URL("../../public/metalworks-crm/assets/brand/invoice-estimate-logo-trimmed.png", import.meta.url);
 const ink = rgb(0.12, 0.17, 0.22);
@@ -97,6 +98,31 @@ export async function buildChicagoDocumentPdf(snapshot, now = new Date()) {
     snapshot.documentType === "invoice" && "Amount collected: " + (snapshot.deposit || "$0.00"),
     snapshot.documentType === "invoice" && "Balance remaining: " + (snapshot.balanceDue || "$0.00"),
   ].filter(Boolean).join("\n"));
+
+  if (snapshot.documentType === "estimate") {
+    // Every estimate carries the project terms on their own page, with room to sign.
+    const terms = CHICAGO_ESTIMATE_TERMS;
+    addPage();
+    write(terms.title, { font: bold, size: 20 });
+    y -= 4;
+    write(terms.intro, { size: 10, color: muted });
+    y -= 8;
+    for (const entry of terms.sections) {
+      if (y < 110) addPage();
+      write(entry.title, { font: bold, color: accent, size: 11 });
+      write(entry.body, { size: 10 });
+      y -= 7;
+    }
+    if (y < 120) addPage();
+    y -= 22;
+    const lineWidth = (width - margin * 2 - 40) / 3;
+    terms.signatureLines.forEach((label, index) => {
+      const x = margin + index * (lineWidth + 20);
+      page.drawLine({ start: { x, y }, end: { x: x + lineWidth, y }, thickness: 0.6, color: ink });
+      page.drawText(label, { x, y: y - 13, font: regular, size: 9, color: muted });
+    });
+    y -= 30;
+  }
 
   const pages = pdf.getPages();
   pages.forEach((entry, index) => {
