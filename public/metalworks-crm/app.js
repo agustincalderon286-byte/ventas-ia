@@ -488,6 +488,14 @@ const themeBadge = document.querySelector("[data-crm-theme-badge]");
 const systemStatus = document.querySelector("[data-crm-system-status]");
 const callLink = document.querySelector("[data-crm-call-link]");
 const textLink = document.querySelector("[data-crm-text-link]");
+const customerSmsPanel = document.querySelector("[data-crm-customer-sms]");
+const customerSmsStatus = customerSmsPanel?.querySelector("[data-crm-sms-status]");
+const customerSmsHistory = customerSmsPanel?.querySelector("[data-crm-sms-history]");
+const customerSmsForm = customerSmsPanel?.querySelector("[data-crm-sms-form]");
+const customerSmsFeedback = customerSmsPanel?.querySelector("[data-crm-sms-feedback]");
+const customerSmsInput = customerSmsForm?.elements.namedItem("message");
+const customerSmsButton = customerSmsForm?.querySelector('button[type="submit"]');
+let customerSmsThread = null;
 const mapLink = document.querySelector("[data-crm-map-link]");
 const emailLink = document.querySelector("[data-crm-email-link]");
 const updatedAtLabel = document.querySelector("[data-crm-updated-at]");
@@ -749,6 +757,7 @@ function formatLeadSource(value = "") {
 }
 
 function getLeadSourceLabel(lead = {}) {
+  if (lead.sourceType === "customer_sms") return "SMS del negocio";
   return String(lead?.sourceGroupLabel || "").trim() || formatLeadSource(lead?.sourceType || "");
 }
 
@@ -1982,6 +1991,118 @@ function setDetailTab(tab = "profile") {
     const viewName = String(view.dataset.crmDetailView || "").trim();
     view.hidden = viewName !== nextTab;
   });
+
+  if (nextTab === "conversation") void refreshCustomerSms();
+}
+
+const customerSmsStatusLabels = {
+  sending: "Procesando", accepted: "Aceptado por Twilio", queued: "En cola", sent: "Enviado",
+  delivered: "Entregado", failed: "Rechazado", undelivered: "Sin entregar", canceled: "Cancelado",
+  unknown: "Por confirmar",
+};
+
+function resetCustomerSms(leadId) {
+  customerSmsThread = { leadId, loading: false, sending: false, recipient: "", requestId: "" };
+  customerSmsForm?.reset();
+  if (!customerSmsPanel) return;
+  customerSmsInput.readOnly = false;
+  customerSmsForm.hidden = true;
+  customerSmsHistory.replaceChildren();
+  customerSmsFeedback.textContent = "";
+  customerSmsStatus.textContent = "";
+}
+
+async function refreshCustomerSms() {
+  const lead = state.leadDetail?.lead;
+  if (!customerSmsPanel || !lead?.id) return;
+  if (customerSmsThread?.leadId !== lead.id) resetCustomerSms(lead.id);
+  const thread = customerSmsThread;
+  if (thread.loading) return;
+  thread.loading = true;
+  try {
+    const data = await apiRequest(`/api/metalworks-crm/leads/${encodeURIComponent(lead.id)}/customer-sms`);
+    if (thread !== customerSmsThread) return;
+    if (thread.recipient && thread.recipient !== data.recipient) {
+      resetCustomerSms(lead.id);
+      return refreshCustomerSms();
+    }
+    thread.recipient = data.recipient || "";
+    customerSmsForm.hidden = !(data.canSend && data.hasConsent);
+    customerSmsButton.disabled = thread.sending;
+    if (!data.enabled) {
+      customerSmsStatus.textContent = "La línea del negocio está pendiente de configuración.";
+      return;
+    }
+    const route = `Línea ${data.sender} · Cliente ${data.recipient}`;
+    const notice = !data.canSend ? "Envío pendiente de activación en Twilio."
+      : data.hasConsent ? "" : "El cliente debe enviar START a la línea del negocio.";
+    customerSmsStatus.textContent = `${route}${notice ? ` · ${notice}` : ""}`;
+    customerSmsHistory.innerHTML = data.messages.map((message) => {
+      const label = message.direction === "incoming" ? "Cliente" : `Negocio · ${customerSmsStatusLabels[message.status] || "Procesando"}`;
+      return `<article class="crm-conversation-card">
+        <strong>${escapeHtml(label)}</strong> <small>${escapeHtml(formatDate(message.createdAt))}</small>
+        <p>${escapeHtml(message.text).replace(/\n/g, "<br>")}</p>
+      </article>`;
+    }).join("");
+  } catch (error) {
+    if (thread !== customerSmsThread) return;
+    customerSmsStatus.textContent = error.message;
+    customerSmsForm.hidden = true;
+  } finally {
+    thread.loading = false;
+  }
+}
+
+async function sendCustomerSms(event) {
+  event.preventDefault();
+  const thread = customerSmsThread;
+  const message = customerSmsInput.value.trim();
+  if (!thread?.recipient || thread.sending || customerSmsForm.hidden || !message) return;
+  thread.requestId ||= crypto.randomUUID();
+  thread.sending = true;
+  customerSmsButton.disabled = true;
+  customerSmsInput.readOnly = true;
+  customerSmsFeedback.textContent = "Enviando…";
+  try {
+    const result = await apiRequest(`/api/metalworks-crm/leads/${encodeURIComponent(thread.leadId)}/customer-sms`, {
+      method: "POST", body: { message, recipient: thread.recipient, requestId: thread.requestId },
+    });
+    if (thread !== customerSmsThread) return;
+    customerSmsForm.reset();
+    thread.requestId = "";
+    customerSmsFeedback.textContent = result.status === "unknown"
+      ? "Twilio todavía no confirmó el envío. Consulta el historial antes de reenviar."
+      : customerSmsStatusLabels[result.status] || "Consulta el estado en el historial.";
+  } catch (error) {
+    if (thread === customerSmsThread) customerSmsFeedback.textContent = error.message;
+  } finally {
+    if (thread === customerSmsThread) {
+      thread.sending = false;
+      customerSmsInput.readOnly = false;
+      customerSmsButton.disabled = false;
+      void refreshCustomerSms();
+    }
+  }
+}
+
+function openCustomerSmsPanel() {
+  setDetailTab("conversation");
+  customerSmsPanel?.scrollIntoView({ block: "nearest" });
+}
+
+function bindCustomerSmsButtons(container, openLead) {
+  container.querySelectorAll("[data-crm-customer-sms-lead]").forEach((button) => {
+    button.addEventListener("click", async (event) => {
+      event.stopPropagation();
+      const leadId = button.dataset.crmCustomerSmsLead;
+      try {
+        await openLead(leadId);
+        if (state.leadDetail?.lead?.id === leadId) openCustomerSmsPanel();
+      } catch (error) {
+        setSystemStatus(error.message, "warning");
+      }
+    });
+  });
 }
 
 function buildEstimateSubject(snapshot) {
@@ -2476,7 +2597,7 @@ function buildAgendaCardMarkup(lead = null) {
         }
         ${
           phoneDigits
-            ? `<a href="${escapeHtml(buildSmsHref(phoneDigits))}" class="crm-card-action" data-crm-agenda-prevent>Texto</a>`
+            ? `<button type="button" class="crm-card-action" data-crm-customer-sms-lead="${escapeHtml(lead.id)}">Texto</button>`
             : ""
         }
       </div>
@@ -2665,6 +2786,7 @@ function renderAgenda(leads = [], agendaSummary = null, importantDates = [], age
       event.stopPropagation();
     });
   });
+  bindCustomerSmsButtons(agendaList, openAgendaLead);
 
   agendaList.querySelectorAll("[data-crm-agenda-open]").forEach((button) => {
     button.addEventListener("click", async (event) => {
@@ -3370,7 +3492,7 @@ function buildLeadCardMarkup(lead = {}, { action = "quote" } = {}) {
         }
         ${
           phoneDigits
-            ? `<a href="${escapeHtml(buildSmsHref(phoneDigits))}" class="crm-card-action" data-prevent-select>Texto</a>`
+            ? `<button type="button" class="crm-card-action" data-crm-customer-sms-lead="${escapeHtml(lead.id)}">Texto</button>`
             : ""
         }
         ${
@@ -3398,6 +3520,7 @@ async function openLeadWorkspace(leadId = "") {
 }
 
 function bindLeadCollectionInteractions(target, leads = [], { action = "quote" } = {}) {
+  bindCustomerSmsButtons(target, openLeadWorkspace);
   target.querySelectorAll("[data-prevent-select]").forEach((element) => {
     element.addEventListener("click", (event) => {
       event.stopPropagation();
@@ -3883,7 +4006,6 @@ function syncDetailQuickActions(lead = null) {
 
   if (textLink) {
     textLink.hidden = !hasPhone;
-    textLink.href = hasPhone ? buildSmsHref(phoneDigits) : "#";
   }
 
   if (mapLink) {
@@ -4114,6 +4236,7 @@ function renderApplicantDetail(detail = null) {
 function renderLeadDetail(detail = null) {
   const previousLeadId = state.leadDetail?.lead?.id || "";
   if ((detail?.lead?.id || "") !== previousLeadId) {
+    resetCustomerSms(detail?.lead?.id || "");
     if (documentDictation) documentDictation.value = "";
     setDocumentFeedback("");
   }
@@ -5280,6 +5403,15 @@ function bindFilters() {
 
 function bindDetailActions() {
   detailForm?.addEventListener("submit", handleSaveLead);
+  textLink?.addEventListener("click", (event) => {
+    event.preventDefault();
+    openCustomerSmsPanel();
+  });
+  customerSmsPanel?.querySelector("[data-crm-sms-refresh]")?.addEventListener("click", refreshCustomerSms);
+  customerSmsForm?.addEventListener("submit", sendCustomerSms);
+  customerSmsInput?.addEventListener("input", () => {
+    if (customerSmsThread) customerSmsThread.requestId = "";
+  });
   manualLeadForm?.addEventListener("submit", handleManualLeadCreate);
   liveChatForm?.addEventListener("submit", handleSendLiveChatReply);
   newLeadToggleButton?.addEventListener("click", handleManualLeadToggle);
