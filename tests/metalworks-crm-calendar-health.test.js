@@ -1,7 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { getGoogleCalendarHealth, resetGoogleCalendarHealthCache } from "../src/metalworks-crm.js";
+import {
+  getGoogleCalendarHealth,
+  resetGoogleCalendarHealthCache,
+  resyncMetalworksGoogleCalendar,
+  setMetalworksCalendarConnectionForTests,
+} from "../src/metalworks-crm.js";
 
 const ENV_KEYS = [
   "METALWORKS_GOOGLE_CALENDAR_ID",
@@ -83,8 +88,13 @@ test("calendar health is green when the token works, and the result is cached", 
       checks += 1;
       return "token";
     };
-    const first = await getGoogleCalendarHealth(model, { tokenCheck, now: 1_000 });
-    const second = await getGoogleCalendarHealth(model, { tokenCheck, now: 2_000 });
+    const calendarCheck = async (config, token) => {
+      assert.equal(config.calendarId, "calendar-test");
+      assert.equal(token, "token");
+      return {};
+    };
+    const first = await getGoogleCalendarHealth(model, { tokenCheck, calendarCheck, now: 1_000 });
+    const second = await getGoogleCalendarHealth(model, { tokenCheck, calendarCheck, now: 2_000 });
 
     assert.equal(first.healthy, true);
     assert.equal(first.lastError, "");
@@ -104,4 +114,68 @@ test("calendar health says not configured without calling Google", async () => {
     assert.equal(health.configured, false);
     assert.equal(health.healthy, false);
   });
+});
+
+test("calendar health is red when the account cannot open the CRM calendar", async () => {
+  resetGoogleCalendarHealthCache();
+  await withCalendarEnv(configuredEnv, async () => {
+    const health = await getGoogleCalendarHealth(fakeLeadModel(), {
+      tokenCheck: async () => "token",
+      calendarCheck: async () => {
+        throw new Error("Not Found");
+      },
+    });
+    assert.equal(health.healthy, false);
+    assert.match(health.lastError, /no puede usar el calendario del CRM: Not Found/);
+  });
+});
+
+test("a token saved from the CRM screen replaces the one in Render", async () => {
+  resetGoogleCalendarHealthCache();
+  let usedToken = "";
+  setMetalworksCalendarConnectionForTests({
+    ensureLoaded: async () => {},
+    current: () => ({ refreshToken: "from-crm", email: "calendar@example.com", connectedAt: new Date(0) }),
+  });
+  try {
+    await withCalendarEnv(configuredEnv, async () => {
+      const health = await getGoogleCalendarHealth(fakeLeadModel(), {
+        tokenCheck: async (config) => {
+          usedToken = config.refreshToken;
+          return "token";
+        },
+        calendarCheck: async () => ({}),
+      });
+      assert.equal(health.healthy, true);
+      assert.equal(health.connectedEmail, "calendar@example.com");
+    });
+  } finally {
+    setMetalworksCalendarConnectionForTests(null);
+  }
+  assert.equal(usedToken, "from-crm");
+});
+
+test("resync counts what it created, updated and removed, and only looks at events or recent dates", async () => {
+  let query = null;
+  const leads = [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }, { id: 5 }];
+  const statuses = ["created", "updated", "skipped", "ignored", "error"];
+  const result = await resyncMetalworksGoogleCalendar(
+    {
+      async find(filter) {
+        query = filter;
+        return leads;
+      },
+    },
+    {
+      now: Date.parse("2026-12-11T12:00:00Z"),
+      pauseMs: 0,
+      sync: async (lead) => {
+        const status = statuses[lead.id - 1];
+        return status === "error" ? { status, error: new Error("Bad Request") } : { status };
+      },
+    },
+  );
+  assert.deepEqual(result, { checked: 5, created: 1, updated: 1, removed: 1, ignored: 1, errors: 1, firstError: "Bad Request" });
+  assert.equal(query.$or.length, 3);
+  assert.equal(query.$or[1].nextActionAt.$gte.toISOString(), "2026-12-10T12:00:00.000Z");
 });

@@ -12,7 +12,7 @@
     <link rel="manifest" href="/metalworks-crm/crm.webmanifest" />
     <link rel="icon" href="/metalworks-crm/crm-icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/metalworks-crm/crm-icon-180.png" />
-    <link rel="stylesheet" href="/metalworks-crm/styles.css?v=20261211.1" />
+    <link rel="stylesheet" href="/metalworks-crm/styles.css?v=20261211.2" />
   </head>
   <body class="crm-app-page" data-crm-skin="executive-steel">
     <div class="crm-shell">
@@ -22,7 +22,7 @@
           <h1>Chicago Metal Works &amp; Fencing</h1>
           <p class="crm-subtitle">
             <span data-crm-updated-at>Cargando datos…</span>
-            <span class="crm-gcal-status" data-crm-gcal-status hidden></span>
+            <a class="crm-gcal-status" data-crm-gcal-status hidden></a>
           </p>
         </div>
         <div class="crm-header-actions">
@@ -39,6 +39,9 @@
               </a>
               <a class="crm-secondary-button crm-action-link" href="/metalworks-crm/job-map/">
                 Mapa de trabajos
+              </a>
+              <a class="crm-secondary-button crm-action-link" href="/api/metalworks-crm/google-calendar/connect">
+                Conectar Google Calendar
               </a>
               <!-- CRM phone access -->
               <button class="crm-secondary-button" type="button" data-crm-enable-push>
@@ -1001,7 +1004,7 @@ Customer: 60632..."
       </details>
     </div>
 
-    <script src="/metalworks-crm/app.js?v=20261211-orden"></script>
+    <script src="/metalworks-crm/app.js?v=20261211-gcal"></script>
     <script src="/metalworks-crm/api-keys.js?v=20261210.2"></script>
   </body>
 </html>
