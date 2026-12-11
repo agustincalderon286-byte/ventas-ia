@@ -1,0 +1,206 @@
+import express from "express";
+
+const webhook = "/webhooks/metalworks-crm/customer-sms";
+const publicPath = "/chicago-metalworks/texts/";
+const brand = "Chicago Metal Works & Fencing";
+const emptyTwiml = "<Response/>";
+const validSid = /^(?:SM|MM)[a-f\d]{32}$/i;
+const validRequest = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
+const statusOrder = ["sending", "accepted", "queued", "sent", "delivered"];
+const failedStatuses = ["failed", "undelivered", "canceled"];
+const customerPhone = (value) => /^\+1[2-9]\d{9}$/.test(value || "") ? value : "";
+const messageText = (value) => typeof value === "string" ? value.trim() : "";
+const canText = (contact) => Boolean(contact?.optInAt && !contact.optedOut);
+
+export function customerSmsCommand(value, providerStatus) {
+  const normalized = messageText(value).toUpperCase();
+  const reported = messageText(providerStatus).toUpperCase();
+  if (reported === "STOP" || /^(STOP|STOPALL|UNSUBSCRIBE|CANCEL|END|QUIT|REVOKE|OPTOUT)$/.test(normalized)) return "stop";
+  if (reported === "START" || /^(START|UNSTOP)$/.test(normalized)) return "start";
+  if (reported === "HELP" || /^(HELP|INFO)$/.test(normalized)) return "help";
+  return "message";
+}
+
+function smsConfig(env) {
+  const phone = customerPhone(env.CMWF_CUSTOMER_SMS_PHONE);
+  const accountSid = env.CMWF_MESSAGES_TWILIO_ACCOUNT_SID?.trim() || "";
+  const authToken = env.CMWF_MESSAGES_TWILIO_AUTH_TOKEN?.trim() || "";
+  const serviceSid = env.CMWF_CUSTOMER_SMS_SERVICE_SID?.trim() || "";
+  if (!phone || phone === env.CMWF_MESSAGES_PHONE?.trim() || !/^AC[a-f\d]{32}$/i.test(accountSid) || authToken.length < 16) return null;
+  if (serviceSid && serviceSid === env.CMWF_MESSAGES_TWILIO_MESSAGING_SERVICE_SID?.trim()) return null;
+  return { phone, accountSid, authToken, serviceSid, canSend: /^MG[a-f\d]{32}$/i.test(serviceSid) && env.CMWF_CUSTOMER_SMS_SEND_ENABLED === "1" };
+}
+
+function statusUpdateFilter(status) {
+  const rank = statusOrder.indexOf(status);
+  if (rank !== -1) return statusOrder.slice(0, rank + 1).concat("unknown");
+  return failedStatuses.includes(status) ? statusOrder.slice(0, -1).concat("unknown", status) : [];
+}
+
+function defineModels(mongoose) {
+  const contact = new mongoose.Schema({
+    _id: String, optedOut: Boolean, lastInboundAt: Date, optInAt: Date,
+  }, { versionKey: false });
+  const message = new mongoose.Schema({
+    _id: String, phone: String, direction: String, text: String, actor: String,
+    status: String, twilioSid: String, createdAt: Date,
+  }, { versionKey: false });
+  message.index({ phone: 1, createdAt: -1 });
+  return {
+    contacts: mongoose.models.MetalworksCustomerSmsContact || mongoose.model("MetalworksCustomerSmsContact", contact),
+    messages: mongoose.models.MetalworksCustomerSmsMessage || mongoose.model("MetalworksCustomerSmsMessage", message),
+  };
+}
+
+function publicSmsPage(phone) {
+  const display = phone.replace(/^\+1(\d{3})(\d{3})(\d{4})$/, "($1) $2-$3");
+  const site = "https://www.chicagometalworksandfencing.com";
+  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Customer texts | Chicago Metal Works &amp; Fencing</title><style>body{font-family:system-ui,sans-serif;color:#172b46;margin:0;padding:2rem 1.25rem;line-height:1.5}main{max-width:40rem;margin:auto}a{color:#204e9a}</style><body><main>
+<h1>Text Chicago Metal Works &amp; Fencing</h1>
+<p>Text START to <a href="sms:${phone}">${display}</a> to agree to receive customer care texts from Chicago Metal Works &amp; Fencing about your estimate, scheduling, or project. After that, text us your question or project details.</p>
+<p>Message frequency varies. Message and data rates may apply. Reply STOP to opt out and HELP for help. Consent is not a condition of purchase.</p>
+<p>For help, email <a href="mailto:info@cmwnf.com">info@cmwnf.com</a>. <a href="${site}/privacy.html">Privacy Policy</a> · <a href="${site}/terms.html">Terms of Service</a></p>
+<h2 lang="es">Atención por texto en español</h2>
+<p lang="es">Envía START al ${display} para aceptar mensajes sobre tu estimado, tus citas o tu proyecto. La frecuencia varía. Pueden aplicarse tarifas de mensajes y datos. Responde STOP para cancelar o HELP para ayuda. Tu consentimiento no es un requisito de compra.</p>
+</main></body></html>`;
+}
+
+export function registerMetalworksCustomerSms(app, {
+  mongoose, leads, requireAuth, validate, findOpenLead, env = process.env, fetchImpl = fetch,
+}) {
+  const config = smsConfig(env);
+  const { contacts, messages } = defineModels(mongoose);
+  const parseForm = express.urlencoded({ extended: false, limit: "16kb" });
+  const leadPath = "/api/metalworks-crm/leads/:leadId/customer-sms";
+  const error = (res, status, message) => res.status(status).json({ error: message });
+  const empty = (res) => res.type("text/xml").send(emptyTwiml);
+
+  app.get(publicPath, (_req, res) => config ? res.type("html").send(publicSmsPage(config.phone)) : res.sendStatus(404));
+
+  function signed(req) {
+    return config && req.body?.AccountSid === config.accountSid && validate(req, config.authToken);
+  }
+
+  app.post(webhook, parseForm, async (req, res) => {
+    const body = req.body || {};
+    if (!signed(req) || body.To !== config.phone) return res.sendStatus(403);
+    const phone = customerPhone(body.From);
+    const sid = body.MessageSid || body.SmsSid;
+    if (!phone || typeof sid !== "string" || !validSid.test(sid) || phone === config.phone) return res.sendStatus(400);
+    const command = customerSmsCommand(body.Body, body.OptOutType);
+    if (command === "help") return empty(res);
+    const text = messageText(body.Body).slice(0, 1600) || (Number(body.NumMedia) > 0 ? "El cliente envió un archivo por MMS." : "");
+    if (!text && command === "message") return empty(res);
+    const now = new Date();
+    try {
+      await mongoose.connection.transaction(async (session) => {
+        await messages.create([{ _id: sid, phone, text, direction: "incoming", status: "received", createdAt: now }], { session });
+        const flags = command === "stop" ? { optedOut: true } : command === "start" ? { optedOut: false, optInAt: now } : {};
+        await contacts.updateOne({ _id: phone }, { $set: { ...flags, lastInboundAt: now } }, { upsert: true, session });
+        if (command === "stop") return;
+        const lead = await findOpenLead(phone, now, session);
+        const activity = { updatedAt: now, lastContactAt: now, lastUserMessage: text };
+        if (lead) {
+          await leads.updateOne({ _id: lead._id }, { $set: activity }, { session });
+        } else {
+          await leads.create([{
+            fullName: `SMS ${phone}`, phone: phone.slice(2), phoneDisplay: phone, sourceType: "customer_sms",
+            sourceExternalSystem: "twilio_customer_sms", status: "new", details: text, ...activity,
+          }], { session });
+        }
+      });
+      return empty(res);
+    } catch (err) {
+      if (err?.code === 11000 && await messages.exists({ _id: sid, phone })) return empty(res);
+      console.error("[metalworks-customer-sms] Incoming message could not be saved", { code: err?.code });
+      return res.sendStatus(503);
+    }
+  });
+
+  app.post(`${webhook}/status/:id`, parseForm, async (req, res) => {
+    if (!signed(req) || !validRequest.test(req.params.id)) return res.sendStatus(403);
+    const { MessageSid, MessageStatus, ErrorCode } = req.body;
+    const phone = customerPhone(req.body.To);
+    if (!phone || req.body.From !== config.phone || !validSid.test(MessageSid || "")) return res.sendStatus(400);
+    const earlier = statusUpdateFilter(MessageStatus);
+    if (!earlier.length) return res.sendStatus(204);
+    const changed = await messages.updateOne({
+      _id: req.params.id, phone, direction: "outgoing", status: { $in: earlier },
+      $or: [{ twilioSid: MessageSid }, { twilioSid: { $exists: false } }],
+    }, { $set: { status: MessageStatus, twilioSid: MessageSid } });
+    if (changed.matchedCount && String(ErrorCode) === "21610") {
+      await contacts.updateOne({ _id: phone }, { $set: { optedOut: true } }, { upsert: true });
+    }
+    return res.sendStatus(204);
+  });
+
+  async function leadPhone(req, res) {
+    if (!mongoose.Types.ObjectId.isValid(req.params.leadId)) { error(res, 400, "Lead inválido."); return ""; }
+    const lead = await leads.findById(req.params.leadId).select("phone phoneDisplay status").lean();
+    if (!lead) { error(res, 404, "No encontré el lead."); return ""; }
+    const digits = String(lead.phone || lead.phoneDisplay || "").replace(/\D/g, "");
+    const phone = lead.status !== "archived" ? customerPhone(digits.length === 10 ? `+1${digits}` : `+${digits}`) : "";
+    if (!phone || phone === config.phone) { error(res, 400, "La ficha activa necesita un teléfono de cliente de Estados Unidos."); return ""; }
+    return phone;
+  }
+
+  app.get(leadPath, async (req, res) => {
+    if (!await requireAuth(req, res)) return;
+    if (!config) return res.json({ enabled: false });
+    const phone = await leadPhone(req, res);
+    if (!phone) return;
+    const [contact, items] = await Promise.all([
+      contacts.findById(phone).lean(),
+      messages.find({ phone }).select("direction text status createdAt").sort({ createdAt: -1, _id: -1 }).limit(60).lean(),
+    ]);
+    return res.json({ enabled: true, sender: config.phone, recipient: phone, canSend: config.canSend,
+      hasConsent: canText(contact), optedOut: Boolean(contact?.optedOut), messages: items.reverse() });
+  });
+
+  app.post(leadPath, async (req, res) => {
+    const auth = await requireAuth(req, res);
+    if (!auth) return;
+    if (!config?.canSend) return error(res, 503, "El envío de SMS espera la activación de la campaña de Twilio.");
+    const phone = await leadPhone(req, res);
+    if (!phone) return;
+    if (req.body?.recipient !== phone) return error(res, 409, "Cambió el teléfono del cliente. Abre la ficha y revísalo antes de enviar.");
+    const id = req.body?.requestId;
+    const text = messageText(req.body?.message);
+    if (typeof id !== "string" || !validRequest.test(id) || !text || text.length > 1450) return error(res, 400, "Escribe entre 1 y 1450 caracteres para el SMS.");
+    const contact = await contacts.findById(phone).lean();
+    if (!canText(contact)) return error(res, 409, "El cliente debe enviar START a la línea del negocio para autorizar los SMS.");
+    const track = { _id: id, phone, direction: "outgoing", text, actor: auth.email };
+    try {
+      await messages.create({ ...track, status: "sending", createdAt: new Date() });
+    } catch (err) {
+      if (err?.code !== 11000) throw err;
+      const prior = await messages.findOne(track).select("status").lean();
+      return prior ? res.json({ status: prior.status }) : error(res, 409, "No pude validar la referencia del SMS.");
+    }
+
+    const body = new URLSearchParams({ From: config.phone, To: phone, MessagingServiceSid: config.serviceSid,
+      Body: `${brand}: ${text}\nReply STOP to opt out.`,
+      StatusCallback: `https://totalelitecoaching.com${webhook}/status/${id}`,
+    });
+    let response;
+    try {
+      response = await fetchImpl(`https://api.twilio.com/2010-04-01/Accounts/${config.accountSid}/Messages.json`, {
+        method: "POST", body, redirect: "error", signal: AbortSignal.timeout(12000),
+        headers: { Authorization: `Basic ${Buffer.from(`${config.accountSid}:${config.authToken}`).toString("base64")}` },
+      });
+    } catch {
+      await messages.updateOne({ _id: id, status: "sending" }, { $set: { status: "unknown" } });
+      return res.json({ status: "unknown" });
+    }
+    const result = await response.json().catch(() => ({}));
+    if (response.ok && validSid.test(result.sid || "")) {
+      await messages.updateOne({ _id: id, status: { $in: ["sending", "unknown"] } }, { $set: { twilioSid: result.sid, status: "accepted" } });
+      return res.json({ status: "accepted" });
+    }
+    const status = response.status >= 400 && response.status < 500 ? "failed" : "unknown";
+    await messages.updateOne({ _id: id, status: "sending" }, { $set: { status } });
+    if (Number(result.code) === 21610) await contacts.updateOne({ _id: phone }, { $set: { optedOut: true } });
+    if (status === "failed") return error(res, 502, "Twilio rechazó el SMS. Revisa el estado de la línea o del destinatario.");
+    return res.json({ status });
+  });
+}

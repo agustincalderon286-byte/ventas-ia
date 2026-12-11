@@ -730,6 +730,23 @@ Customer: 60632..."
             </section>
 
             <section class="crm-detail-view" data-crm-detail-view="conversation" hidden>
+              <section class="crm-composer-card crm-live-chat-panel" data-crm-customer-sms>
+                <div class="crm-composer-head">
+                  <div>
+                    <h3>SMS del negocio</h3>
+                    <p data-crm-sms-status role="status"></p>
+                  </div>
+                  <button type="button" class="crm-secondary-button" data-crm-sms-refresh>Actualizar</button>
+                </div>
+                <div class="crm-conversation-thread" data-crm-sms-history></div>
+                <form class="crm-live-chat-form" data-crm-sms-form hidden>
+                  <label>Mensaje<textarea name="message" rows="3" maxlength="1450" required></textarea></label>
+                  <div class="crm-form-actions">
+                    <button type="submit" class="crm-primary-button">Enviar SMS</button>
+                  </div>
+                </form>
+                <p class="crm-form-result" data-crm-sms-feedback role="status"></p>
+              </section>
               <div class="crm-panel-head tight">
                 <h3>Conversacion completa</h3>
                 <p data-crm-conversation-summary>Sin transcript guardado.</p>
@@ -1001,7 +1018,7 @@ Customer: 60632..."
       </details>
     </div>
 
-    <script src="/metalworks-crm/app.js?v=20261211-orden"></script>
+    <script src="/metalworks-crm/app.js?v=20261211-customer-sms"></script>
     <script src="/metalworks-crm/api-keys.js?v=20261210.2"></script>
   </body>
 </html>
