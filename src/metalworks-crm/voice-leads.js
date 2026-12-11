@@ -13,6 +13,11 @@ const requestedFields = {
   detalles: "details",
   "proximo paso": "next_action",
 };
+const spokenStatuses = {
+  nuevo: "new", nueva: "new", contactado: "contacted", contactada: "contacted",
+  cotizado: "quoted", cotizada: "quoted", agendado: "booked", agendada: "booked",
+  ganado: "won", ganada: "won", perdido: "lost", perdida: "lost",
+};
 
 export const foldSpeech = (value) => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
   .replace(/[¿?¡!,.;:]/g, " ").trim().replace(/\s+/g, " ");
@@ -45,12 +50,31 @@ export function voiceEditSummary(lines) {
   }).join(". ");
 }
 
+function namedLeadQuery(message) {
+  const phrase = message.normalize("NFC").trim()
+    .replace(/^[¿¡]+|[?!.]+$/g, "").replace(/,?\s+por favor$/iu, "").trim();
+  const query = /^(?:(?:me )?puedes (?:a )?|quiero )?(?:revisar?|buscar?|consultar?|ver|abrir|abre) (?:el |al )?(lead|lid|link|cliente|prospecto) (?:de |a )?(.+)$/iu.exec(phrase);
+  const details = /^(?:quiero (?:ver|saber|revisar)|dame|dime|pásame|muéstrame) (?:(?:el|la|los|las) )?(informaci[oó]n|datos|ficha|tel[eé]fono|correo|direcci[oó]n|trabajo|estado|notas?|detalles?|pr[oó]ximo paso) de (.+)$/iu.exec(phrase);
+  const name = (query?.[2] || details?.[2] || "").trim();
+  if (!/^[\p{L}]+(?:[’'-][\p{L}]+)*(?: [\p{L}]+(?:[’'-][\p{L}]+)*){0,4}$/u.test(name) ||
+      /^(?:el|ella|ese|esa|del|de|la|que|hoy|cliente|lid|link|lead|prospecto|todos|todas)\b/.test(foldSpeech(name)) ||
+      (query?.[1].toLowerCase() === "link" && !name.includes(" "))) return null;
+  return { action: "find", target: name, field: details ? requestedFields[foldSpeech(details[1])] || "summary" : "summary" };
+}
+
 export function voiceFollowup(message) {
-  const words = foldSpeech(message).replace(/^(?:ok|okay|okey|bueno|perfecto) /, "");
+  const words = foldSpeech(message).replace(/^(?:ok|okay|okey|bueno|perfecto) /, "").replace(/ por favor$/, "");
   if (/^(?:que|cuales) (?:leads?|solicitudes|prospectos) (?:entraron|llegaron) hoy$/.test(words)) {
     return { action: "list", period: "today" };
   }
-  const question = /^(?:(?:dame|dime|pasame|muestrame|leeme|quiero saber) )?(?:(?:la|el|los|las|su) )?(informacion|datos|ficha|telefono|correo|direccion|trabajo|estado|notas?|detalles?|proximo paso)(?: (?:de |sobre )?(.+))?$/.exec(words);
+  if (/^(?:si )?(?:dime|dame los datos|dame la informacion|continua|sigue)$/.test(words)) {
+    return { action: "find", target: "@selected", field: "summary" };
+  }
+  const change = /^(?:(?:me )?puedes )?(?:marcar?(?:lo|la)?|pon(?:er)?(?:lo|la)?|cambiar?(?:lo|la)?) (?:(?:como|a|en) )?([a-z]+)$/.exec(words);
+  if (change && Object.hasOwn(spokenStatuses, change[1])) {
+    return { action: "update", target: "@selected", changes: { status: spokenStatuses[change[1]] } };
+  }
+  const question = /^(?:(?:dame|dime|pasame|muestrame|leeme|quiero (?:saber|ver)) )?(?:(?:la|el|los|las|su) )?(informacion|datos|ficha|telefono|correo|direccion|trabajo|estado|notas?|detalles?|proximo paso)(?: (?:de |sobre )?(.+))?$/.exec(words);
   const reference = (question?.[2] || (question ? "" : words)).replace(/^(?:hablame|dime) (?:de |sobre )/, "");
   const index = /^(?:(?:el|la|del) )?(primero|primer lead|primera|segundo|segunda|tercero|tercer lead|tercera|cuarto|cuarta|opcion uno|opcion dos|opcion tres|opcion cuatro)$/.exec(reference);
   let target;
@@ -63,7 +87,7 @@ export function voiceFollowup(message) {
     /^(?:el|ella|de el|de ella|ese|esa|ese lead|el lead|ese cliente|el cliente|esa solicitud|ese mismo|el mismo|la misma)$/.test(reference)) {
     target = "@selected";
   }
-  return target ? { action: "find", target, field: requestedFields[question?.[1]] || "summary" } : null;
+  return target ? { action: "find", target, field: requestedFields[question?.[1]] || "summary" } : namedLeadQuery(message);
 }
 
 export function voiceLeadList(leads, { today = false, choose = false, more = false } = {}) {
