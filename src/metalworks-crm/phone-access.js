@@ -102,22 +102,20 @@ export function registerMetalworksPhoneAccess(app, { phone, config, access, requ
 
   app.get(PHONE_ACCESS_PATH, (req, res) => screen(req, res, (_binding, csrf) => {
     res.type("html").send(layout("Asistente de Chicago", `
-      <p>Usa el celular autorizado de tu cuenta. Cada código vence en cinco minutos.</p>
-      <form method="post" action="${PHONE_ACCESS_PATH}"><input type="hidden" name="csrf" value="${csrf}">
-      ${smsAvailable ? `<button name="kind" value="sms">Código para SMS</button> <a href="${SMS_INFO_PATH}">Condiciones del SMS</a>` : ""}
-      ${voiceAvailable ? '<button name="kind" value="call">Código para una llamada</button>' : ""}</form>
+      ${voiceAvailable ? `<p>Llama al <a href="tel:${phone}">${phone}</a> desde el celular autorizado de tu cuenta para hablar con el asistente.</p>` : ""}
+      ${smsAvailable ? `<form method="post" action="${PHONE_ACCESS_PATH}">
+        <input type="hidden" name="csrf" value="${csrf}">
+        <button name="kind" value="sms">Código para SMS</button> <a href="${SMS_INFO_PATH}">Condiciones del SMS</a>
+      </form>` : ""}
       <p><a href="${root}">Volver al CRM</a></p>`));
   }));
 
   app.post(PHONE_ACCESS_PATH, form, (req, res) => screen(req, res, async (binding, csrf) => {
     const supplied = typeof req.body?.csrf === "string" ? req.body.csrf : "";
     if (!/^[0-9a-f]{64}$/.test(supplied) || !timingSafeEqual(Buffer.from(supplied), Buffer.from(csrf))) return res.sendStatus(403);
-    const kind = req.body.kind;
-    if (!((kind === "sms" && smsAvailable) || (kind === "call" && voiceAvailable))) return res.sendStatus(400);
-    const code = await access.issue(kind, binding.grant);
-    const instructions = kind === "call"
-      ? `<p>Llama al <a href="tel:${phone}">${phone}</a> y marca el código con el teclado.</p>`
-      : `<p>Desde tu celular autorizado, manda <strong>ACTIVAR ${code}</strong> por SMS al <a href="sms:${phone}">${phone}</a>. <a href="${SMS_INFO_PATH}">Ver condiciones</a>.</p>`;
+    if (req.body.kind !== "sms" || !smsAvailable) return res.sendStatus(400);
+    const code = await access.issue("sms", binding.grant);
+    const instructions = `<p>Desde tu celular autorizado, manda <strong>ACTIVAR ${code}</strong> por SMS al <a href="sms:${phone}">${phone}</a>. <a href="${SMS_INFO_PATH}">Ver condiciones</a>.</p>`;
     res.type("html").send(layout("Tu código temporal", `<p><strong>${code}</strong></p>${instructions}<p>Vence en cinco minutos y se puede usar una vez.</p><p><a href="${root}">Volver al CRM</a></p>`));
   }));
 }
