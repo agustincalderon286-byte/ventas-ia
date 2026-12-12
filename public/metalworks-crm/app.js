@@ -1183,8 +1183,11 @@ async function loadPushConfig({ silent = false } = {}) {
     syncPushControls();
     return state.pushConfig;
   } catch (error) {
-    if (!silent) {
-      setPushFeedback(error.message || "I could not load the alert settings.", "error");
+    // A browser that cannot install the alert worker should not fill the screen with its English error.
+    if (!silent && error?.status) {
+      setPushFeedback(error.message || "No pude cargar las alertas.", "error");
+    } else {
+      console.warn("[metalworks-crm] Alerts unavailable on this device", error?.message || error);
     }
     syncPushControls();
     return null;
@@ -2092,7 +2095,13 @@ function renderPhoneThreadItem(kind, item) {
   if (kind === "call") {
     const answered = item.status === "completed";
     const duration = formatCallDuration(item.duration);
-    const title = `${answered ? "Llamada contestada" : "Llamada sin conectar"}${duration ? ` · ${duration}` : ""}`;
+    const outbound = item.direction === "outbound";
+    const ringing = ["calling", "connecting"].includes(item.status);
+    const label = outbound
+      ? answered ? `Llamada a cliente${item.staffName ? ` · ${item.staffName}` : ""}`
+        : ringing ? "Llamando…" : "Llamada a cliente sin contestar"
+      : answered ? "Llamada contestada" : "Llamada sin conectar";
+    const title = `${label}${duration ? ` · ${duration}` : ""}`;
     const summary = item.summary || (item.processingFailed ? "La transcripción quedó pendiente de revisión."
       : item.recording ? "Preparando el resumen de la llamada…" : "");
     const audioUrl = `/api/metalworks-crm/leads/${encodeURIComponent(state.leadDetail?.lead?.id || "")}/customer-calls/${encodeURIComponent(item.id)}/audio`;
@@ -2131,7 +2140,9 @@ function renderPhoneThread() {
     (customerSmsThread.messages || []).forEach((item) => items.push({ kind: "sms", item }));
   }
   if (customerCallsCache.leadId === lead.id) {
-    customerCallsCache.calls.forEach((item) => items.push({ kind: "call", item }));
+    // A call the staff member never picked up never reached the customer.
+    customerCallsCache.calls.filter((item) => !String(item.status || "").startsWith("staff-"))
+      .forEach((item) => items.push({ kind: "call", item }));
   }
   (state.leadDetail?.activity || []).forEach((item) => {
     if (item?.meta?.via === "api") items.push({ kind: "agent", item });
@@ -2157,6 +2168,97 @@ function renderPhoneThread() {
   customerSmsHistory.innerHTML = html;
   if (!sameLead || nearBottom) customerSmsHistory.scrollTop = customerSmsHistory.scrollHeight;
 }
+
+// Llamar rings the staff member's own cell from the business line, then connects the customer,
+// so customers always see (708) 340-6162 and the call lands in the thread with its summary.
+const CALL_STAFF_OPTIONS = [
+  { key: "agustin", name: "Agustín", phone: "(773) 798-4107" },
+  { key: "rigoberto", name: "Rigoberto", phone: "(708) 731-6762" },
+  { key: "daniel", name: "Daniel", phone: "(312) 848-7671" },
+];
+const CALL_STAFF_STORAGE_KEY = "cmwf-call-staff";
+let callToastTimer = 0;
+
+function getSavedCallStaff() {
+  try {
+    const key = localStorage.getItem(CALL_STAFF_STORAGE_KEY) || "";
+    return CALL_STAFF_OPTIONS.some((option) => option.key === key) ? key : "";
+  } catch {
+    return "";
+  }
+}
+
+function pickCallStaff() {
+  return new Promise((resolve) => {
+    const dialog = document.createElement("dialog");
+    dialog.className = "crm-call-sheet";
+    const saved = getSavedCallStaff();
+    dialog.innerHTML = `<form method="dialog">
+      <h3>¿A qué celular te llamamos?</h3>
+      <p>Al tocar Llamar, la línea del negocio te llama primero. Contestas, oprimes cualquier número y marca al cliente desde el (708) 340-6162. Se guarda en este aparato.</p>
+      ${CALL_STAFF_OPTIONS.map((option) => `<button type="submit" value="${option.key}" class="crm-call-sheet-option${option.key === saved ? " is-active" : ""}">
+        <strong>${escapeHtml(option.name)}</strong><span>${escapeHtml(option.phone)}</span></button>`).join("")}
+      <button type="submit" value="" class="crm-call-sheet-cancel">Cancelar</button>
+    </form>`;
+    dialog.addEventListener("close", () => {
+      const key = dialog.returnValue;
+      dialog.remove();
+      if (key) {
+        try { localStorage.setItem(CALL_STAFF_STORAGE_KEY, key); } catch { /* Ask again next time. */ }
+      }
+      resolve(CALL_STAFF_OPTIONS.some((option) => option.key === key) ? key : "");
+    });
+    document.body.appendChild(dialog);
+    dialog.showModal();
+  });
+}
+
+function showCallToast(message, tone = "") {
+  let toast = document.querySelector("[data-crm-call-toast]");
+  if (!toast) {
+    toast = document.createElement("p");
+    toast.className = "crm-call-toast";
+    toast.dataset.crmCallToast = "";
+    toast.setAttribute("role", "status");
+    document.body.appendChild(toast);
+  }
+  toast.textContent = message;
+  toast.dataset.tone = tone;
+  toast.hidden = false;
+  clearTimeout(callToastTimer);
+  callToastTimer = setTimeout(() => { toast.hidden = true; }, tone === "error" ? 9000 : 12000);
+}
+
+async function startBusinessCall(leadId) {
+  const staff = getSavedCallStaff() || await pickCallStaff();
+  if (!staff) return;
+  showCallToast("Pidiendo la llamada…");
+  try {
+    const result = await apiRequest(`/api/metalworks-crm/leads/${encodeURIComponent(leadId)}/customer-calls/outbound`, {
+      method: "POST",
+      body: { staff },
+    });
+    showCallToast(`Te estamos llamando, ${result.staffName}. Contesta y oprime cualquier número para conectar al cliente.`, "success");
+    if (state.leadDetail?.lead?.id === leadId) setTimeout(() => refreshCustomerCalls(), 5000);
+  } catch (error) {
+    showCallToast(error.message || "No se pudo hacer la llamada.", "error");
+  }
+}
+
+document.addEventListener("click", (event) => {
+  const trigger = event.target.closest?.("[data-crm-business-call]");
+  if (!trigger?.dataset.crmBusinessCall) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (trigger.classList.contains("is-disabled")) return;
+  startBusinessCall(trigger.dataset.crmBusinessCall);
+}, true);
+
+document.querySelector("[data-crm-call-staff-change]")?.addEventListener("click", async () => {
+  const key = await pickCallStaff();
+  const option = CALL_STAFF_OPTIONS.find((item) => item.key === key);
+  if (option) showCallToast(`Listo: Llamar te marcará a ti, ${option.name}, al ${option.phone}.`, "success");
+});
 
 async function refreshCustomerCalls() {
   const lead = state.leadDetail?.lead;
@@ -2813,7 +2915,7 @@ function buildAgendaCardMarkup(lead = null) {
         </button>
         ${
           phoneDigits
-            ? `<a href="${escapeHtml(buildTelHref(phoneDigits))}" class="crm-card-action" data-crm-agenda-prevent>Llamar</a>`
+            ? `<a href="${escapeHtml(buildTelHref(phoneDigits))}" class="crm-card-action" data-crm-agenda-prevent data-crm-business-call="${escapeHtml(lead.id)}">Llamar</a>`
             : ""
         }
         ${
@@ -4338,6 +4440,7 @@ function renderContactCard(lead = null, assets = []) {
     element.classList.toggle("is-disabled", !action.enabled);
     element.setAttribute("aria-disabled", action.enabled ? "false" : "true");
     if (element.tagName === "A") element.setAttribute("href", action.enabled ? action.href : "#");
+    if (element.dataset.crmContactQuick === "call") element.dataset.crmBusinessCall = action.enabled ? lead.id : "";
   });
 
   const visible = new Set(getVisibleContactFields());
@@ -4413,6 +4516,7 @@ function syncDetailQuickActions(lead = null) {
   if (callLink) {
     callLink.hidden = !hasPhone;
     callLink.href = hasPhone ? buildTelHref(phoneDigits) : "#";
+    callLink.dataset.crmBusinessCall = hasPhone ? lead.id : "";
   }
 
   if (textLink) {

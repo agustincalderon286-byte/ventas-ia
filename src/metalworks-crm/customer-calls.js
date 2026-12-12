@@ -23,7 +23,24 @@ const recordingPattern = /^RE[a-f0-9]{32}$/i;
 const usPhone = (value) => typeof value === "string" && /^\+1[2-9]\d{9}$/.test(value);
 const xml = (response, body) => response.type("text/xml").send(`<Response>${body}</Response>`);
 const play = (name) => `<Play>${origin}${noticePath}/${name}.wav</Play>`;
+const say = (text) => `<Say language="es-MX" voice="Polly.Mia">${escapeXml(text)}</Say>`;
+const escapeXml = (value) => String(value).replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 const splitLimit = 24 * 1024 * 1024;
+
+// Who the business line can ring first when someone taps Llamar in the CRM.
+// Only these phones can be called this way, so the button cannot dial anyone else.
+export const CALL_STAFF = Object.freeze({
+  agustin: { name: "Agustín", phone: "+17737984107" },
+  rigoberto: { name: "Rigoberto", phone: "+17087316762" },
+  daniel: { name: "Daniel", phone: "+13128487671" },
+});
+
+export function normalizeCustomerPhone(value) {
+  let digits = String(value || "").replace(/\D/g, "");
+  if (digits.length === 11 && digits.startsWith("1")) digits = digits.slice(1);
+  const phone = `+1${digits}`;
+  return digits.length === 10 && usPhone(phone) ? phone : "";
+}
 const maxRecordingBytes = 64 * 1024 * 1024;
 
 async function readRecording(response) {
@@ -55,6 +72,8 @@ function getCallModel(mongoose) {
     callStatus: String, duration: Number, recordingSid: String, recordingStatus: String,
     recordingRequestedAt: Date, queuedAt: Date, retryAt: Date, attempts: Number, workerId: String,
     transcript: String, summary: String, processedAt: Date, processingFailed: Boolean,
+    direction: String, staffKey: String, staffName: String, staffPhone: String, startedBy: String,
+    staffAnsweredAt: Date,
   }, { versionKey: false });
   schema.index({ leadId: 1, createdAt: -1 });
   schema.index({ recordingStatus: 1, retryAt: 1 });
@@ -136,6 +155,11 @@ export function registerMetalworksCustomerCalls(app, {
       _id: id, noticeCompletedAt: { $exists: true }, recordingRequestedAt: { $exists: false },
     }, { $set: { staffNoticeCompletedAt: new Date(), staffCallSid: req.body.CallSid, recordingRequestedAt: new Date() } });
     if (!call) return xml(res, "");
+    await startRecording(id);
+    return xml(res, "");
+  });
+
+  async function startRecording(id) {
     try {
       const result = await twilio(`/Calls/${id}/Recordings.json`, {
         method: "POST", redirect: "error", signal: AbortSignal.timeout(3500),
@@ -153,7 +177,124 @@ export function registerMetalworksCustomerCalls(app, {
       // Connect the customer even when the provider cannot confirm recording.
       console.warn("[metalworks-customer-calls] Recording start was not confirmed");
     }
+  }
+
+  // Calls from the CRM: the business line rings the person who tapped Llamar, and once they
+  // press a key it dials the customer from the business number. The customer hears the same
+  // recording notice as inbound callers before anyone talks, and recording starts after it.
+  const staffByPhone = new Map(Object.entries(CALL_STAFF).map(([key, item]) => [item.phone, { key, ...item }]));
+  const outboundLeg = (req) => signed(req) && req.body.From === config.phone && staffByPhone.has(req.body.To) &&
+    callPattern.test(req.body.CallSid || "");
+  const findOutbound = (sid) => calls.findOne({ _id: sid, direction: "outbound" }).lean();
+
+  app.post(`${apiRoot}/:leadId/customer-calls/outbound`, async (req, res) => {
+    const user = await requireAuth(req, res);
+    if (!user) return;
+    res.set("Cache-Control", "private, no-store");
+    if (!config) return res.status(503).json({ error: "Las llamadas por la línea del negocio no están listas." });
+    if (!mongoose.Types.ObjectId.isValid(req.params.leadId)) return res.sendStatus(400);
+    const staff = CALL_STAFF[req.body?.staff];
+    if (!staff) return res.status(400).json({ error: "Elige a quién llamamos primero." });
+    const lead = await leads.findById(req.params.leadId).select("phone phoneDisplay fullName").lean();
+    const customer = normalizeCustomerPhone(lead?.phoneDisplay) || normalizeCustomerPhone(lead?.phone);
+    if (!customer) return res.status(409).json({ error: "Este cliente no tiene un teléfono válido." });
+    if (customer === staff.phone || customer === config.phone) {
+      return res.status(409).json({ error: "Ese número es de la empresa, no de un cliente." });
+    }
+    const since = new Date(Date.now() - 30_000);
+    if (await calls.findOne({ direction: "outbound", staffPhone: staff.phone, createdAt: { $gt: since } }).lean()) {
+      return res.status(429).json({ error: "Ya te estamos llamando. Contesta tu celular." });
+    }
+    let created;
+    try {
+      const response = await twilio("/Calls.json", {
+        method: "POST", redirect: "error",
+        body: new URLSearchParams({
+          To: staff.phone, From: config.phone, Url: link("outbound/answer"), Method: "POST", Timeout: "25",
+          StatusCallback: link("outbound/status"), StatusCallbackMethod: "POST", StatusCallbackEvent: "completed",
+        }),
+      });
+      created = response.ok ? await response.json() : null;
+    } catch {
+      created = null;
+    }
+    if (!callPattern.test(created?.sid || "")) {
+      console.warn("[metalworks-customer-calls] Twilio did not start the outbound call");
+      return res.status(502).json({ error: "Twilio no pudo hacer la llamada. Intenta otra vez." });
+    }
+    await calls.updateOne({ _id: created.sid }, { $setOnInsert: {
+      createdAt: new Date(), direction: "outbound", leadId: req.params.leadId, phone: customer,
+      staffKey: req.body.staff, staffName: staff.name, staffPhone: staff.phone,
+      startedBy: String(user.email || ""), callStatus: "calling",
+    } }, { upsert: true });
+    return res.json({ ok: true, staffName: staff.name });
+  });
+
+  app.post(`${root}/outbound/answer`, async (req, res) => {
+    if (!outboundLeg(req)) return res.sendStatus(403);
+    const call = await findOutbound(req.body.CallSid);
+    const lead = call?.leadId && await leads.findById(call.leadId).select("fullName").lean();
+    const name = String(lead?.fullName || "").replace(/^Caller \+\d+$/, "").trim().slice(0, 60);
+    return xml(res, `<Gather input="dtmf" numDigits="1" timeout="8" action="${link("outbound/connect")}" method="POST">${
+      say(`Llamada de Chicago Metal Works${name ? ` para ${name}` : " para un cliente"}. La llamada se grabará. Oprime cualquier número para conectar.`)
+    }</Gather>${say("No se conectó la llamada.")}`);
+  });
+
+  app.post(`${root}/outbound/connect`, async (req, res) => {
+    if (!outboundLeg(req)) return res.sendStatus(403);
+    const sid = req.body.CallSid;
+    const call = await calls.findOneAndUpdate({ _id: sid, direction: "outbound", callStatus: "calling" }, {
+      $set: { callStatus: "connecting", staffAnsweredAt: new Date() },
+    });
+    if (!call || !usPhone(call.phone)) return xml(res, say("No se pudo conectar la llamada."));
+    return xml(res, `<Dial callerId="${config.phone}" timeout="30" action="${link("outbound/ended")}" method="POST"><Number url="${link(`outbound/customer/${sid}`)}" method="POST">${call.phone}</Number></Dial>`);
+  });
+
+  app.post(`${root}/outbound/customer/:sid`, async (req, res) => {
+    if (!signed(req) || req.body.From !== config.phone || !callPattern.test(req.params.sid) ||
+      !callPattern.test(req.body.CallSid || "")) return res.sendStatus(403);
+    const call = await findOutbound(req.params.sid);
+    if (!call || req.body.To !== call.phone) return res.sendStatus(403);
+    return xml(res, `${play("caller-short")}<Gather input="dtmf" numDigits="1" timeout="1" actionOnEmptyResult="true" action="${link(`outbound/record/${req.params.sid}`)}" method="POST"/>`);
+  });
+
+  app.post(`${root}/outbound/record/:sid`, async (req, res) => {
+    if (!signed(req) || req.body.From !== config.phone || !callPattern.test(req.params.sid) ||
+      !callPattern.test(req.body.CallSid || "")) return res.sendStatus(403);
+    const id = req.params.sid;
+    const now = new Date();
+    // The customer has now heard the whole notice; only then may the call be recorded.
+    const call = await calls.findOneAndUpdate({
+      _id: id, direction: "outbound", phone: req.body.To, recordingRequestedAt: { $exists: false },
+    }, { $set: { noticeCompletedAt: now, notice: shortNotice, staffNoticeCompletedAt: now, staffCallSid: req.body.CallSid, recordingRequestedAt: now } });
+    if (call) await startRecording(id);
     return xml(res, "");
+  });
+
+  app.post(`${root}/outbound/ended`, async (req, res) => {
+    if (!outboundLeg(req)) return res.sendStatus(403);
+    const statuses = new Set(["completed", "busy", "no-answer", "failed", "canceled"]);
+    const status = statuses.has(req.body.DialCallStatus) ? req.body.DialCallStatus : "completed";
+    const call = await calls.findOneAndUpdate({ _id: req.body.CallSid, direction: "outbound" }, {
+      $set: { callStatus: status, duration: Number(req.body.DialCallDuration) || 0 },
+    });
+    if (call?.leadId && status === "completed") {
+      const now = new Date();
+      await leads.updateOne({ _id: call.leadId }, { $set: { lastContactAt: now, updatedAt: now } });
+    }
+    const message = { busy: "El cliente está ocupado.", "no-answer": "El cliente no contestó." }[status];
+    return xml(res, message ? say(message) : status === "completed" ? "" : say("No se pudo llamar al cliente."));
+  });
+
+  app.post(`${root}/outbound/status`, async (req, res) => {
+    if (!outboundLeg(req)) return res.sendStatus(403);
+    // Only for when the person who tapped Llamar never picked up or never pressed a key.
+    const status = ["busy", "no-answer", "failed", "canceled", "completed"].includes(req.body.CallStatus)
+      ? req.body.CallStatus : "completed";
+    await calls.updateOne({ _id: req.body.CallSid, direction: "outbound", callStatus: "calling" }, {
+      $set: { callStatus: status === "completed" ? "staff-hung-up" : `staff-${status}` },
+    });
+    return res.sendStatus(204);
   });
 
   async function attachCall(id, status, duration) {
@@ -273,12 +414,13 @@ export function registerMetalworksCustomerCalls(app, {
       }
       await renew();
       const summary = transcript ? await summarize(transcript) : "No se detectó conversación en el audio.";
-      if (!job.leadId) await attachCall(job._id, job.callStatus === "connecting" ? "completed" : job.callStatus, job.duration || 0);
+      if (!job.leadId && job.direction !== "outbound") await attachCall(job._id, job.callStatus === "connecting" ? "completed" : job.callStatus, job.duration || 0);
       const saved = await calls.findById(job._id).select("leadId").lean();
       if (saved?.leadId) {
         await appendActivity({
           leadId: saved.leadId, activityType: "customer_call", externalEventKey: `twilio:customer-call:${job._id}`,
-          title: "Llamada del negocio", body: summary,
+          title: job.direction === "outbound" ? `Llamada a cliente${job.staffName ? ` · ${job.staffName}` : ""}` : "Llamada del negocio",
+          body: summary,
         });
         await leads.updateOne({
           _id: saved.leadId, sourceExternalId: job._id, details: "Llamada al teléfono del negocio.",
@@ -311,6 +453,7 @@ export function registerMetalworksCustomerCalls(app, {
     res.set("Cache-Control", "private, no-store");
     return res.json({ calls: entries.map((item) => ({
       id: item._id, createdAt: item.createdAt, duration: item.duration, status: item.callStatus,
+      direction: item.direction === "outbound" ? "outbound" : "inbound", staffName: item.staffName || "",
       recording: item.recordingStatus === "completed", summary: item.summary, transcript: item.transcript,
       processingFailed: item.processingFailed,
     })) });
