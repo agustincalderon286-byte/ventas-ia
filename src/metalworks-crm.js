@@ -14108,6 +14108,7 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     MetalworksLeadAsset,
     mediaStore: metalworksMediaStore,
     mergeAssistantUniqueValues,
+    textTeamMember: messageAssistant?.textTeamMember || null,
   });
 
   app.post("/api/public/metalworks/leads", async (req, res) => {

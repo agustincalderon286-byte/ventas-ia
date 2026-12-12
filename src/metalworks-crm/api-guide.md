@@ -115,6 +115,14 @@ Los textos salen por la línea de Twilio del negocio y quedan en la misma conver
 - Hoy el permiso es mandar START a la línea. Escribir primero o marcar la casilla del formulario todavía no cuenta (`formConsentAt` dice si la marcó); contará cuando la campaña de Twilio lo incluya.
 - El mensaje queda firmado con el nombre de tu clave.
 
+### Textos al equipo
+`POST /team/sms` — `{ "to": "Rigo", "message": "Ya pasó la visita con Maria Lopez. Anota en el CRM cómo te fue.", "leadId": "<id, opcional>" }`.
+- Sirve para recordarle a Agustín, Rigoberto o Daniel algo del CRM, por ejemplo anotar el resultado de un seguimiento vencido. Para saber a quién, usa `assignedTo` del lead; si no tiene, pregúntale a la persona.
+- Sale por la línea del asistente del CRM. Le llega solo si esa persona activó los textos del asistente; si no, contesta `409` con lo que tiene que hacer.
+- Máximo 12 textos por persona en 24 horas: junta varios pendientes en un solo texto (hasta 300 caracteres).
+- Con `leadId`, el texto queda anotado en el historial del lead.
+- Nunca se usa para escribirle a clientes.
+
 ### Estimados y facturas
 Todo documento lleva los datos de la compañía (los pone el CRM) y todos los datos del cliente que el lead tenga: nombre, teléfono, correo y dirección del trabajo. Antes de mandar, guarda en el lead cualquier dato del cliente que la persona te haya dado; nunca lo inventes. Solo hacen falta el correo, el tipo de trabajo, la descripción y el total; lo que falte aparece en `missing`.
 

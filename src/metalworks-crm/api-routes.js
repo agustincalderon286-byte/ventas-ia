@@ -10,6 +10,7 @@ import crypto from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import { validateChicagoDocument } from "./client-document.js";
+import { CALL_STAFF } from "./customer-calls.js";
 import {
   METALWORKS_MEDIA_ACCEPTED_TYPES,
   buildMediaKey,
@@ -318,6 +319,7 @@ export function registerMetalworksCrmApiRoutes(app, dependencies) {
     MetalworksLeadAsset = null,
     mediaStore = null,
     mergeAssistantUniqueValues = (...lists) => [...new Set(lists.flat().filter(Boolean))],
+    textTeamMember = null,
   } = dependencies;
 
   const now = () => new Date();
@@ -997,6 +999,74 @@ export function registerMetalworksCrmApiRoutes(app, dependencies) {
 
     req.body = patch;
     return handlers.handleLeadPatch(req, withApiResponse(res, detailPayload));
+  });
+
+  // A reminder text to someone on the team (for example, to write down how a visit went),
+  // from the assistant line. Only Agustín, Rigoberto and Daniel can receive these.
+  const teamTexts = new Map();
+  const TEAM_TEXTS_PER_DAY = 12;
+  app.post(`${V1}/team/sms`, async (req, res) => {
+    const auth = await requireAuth(req, res);
+    if (!auth) return;
+
+    const body = req.body || {};
+    const staffNames = Object.values(CALL_STAFF).map((item) => item.name);
+    const wanted = String(body.to || body.assignedTo || "").trim();
+    const name = matchTeamMember(wanted, staffNames);
+    if (!name) {
+      return apiError(res, 422, "unknown_team_member", wanted ? `No hay nadie del equipo llamado ${wanted}.` : "Falta a quién va el texto.", { field: "to", allowed: staffNames });
+    }
+    const staff = Object.values(CALL_STAFF).find((item) => item.name === name);
+    const text = cleanText(body.message || body.text || "", 300);
+    if (!text) {
+      return apiError(res, 422, "missing_message", "Falta el texto.", { field: "message" });
+    }
+
+    let leadDoc = null;
+    if (body.leadId) {
+      req.params = { ...req.params, leadId: body.leadId };
+      leadDoc = await loadLeadOr404(req, res);
+      if (!leadDoc) return;
+    }
+
+    if (typeof textTeamMember !== "function") {
+      return apiError(res, 503, "team_sms_unavailable", "La línea del asistente no está lista para mandar textos.");
+    }
+
+    const dayAgo = Date.now() - 24 * 60 * 60 * 1000;
+    const recent = (teamTexts.get(staff.phone) || []).filter((at) => at > dayAgo);
+    if (recent.length >= TEAM_TEXTS_PER_DAY) {
+      return apiError(res, 429, "too_many_team_texts", `${name} ya recibió ${TEAM_TEXTS_PER_DAY} textos del asistente en las últimas 24 horas. Junta los recordatorios en uno.`);
+    }
+
+    let result;
+    try {
+      result = await textTeamMember(staff.phone, text);
+    } catch {
+      return apiError(res, 502, "twilio_rejected", "Twilio no aceptó el texto. Intenta más tarde.");
+    }
+    if (!result?.ok) {
+      const reasons = {
+        sms_not_activated: `${name} todavía no activó los textos del asistente. Que entre al CRM, abra Acceso telefónico y mande ACTIVAR con su código.`,
+        not_on_assistant_line: `El celular de ${name} no está dado de alta en la línea del asistente del CRM.`,
+      };
+      return apiError(res, 409, result?.reason || "team_sms_refused", reasons[result?.reason] || `No se pudo mandar el texto a ${name}.`);
+    }
+
+    recent.push(Date.now());
+    teamTexts.set(staff.phone, recent);
+    const sentAt = now();
+    if (leadDoc) {
+      await appendActivity({
+        leadId: leadDoc._id,
+        activityType: "team_sms",
+        title: `Texto a ${name}`,
+        body: text,
+        meta: { adminEmail: auth.email },
+        req,
+      });
+    }
+    return res.json({ ok: true, as_of: sentAt.toISOString(), to: name, sentAt: sentAt.toISOString() });
   });
 
   // Merge a duplicate into the lead that stays. Without confirm:true it only previews.
