@@ -1,4 +1,6 @@
+import { randomUUID } from "node:crypto";
 import express from "express";
+import { CALL_STAFF } from "./customer-calls.js";
 import { classifyMediaType } from "./media.js";
 
 const webhook = "/webhooks/metalworks-crm/customer-sms";
@@ -19,6 +21,9 @@ const canText = (contact, campaignAllowsMore = false) =>
   Boolean(contact && !contact.optedOut && (contact.optInAt
     || (campaignAllowsMore && (contact.lastInboundAt || contact.formConsentAt))));
 const consentTextPattern = /STOP/;
+// Agustín, Rigoberto and Daniel text the line like any customer (START or a first text) so the
+// assistants can send them reminders; their texts are kept, but never become leads or alerts.
+const teamPhones = new Set(Object.values(CALL_STAFF).map((item) => item.phone));
 
 export function customerSmsCommand(value, providerStatus) {
   const normalized = messageText(value).toUpperCase();
@@ -124,7 +129,7 @@ export function registerMetalworksCustomerSms(app, {
           ? { $push: { history: { at: now, event: command === "stop" ? "opt_out" : "opt_in", source: `${command}_keyword` } } }
           : {};
         await contacts.updateOne({ _id: phone }, { $set: { ...flags, lastInboundAt: now }, ...change }, { upsert: true, session });
-        if (command === "stop") return;
+        if (command === "stop" || teamPhones.has(phone)) return;
         const lead = await findOpenLead(phone, now, session);
         // The lead list shows the latest text of each conversation, like a phone's message list.
         const preview = messageText(body.Body) || (Number(body.NumMedia) > 0 ? "📷 Foto" : text);
@@ -345,5 +350,34 @@ export function registerMetalworksCustomerSms(app, {
     return { saved: true, afterStop };
   }
 
-  return { recordFormConsent };
+  // A reminder from an assistant to someone on the team, through the same line and the same
+  // permission rule as customers: they must have sent START or texted the line first.
+  async function sendToTeam(phone, text, { actor = "", agent = "" } = {}) {
+    if (!teamPhones.has(phone)) return { ok: false, reason: "not_team" };
+    if (!config?.canSend) return { ok: false, reason: "sending_disabled" };
+    const contact = await contacts.findById(phone).lean();
+    if (contact?.optedOut) return { ok: false, reason: "opted_out" };
+    if (!canText(contact, config.replyToInbound)) return { ok: false, reason: "no_consent" };
+    const id = randomUUID();
+    const clean = messageText(text).slice(0, 1450);
+    await messages.create({ _id: id, phone, direction: "outgoing", text: clean, actor, ...(agent ? { agent } : {}), status: "sending", createdAt: new Date() });
+    const body = new URLSearchParams({ From: config.phone, To: phone, MessagingServiceSid: config.serviceSid,
+      Body: `${brand}: ${clean}\nReply STOP to opt out.`,
+      StatusCallback: `https://totalelitecoaching.com${webhook}/status/${id}`,
+    });
+    const response = await fetchImpl(`https://api.twilio.com/2010-04-01/Accounts/${config.accountSid}/Messages.json`, {
+      method: "POST", body, redirect: "error", signal: AbortSignal.timeout(12000),
+      headers: { Authorization: `Basic ${Buffer.from(`${config.accountSid}:${config.authToken}`).toString("base64")}` },
+    }).catch(() => null);
+    const result = response ? await response.json().catch(() => ({})) : {};
+    if (response?.ok && validSid.test(result.sid || "")) {
+      await messages.updateOne({ _id: id }, { $set: { twilioSid: result.sid, status: "accepted" } });
+      return { ok: true, sid: result.sid };
+    }
+    await messages.updateOne({ _id: id }, { $set: { status: response ? "failed" : "unknown" } });
+    if (Number(result.code) === 21610) await contacts.updateOne({ _id: phone }, { $set: { optedOut: true } });
+    throw new Error("twilio_rejected");
+  }
+
+  return { recordFormConsent, sendToTeam };
 }

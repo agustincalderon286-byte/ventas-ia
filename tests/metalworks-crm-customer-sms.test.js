@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { CALL_STAFF } from "../src/metalworks-crm/customer-calls.js";
 import { customerSmsCommand, registerMetalworksCustomerSms } from "../src/metalworks-crm/customer-sms.js";
 
 const number = "+17083406162";
@@ -251,4 +252,36 @@ test("a customer's text alerts the team once per burst, never for STOP, and mark
   await other.invoke("post " + webhook, { body: text("SM" + "c".repeat(32), "STOP"), signatureValid: true });
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(alerts.length, 1);
+});
+
+test("the team texts the line like a customer, without becoming a lead, and then can get reminders", async () => {
+  const rigo = CALL_STAFF.rigoberto.phone;
+  const alerts = [];
+  let looked = 0;
+  const { invoke, writes } = setup({ deps: {
+    notifyTeam: async (alert) => { alerts.push(alert); },
+    findOpenLead: async () => { looked += 1; return { _id: "lead" }; },
+  } });
+  await invoke("post " + webhook, { body: { AccountSid: account, To: number, From: rigo, MessageSid: "SM" + "d".repeat(32), Body: "START" }, signatureValid: true });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(looked, 0);
+  assert.equal(alerts.length, 0);
+  assert.ok(writes.some((entry) => entry.filter?._id === rigo && entry.update?.$set?.optInAt instanceof Date));
+
+  const reminder = "Rigo, la visita con Maria Lopez ya pasó. Anota cómo te fue.";
+  const none = setup({ contact: null });
+  assert.deepEqual(await none.registered.sendToTeam(rigo, reminder), { ok: false, reason: "no_consent" });
+  assert.deepEqual(await setup({ contact: { optInAt: new Date(), optedOut: true } }).registered.sendToTeam(rigo, reminder), { ok: false, reason: "opted_out" });
+  assert.deepEqual(await setup({ contact: { optInAt: new Date() }, sendEnabled: false }).registered.sendToTeam(rigo, reminder), { ok: false, reason: "sending_disabled" });
+  assert.deepEqual(await setup({ contact: { optInAt: new Date() } }).registered.sendToTeam(recipient, reminder), { ok: false, reason: "not_team" });
+  assert.equal(none.sent.length, 0);
+
+  const ready = setup({ contact: { optInAt: new Date(), optedOut: false } });
+  assert.equal((await ready.registered.sendToTeam(rigo, reminder, { agent: "Muse" })).ok, true);
+  assert.equal(ready.sent[0].To, rigo);
+  assert.equal(ready.sent[0].From, number);
+  assert.match(ready.sent[0].Body, /Anota cómo te fue\.\nReply STOP to opt out\./);
+  // Texting first also counts once the reply rule is on, exactly as for customers.
+  const wrote = setup({ contact: { lastInboundAt: new Date() }, env: { CMWF_CUSTOMER_SMS_REPLY_TO_INBOUND: "1" } });
+  assert.equal((await wrote.registered.sendToTeam(rigo, reminder)).ok, true);
 });

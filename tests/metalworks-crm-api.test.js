@@ -305,12 +305,12 @@ test("there is no delete route in the API", () => {
   assert.equal(routes.some((item) => item.method === "delete"), false);
 });
 
-test("assistants can text only Agustín, Rigoberto or Daniel, from the assistant line, and it is noted on the lead", async () => {
+test("assistants can text only Agustín, Rigoberto or Daniel, and it is noted on the lead", async () => {
   const sent = [];
   const notes = [];
   let answer = { ok: true, sid: "SM" + "a".repeat(32) };
   const { routes, lead } = registerWithFakes({
-    textTeamMember: async (phone, text) => { sent.push({ phone, text }); return answer; },
+    textTeamMember: async (phone, text, who) => { sent.push({ phone, text, who }); return answer; },
     appendActivity: async (entry) => { notes.push(entry); },
   });
   const route = routes.find((item) => item.method === "post" && String(item.path).endsWith("/team/sms"));
@@ -328,14 +328,15 @@ test("assistants can text only Agustín, Rigoberto or Daniel, from the assistant
   const ok = await post({ to: "Rigo", message: "Anota cómo te fue con Test Client.", leadId: lead._id });
   assert.equal(ok.statusCode, 200);
   assert.equal(ok.body.to, "Rigoberto");
-  assert.deepEqual(sent[0], { phone: "+17087316762", text: "Anota cómo te fue con Test Client." });
+  assert.equal(sent[0].phone, "+17087316762");
+  assert.equal(sent[0].text, "Anota cómo te fue con Test Client.");
   assert.equal(notes[0].activityType, "team_sms");
   assert.equal(String(notes[0].leadId), lead._id);
 
-  answer = { ok: false, reason: "sms_not_activated" };
+  answer = { ok: false, reason: "no_consent" };
   const notActive = await post({ to: "daniel", message: "Hola" });
   assert.equal(notActive.statusCode, 409);
-  assert.match(notActive.body.error, /Daniel todavía no activó/);
+  assert.match(notActive.body.error, /Daniel todavía no le ha escrito a la línea del negocio/);
 
   answer = { ok: true };
   for (let i = 1; i < 12; i += 1) assert.equal((await post({ to: "Rigoberto", message: `Recordatorio ${i}` })).statusCode, 200);

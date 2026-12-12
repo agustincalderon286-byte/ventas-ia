@@ -147,18 +147,7 @@ export function registerMetalworksMessaging(app, {
     });
     inbox.register(app);
   }
-  // Texts a team member from the assistant line, only if that phone belongs to them in the
-  // CRM and they turned on the assistant's texts (ACTIVAR) and have not sent STOP.
-  async function textTeamMember(number, text) {
-    const binding = config.smsEnabled ? caller(String(number || "").replace(/\D/g, "")) : null;
-    if (!binding) return { ok: false, reason: "not_on_assistant_line" };
-    if (!await access.hasSms(binding.grant)) return { ok: false, reason: "sms_not_activated" };
-    const sid = await sendMetalworksMessage(config, number, text);
-    return { ok: true, sid };
-  }
-
   return {
-    textTeamMember,
     init: () => Promise.all([jobs?.init(), states.init(), access.init(), voiceOutput?.init()]),
     canUsePhone: (email) => [...config.people.values()].some(({ user }) => user._id === String(email || "").toLowerCase()),
     start: () => inbox?.start(),

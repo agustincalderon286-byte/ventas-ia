@@ -1002,7 +1002,8 @@ export function registerMetalworksCrmApiRoutes(app, dependencies) {
   });
 
   // A reminder text to someone on the team (for example, to write down how a visit went),
-  // from the assistant line. Only Agustín, Rigoberto and Daniel can receive these.
+  // from the business line. Only Agustín, Rigoberto and Daniel can receive these, and only
+  // after they sent START or texted the line, like a customer.
   const teamTexts = new Map();
   const TEAM_TEXTS_PER_DAY = 12;
   app.post(`${V1}/team/sms`, async (req, res) => {
@@ -1030,7 +1031,7 @@ export function registerMetalworksCrmApiRoutes(app, dependencies) {
     }
 
     if (typeof textTeamMember !== "function") {
-      return apiError(res, 503, "team_sms_unavailable", "La línea del asistente no está lista para mandar textos.");
+      return apiError(res, 503, "team_sms_unavailable", "La línea de textos del negocio no está lista.");
     }
 
     const dayAgo = Date.now() - 24 * 60 * 60 * 1000;
@@ -1041,14 +1042,15 @@ export function registerMetalworksCrmApiRoutes(app, dependencies) {
 
     let result;
     try {
-      result = await textTeamMember(staff.phone, text);
+      result = await textTeamMember(staff.phone, text, { actor: auth.email, agent: req.metalworksApiKey?.label || auth.apiKeyLabel || "" });
     } catch {
       return apiError(res, 502, "twilio_rejected", "Twilio no aceptó el texto. Intenta más tarde.");
     }
     if (!result?.ok) {
       const reasons = {
-        sms_not_activated: `${name} todavía no activó los textos del asistente. Que entre al CRM, abra Acceso telefónico y mande ACTIVAR con su código.`,
-        not_on_assistant_line: `El celular de ${name} no está dado de alta en la línea del asistente del CRM.`,
+        no_consent: `${name} todavía no le ha escrito a la línea del negocio. Que mande START (o cualquier texto) una vez al (708) 340-6162.`,
+        opted_out: `${name} mandó STOP a la línea del negocio. Para volver a recibir recordatorios, que mande START al (708) 340-6162.`,
+        sending_disabled: "El envío de textos de la línea del negocio está apagado.",
       };
       return apiError(res, 409, result?.reason || "team_sms_refused", reasons[result?.reason] || `No se pudo mandar el texto a ${name}.`);
     }

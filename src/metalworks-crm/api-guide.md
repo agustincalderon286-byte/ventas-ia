@@ -118,7 +118,8 @@ Los textos salen por la línea de Twilio del negocio y quedan en la misma conver
 ### Textos al equipo
 `POST /team/sms` — `{ "to": "Rigo", "message": "Ya pasó la visita con Maria Lopez. Anota en el CRM cómo te fue.", "leadId": "<id, opcional>" }`.
 - Sirve para recordarle a Agustín, Rigoberto o Daniel algo del CRM, por ejemplo anotar el resultado de un seguimiento vencido. Para saber a quién, usa `assignedTo` del lead; si no tiene, pregúntale a la persona.
-- Sale por la línea del asistente del CRM. Le llega solo si esa persona activó los textos del asistente; si no, contesta `409` con lo que tiene que hacer.
+- Sale por la línea de textos del negocio, (708) 340-6162, con la misma regla que los clientes: le llega solo si esa persona mandó START o le escribió una vez a esa línea. Si no, contesta `409` con lo que tiene que hacer.
+- Lo que el equipo le escriba a esa línea no crea leads ni avisos.
 - Máximo 12 textos por persona en 24 horas: junta varios pendientes en un solo texto (hasta 300 caracteres).
 - Con `leadId`, el texto queda anotado en el historial del lead.
 - Nunca se usa para escribirle a clientes.
