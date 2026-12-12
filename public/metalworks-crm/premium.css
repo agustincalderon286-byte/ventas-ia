@@ -1,0 +1,365 @@
+/*
+ * Premium look for the Metal Works CRM, loaded after styles.css.
+ * Calm iPhone-like surfaces: system font, soft gray background, white cards with
+ * hairlines, near-black main buttons, iOS blue for what is selected, the company red
+ * only as a brand detail. Scoped to the app page so it outranks the older skins.
+ */
+body.crm-app-page[data-crm-skin] {
+  --crm-bg: #f2f2f7;
+  --crm-panel: #ffffff;
+  --crm-line: rgba(60, 60, 67, 0.13);
+  --crm-ink: #1c1c1e;
+  --crm-muted: #6e6e73;
+  --crm-red: #1c1c1e;
+  --crm-red-deep: #000000;
+  --crm-charcoal: #1c1c1e;
+  --crm-gold: #a2845e;
+  --crm-green: #248a3d;
+  --crm-blue: #0a84ff;
+  --crm-brand: #b32025;
+  --crm-fill: rgba(118, 118, 128, 0.12);
+  --crm-fill-strong: rgba(118, 118, 128, 0.2);
+  --crm-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 10px 30px rgba(0, 0, 0, 0.05);
+  --crm-radius: 20px;
+  background: #f2f2f7;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, sans-serif;
+  font-size: 16px;
+  line-height: 1.45;
+  letter-spacing: -0.005em;
+  -webkit-font-smoothing: antialiased;
+  font-feature-settings: "kern" 1;
+}
+
+body.crm-app-page[data-crm-skin]::before,
+body.crm-app-page[data-crm-skin]::after {
+  display: none;
+}
+
+/* Type: one family everywhere, tight headings like iOS. */
+body.crm-app-page[data-crm-skin] :is(h1, h2, h3, h4, .crm-panel-head h2, .crm-panel-head h3, .crm-header h1) {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Segoe UI", Roboto, sans-serif;
+  color: var(--crm-ink);
+  font-weight: 700;
+  letter-spacing: -0.022em;
+}
+
+body.crm-app-page[data-crm-skin] .crm-panel-head h2 {
+  font-size: 1.6rem;
+  line-height: 1.15;
+}
+
+body.crm-app-page[data-crm-skin] .crm-eyebrow {
+  margin-bottom: 2px;
+  color: var(--crm-muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+body.crm-app-page[data-crm-skin] :is(.crm-subtitle, .crm-panel-head p, .crm-empty-state, .crm-detail-meta) {
+  color: var(--crm-muted);
+}
+
+/* Header: frosted bar that stays on top while scrolling. */
+body.crm-app-page[data-crm-skin] .crm-header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  align-items: center;
+  margin: 0 -4px 14px;
+  padding: 12px 6px 10px;
+  border-bottom: 1px solid var(--crm-line);
+  background: rgba(242, 242, 247, 0.82);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(180%) blur(20px);
+}
+
+body.crm-app-page[data-crm-skin] .crm-header h1 {
+  margin: 0;
+  font-size: 1.2rem;
+  line-height: 1.2;
+}
+
+body.crm-app-page[data-crm-skin] .crm-header .crm-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+body.crm-app-page[data-crm-skin] .crm-header .crm-eyebrow::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--crm-brand);
+}
+
+body.crm-app-page[data-crm-skin] .crm-header .crm-subtitle {
+  margin-top: 2px;
+  font-size: 0.8rem;
+}
+
+/* Cards and panels. */
+body.crm-app-page[data-crm-skin] :is(.crm-panel, .crm-summary-card, .crm-resource-section, .crm-login-card, .crm-upload-panel, .crm-composer-card, .crm-agenda-card, .crm-activity-card, .crm-metric-card, .crm-mini-lead-card) {
+  border: 1px solid var(--crm-line);
+  border-radius: var(--crm-radius);
+  background: #fff;
+  box-shadow: var(--crm-shadow);
+}
+
+body.crm-app-page[data-crm-skin] :is(.crm-panel, .crm-summary-card, .crm-resource-section, .crm-login-card)::before {
+  display: none;
+}
+
+body.crm-app-page[data-crm-skin] .crm-mobile-collapsible {
+  border: 1px solid var(--crm-line);
+  border-radius: 16px;
+  background: #fff;
+}
+
+/* Buttons: gray fill for secondary, near-black for the main action. */
+body.crm-app-page[data-crm-skin] :is(.crm-secondary-button, .crm-card-action, .crm-action-link) {
+  min-height: 40px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--crm-fill);
+  box-shadow: none;
+  color: var(--crm-ink);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  transition: background-color 0.15s ease, transform 0.1s ease;
+}
+
+body.crm-app-page[data-crm-skin] :is(.crm-secondary-button, .crm-card-action, .crm-action-link):hover {
+  background: var(--crm-fill-strong);
+}
+
+body.crm-app-page[data-crm-skin] .crm-primary-button {
+  min-height: 44px;
+  border: 0;
+  border-radius: 12px;
+  background: #1c1c1e;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+  color: #fff;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+body.crm-app-page[data-crm-skin] .crm-primary-button:hover {
+  background: #000;
+}
+
+body.crm-app-page[data-crm-skin] :is(.crm-primary-button, .crm-secondary-button, .crm-card-action, .crm-tab-button):active {
+  transform: scale(0.98);
+}
+
+body.crm-app-page[data-crm-skin] :is(button, a, input, select, textarea):focus-visible {
+  outline: 3px solid rgba(10, 132, 255, 0.45);
+  outline-offset: 2px;
+}
+
+/* Segmented controls and tabs. */
+body.crm-app-page[data-crm-skin] .crm-tab-button {
+  border: 0;
+  background: var(--crm-fill);
+  color: var(--crm-ink);
+  font-weight: 600;
+}
+
+body.crm-app-page[data-crm-skin] .crm-tab-button.is-active {
+  background: #1c1c1e;
+  color: #fff;
+}
+
+/* The client tabs and the Leads/Candidatos switch read as one iOS segmented control. */
+body.crm-app-page[data-crm-skin] :is(.crm-detail-tabs, .crm-view-toggle) {
+  gap: 2px;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--crm-fill);
+}
+
+body.crm-app-page[data-crm-skin] :is(.crm-detail-tabs, .crm-view-toggle) .crm-tab-button {
+  min-height: 34px;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--crm-ink);
+}
+
+body.crm-app-page[data-crm-skin] :is(.crm-detail-tabs, .crm-view-toggle) .crm-tab-button.is-active {
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+  color: var(--crm-ink);
+}
+
+/* Inputs: iOS filled fields. */
+body.crm-app-page[data-crm-skin] :is(.crm-toolbar, .crm-detail-form, .crm-manual-lead-form, .crm-login-form) :is(input, select, textarea) {
+  min-height: 44px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background-color: var(--crm-fill);
+  box-shadow: none;
+  color: var(--crm-ink);
+  font-size: 1rem;
+}
+
+body.crm-app-page[data-crm-skin] :is(.crm-toolbar, .crm-detail-form, .crm-manual-lead-form, .crm-login-form) :is(input, select, textarea):focus {
+  border-color: rgba(10, 132, 255, 0.55);
+  background-color: #fff;
+  box-shadow: 0 0 0 4px rgba(10, 132, 255, 0.15);
+  outline: none;
+}
+
+body.crm-app-page[data-crm-skin] :is(.crm-toolbar, .crm-detail-form, .crm-manual-lead-form) label > span:first-child {
+  color: var(--crm-muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* Search and filters take less room above the list. */
+body.crm-app-page[data-crm-skin] .crm-toolbar {
+  gap: 10px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+body.crm-app-page[data-crm-skin] .crm-toolbar .crm-search input {
+  padding-left: 38px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%238e8e93' stroke-width='2.4' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E");
+  background-position: 13px 50%;
+  background-repeat: no-repeat;
+}
+
+/* Chips and status pills: soft tints. */
+body.crm-app-page[data-crm-skin] :is(.crm-chip, .crm-user-chip) {
+  border: 0;
+  border-radius: 999px;
+  background: var(--crm-fill);
+  color: var(--crm-ink);
+  font-weight: 600;
+}
+
+body.crm-app-page[data-crm-skin] .crm-status-badge {
+  border: 0;
+  border-radius: 999px;
+  background: var(--crm-fill);
+  color: #3a3a3c;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+body.crm-app-page[data-crm-skin] .crm-status-badge[data-status="new"] { background: rgba(10, 132, 255, 0.12); color: #0060d0; }
+body.crm-app-page[data-crm-skin] .crm-status-badge:is([data-status="contacted"], [data-status="quoted"]) { background: rgba(255, 159, 10, 0.16); color: #a05a00; }
+body.crm-app-page[data-crm-skin] .crm-status-badge[data-status="booked"] { background: rgba(94, 92, 230, 0.13); color: #4b47c7; }
+body.crm-app-page[data-crm-skin] .crm-status-badge[data-status="won"] { background: rgba(52, 199, 89, 0.15); color: #1f7a36; }
+body.crm-app-page[data-crm-skin] .crm-status-badge:is([data-status="lost"], [data-status="archived"]) { background: var(--crm-fill); color: #6e6e73; }
+
+/* Numbers on the summary cards. */
+body.crm-app-page[data-crm-skin] .crm-summary-card strong {
+  color: var(--crm-ink);
+  font-family: inherit;
+  font-size: 1.9rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+
+body.crm-app-page[data-crm-skin] .crm-summary-card span {
+  color: var(--crm-muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+/* Feedback lines read as quiet notes, not banners. */
+body.crm-app-page[data-crm-skin] .crm-push-feedback:empty,
+body.crm-app-page[data-crm-skin] .crm-system-status:empty {
+  display: none;
+}
+
+/* Bottom tab bar like iOS: frosted, active item in blue, no pill. */
+@media (max-width: 1080px) {
+  body.crm-app-page[data-crm-skin] .crm-mobile-shell {
+    border-top: 1px solid var(--crm-line);
+    background: rgba(249, 249, 249, 0.86);
+    -webkit-backdrop-filter: saturate(180%) blur(20px);
+    backdrop-filter: saturate(180%) blur(20px);
+    box-shadow: none;
+  }
+
+  body.crm-app-page[data-crm-skin] .crm-mobile-shell-tabs .crm-tab-button,
+  body.crm-app-page[data-crm-skin] .crm-mobile-shell-tabs .crm-tab-button.is-active {
+    background: transparent;
+    font-size: 0.7rem;
+    font-weight: 600;
+  }
+
+  body.crm-app-page[data-crm-skin] .crm-mobile-shell-tabs .crm-tab-button {
+    color: #8e8e93;
+  }
+
+  body.crm-app-page[data-crm-skin] .crm-mobile-shell-tabs .crm-tab-button.is-active {
+    color: #0a84ff;
+  }
+
+  body.crm-app-page[data-crm-skin] .crm-tab-icon {
+    font-size: 1.35rem;
+  }
+
+  body.crm-app-page[data-crm-skin] .crm-header {
+    margin: 0 -12px 12px;
+    padding: calc(10px + env(safe-area-inset-top, 0px)) 14px 10px;
+  }
+}
+
+/* Phone: compact filters and one clean list, no card inside a card. */
+@media (max-width: 720px) {
+  body.crm-app-page[data-crm-skin] .crm-toolbar label > span:first-child {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  body.crm-app-page[data-crm-skin] .crm-toolbar {
+    gap: 8px;
+  }
+
+  body.crm-app-page[data-crm-skin] .crm-toolbar :is(select, .crm-secondary-button) {
+    min-height: 36px;
+    padding-top: 0;
+    padding-bottom: 0;
+    border-radius: 10px;
+    font-size: 0.88rem;
+    font-weight: 600;
+  }
+
+  body.crm-app-page[data-crm-skin] .crm-leads-panel {
+    padding: 4px 0 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  body.crm-app-page[data-crm-skin] .crm-leads-panel .crm-panel-head {
+    padding: 0 4px;
+  }
+
+  body.crm-app-page[data-crm-skin] .crm-leads-panel .crm-panel-head h2 {
+    font-size: 1.9rem;
+    letter-spacing: -0.03em;
+  }
+
+  body.crm-app-page[data-crm-skin] .crm-lead-list:has(> .crm-thread-row) {
+    padding: 2px 6px;
+    border: 0;
+    box-shadow: var(--crm-shadow);
+  }
+}
