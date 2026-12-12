@@ -2052,8 +2052,8 @@ function phoneThreadSeenKey(leadId) {
 
 function markPhoneThreadSeen(leadId) {
   if (!leadId) return;
-  document.querySelectorAll(`.crm-lead-card[data-lead-id="${CSS.escape(leadId)}"] .crm-sms-unread`)
-    .forEach((element) => element.remove());
+  document.querySelectorAll(`.crm-thread-row[data-lead-id="${CSS.escape(leadId)}"]`)
+    .forEach((element) => element.classList.remove("is-unread"));
   try {
     localStorage.setItem(phoneThreadSeenKey(leadId), new Date().toISOString());
   } catch {
@@ -3669,71 +3669,55 @@ function hasUnreadCustomerText(lead = {}) {
   }
 }
 
-function buildLeadCardMarkup(lead = {}, { action = "quote" } = {}) {
+// When something last happened with the customer: a text, a call, a document, or the lead itself.
+function getLeadActivityTime(lead = {}) {
+  return Math.max(
+    Date.parse(lead.lastSmsAt || "") || 0,
+    Date.parse(lead.lastContactAt || "") || 0,
+    Date.parse(lead.createdAt || "") || 0,
+  );
+}
+
+// Like a phone's message list: time today, "Ayer", the weekday this week, else the date.
+function formatThreadListTime(time) {
+  if (!time) return "";
+  const key = chicagoDayKey(time);
+  if (key === chicagoDayKey(Date.now())) return formatPhoneTime(time);
+  if (key === chicagoDayKey(Date.now() - 86400000)) return "Ayer";
+  if (Date.now() - time < 6 * 86400000) {
+    return new Date(time).toLocaleDateString("es-MX", { timeZone: CRM_TIME_ZONE, weekday: "long" });
+  }
+  return new Date(time).toLocaleDateString("es-MX", { timeZone: CRM_TIME_ZONE, day: "numeric", month: "short", year: "2-digit" });
+}
+
+function getLeadPreviewText(lead = {}) {
+  if (lead.lastSmsText) return (lead.lastSmsDirection === "out" ? "Tú: " : "") + lead.lastSmsText;
+  if (lead.lastUserMessage) return lead.lastUserMessage;
+  return lead.details || lead.projectType || "Sin mensajes todavía";
+}
+
+function buildLeadCardMarkup(lead = {}) {
   const isActive = lead.id === state.selectedLeadId;
   const unreadText = hasUnreadCustomerText(lead);
-  const phoneDigits = getLeadPhoneDigits(lead);
-  const documentLabel = getClientDocumentLabel(lead.clientDocumentType || "");
-  const summaryText = buildLeadSummaryText(lead);
-  const sourceText = getLeadSourceLabel(lead);
+  const tone = [...String(lead.id || "")].reduce((sum, char) => sum + char.charCodeAt(0), 0) % 4;
+  const meta = [
+    lead.statusLabel,
+    lead.projectType,
+    lead.estimateAmount ? formatCurrency(lead.estimateAmount) : "",
+  ].filter(Boolean).join(" · ");
 
   return `
-    <article class="crm-lead-card ${isActive ? "is-active" : ""}" data-lead-id="${escapeHtml(lead.id)}">
-      <div class="crm-lead-card-head">
-        <div>
-          <h3>${escapeHtml(getContactDisplayName(lead))}</h3>
-          ${unreadText ? `<span class="crm-sms-unread">💬 Texto nuevo · ${escapeHtml(formatPhoneTime(lead.lastCustomerSmsAt))}</span>` : ""}
-          <div class="crm-lead-card-meta">
-            <span>${escapeHtml(lead.projectType || "Servicio no definido")}</span>
-            <span>${escapeHtml(lead.phoneDisplay || lead.phone || "")}</span>
-            <span>${escapeHtml(lead.location || lead.email || "")}</span>
-          </div>
-        </div>
-        <span class="crm-status-badge" data-status="${escapeHtml(lead.status)}">
-          ${escapeHtml(lead.statusLabel)}
+    <article class="crm-thread-row ${isActive ? "is-active" : ""} ${unreadText ? "is-unread" : ""}" data-lead-id="${escapeHtml(lead.id)}" role="button" tabindex="0">
+      <span class="crm-thread-dot" aria-hidden="true"></span>
+      <span class="crm-thread-avatar" data-tone="${tone}" aria-hidden="true">${escapeHtml(getContactInitials(lead))}</span>
+      <span class="crm-thread-body">
+        <span class="crm-thread-top">
+          <strong class="crm-thread-name">${escapeHtml(getContactDisplayName(lead))}</strong>
+          <span class="crm-thread-time">${escapeHtml(formatThreadListTime(getLeadActivityTime(lead)))}</span>
         </span>
-      </div>
-      <div class="crm-micro-list">
-        <span class="crm-chip">${escapeHtml(formatDate(lead.createdAt) || "Sin fecha")}</span>
-        ${lead.estimateAmount ? `<span class="crm-chip">${escapeHtml(formatCurrency(lead.estimateAmount))}</span>` : ""}
-        ${sourceText ? `<span class="crm-chip">${escapeHtml(sourceText)}</span>` : ""}
-        ${lead.nextAction ? `<span class="crm-chip">Sigue: ${escapeHtml(lead.nextAction)}</span>` : ""}
-        ${
-          lead.callbackIntent === "yes" && lead.nextActionAt
-            ? `<span class="crm-chip">Llamar: ${escapeHtml(formatDate(lead.nextActionAt))}</span>`
-            : ""
-        }
-      </div>
-      <div class="crm-lead-card-summary">
-        ${
-          lead.lastContactAt
-            ? `<span><strong>Último contacto:</strong> ${escapeHtml(formatDate(lead.lastContactAt))}</span>`
-            : ""
-        }
-        ${
-          lead.estimateSentAt
-            ? `<span><strong>Documento enviado:</strong> ${escapeHtml(formatDate(lead.estimateSentAt))}</span>`
-            : ""
-        }
-        ${summaryText ? `<span>${escapeHtml(summaryText)}</span>` : ""}
-      </div>
-      <div class="crm-card-actions">
-        ${
-          phoneDigits
-            ? `<a href="${escapeHtml(buildTelHref(phoneDigits))}" class="crm-card-action" data-prevent-select>Llamar</a>`
-            : ""
-        }
-        ${
-          phoneDigits
-            ? `<button type="button" class="crm-card-action" data-crm-customer-sms-lead="${escapeHtml(lead.id)}">Texto</button>`
-            : ""
-        }
-        ${
-          action === "open"
-            ? `<button type="button" class="crm-card-action" data-card-open-lead="${escapeHtml(lead.id)}">Abrir lead</button>`
-            : `<button type="button" class="crm-card-action" data-card-open-quote="${escapeHtml(lead.id)}">Abrir ${escapeHtml(getClientDocumentLabelEs(lead.clientDocumentType))}</button>`
-        }
-      </div>
+        <span class="crm-thread-preview">${unreadText ? '<span class="crm-sr-only">Texto nuevo. </span>' : ""}${escapeHtml(getLeadPreviewText(lead))}</span>
+        ${meta ? `<span class="crm-thread-meta" data-status="${escapeHtml(lead.status || "")}">${escapeHtml(meta)}</span>` : ""}
+      </span>
     </article>
   `;
 }
@@ -3798,6 +3782,12 @@ function bindLeadCollectionInteractions(target, leads = [], { action = "quote" }
 
       await openLeadWorkspace(leadId);
     });
+    card.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        card.click();
+      }
+    });
   });
 }
 
@@ -3817,10 +3807,8 @@ function renderLeadList(leads = []) {
   }
 
   emptyState.hidden = true;
-  // Customers with a text nobody has read yet go first, newest text on top.
-  const unread = leads.filter(hasUnreadCustomerText)
-    .sort((a, b) => Date.parse(b.lastCustomerSmsAt) - Date.parse(a.lastCustomerSmsAt));
-  const ordered = unread.length ? [...unread, ...leads.filter((lead) => !unread.includes(lead))] : leads;
+  // Newest conversation first, like a phone's message list.
+  const ordered = [...leads].sort((a, b) => getLeadActivityTime(b) - getLeadActivityTime(a));
   leadList.innerHTML = ordered.map((lead) => buildLeadCardMarkup(lead, { action: "quote" })).join("");
   bindLeadCollectionInteractions(leadList, ordered, { action: "quote" });
 }

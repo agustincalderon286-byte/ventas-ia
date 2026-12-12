@@ -126,7 +126,12 @@ export function registerMetalworksCustomerSms(app, {
         await contacts.updateOne({ _id: phone }, { $set: { ...flags, lastInboundAt: now }, ...change }, { upsert: true, session });
         if (command === "stop") return;
         const lead = await findOpenLead(phone, now, session);
-        const activity = { updatedAt: now, lastContactAt: now, lastCustomerSmsAt: now, lastUserMessage: text };
+        // The lead list shows the latest text of each conversation, like a phone's message list.
+        const preview = messageText(body.Body) || (Number(body.NumMedia) > 0 ? "📷 Foto" : text);
+        const activity = {
+          updatedAt: now, lastContactAt: now, lastCustomerSmsAt: now, lastUserMessage: text,
+          lastSmsAt: now, lastSmsText: preview.slice(0, 300), lastSmsDirection: "in",
+        };
         if (lead) {
           leadId = lead._id;
           await leads.updateOne({ _id: lead._id }, { $set: activity }, { session });
@@ -299,6 +304,10 @@ export function registerMetalworksCustomerSms(app, {
     const result = await response.json().catch(() => ({}));
     if (response.ok && validSid.test(result.sid || "")) {
       await messages.updateOne({ _id: id, status: { $in: ["sending", "unknown"] } }, { $set: { twilioSid: result.sid, status: "accepted" } });
+      const sentAt = new Date();
+      await leads.updateOne({ _id: req.params.leadId }, {
+        $set: { lastSmsAt: sentAt, lastSmsText: text.slice(0, 300), lastSmsDirection: "out", lastContactAt: sentAt },
+      }).catch((err) => console.error("[metalworks-customer-sms] Lead preview failed", { message: err?.message }));
       return res.json({ status: "accepted" });
     }
     const status = response.status >= 400 && response.status < 500 ? "failed" : "unknown";

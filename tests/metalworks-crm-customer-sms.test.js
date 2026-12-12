@@ -90,7 +90,7 @@ test("customer SMS only accepts validated incoming webhooks for the customer lin
 test("customer SMS sends only with CRM session, enabled sender, matching phone and opt-in", async () => {
   const body = { message: "Your railing estimate is ready.", recipient, requestId };
   const optedIn = { optInAt: new Date(), optedOut: false };
-  const { invoke, sent } = setup({ contact: optedIn });
+  const { invoke, sent, writes } = setup({ contact: optedIn });
   assert.equal((await invoke("post " + thread, { body })).code, 401);
   assert.equal((await invoke("post " + thread, { body: { ...body, recipient: "+13125550102" } }, true)).code, 409);
   assert.equal((await setup({ contact: { optedOut: true } }).invoke("post " + thread, { body }, true)).code, 409);
@@ -101,6 +101,9 @@ test("customer SMS sends only with CRM session, enabled sender, matching phone a
   assert.equal(sent[0].MessagingServiceSid, service);
   assert.equal(sent[0].To, recipient);
   assert.match(sent[0].Body, /Reply STOP to opt out/);
+  // The lead list previews the latest text, ours included.
+  const preview = writes.find((entry) => Array.isArray(entry) && entry[1]?.$set?.lastSmsDirection === "out");
+  assert.equal(preview[1].$set.lastSmsText, "Your railing estimate is ready.");
 });
 
 test("photos texted in are copied into the lead and linked to the message", async () => {
@@ -241,6 +244,8 @@ test("a customer's text alerts the team once per burst, never for STOP, and mark
   assert.equal(alerts[0].leadId, "lead");
   assert.equal(alerts[0].text, "Hola, le mando fotos");
   assert.ok(writes.some((entry) => Array.isArray(entry) && entry[1]?.$set?.lastCustomerSmsAt instanceof Date));
+  assert.ok(writes.some((entry) => Array.isArray(entry) && entry[1]?.$set?.lastSmsText === "Hola, le mando fotos"
+    && entry[1].$set.lastSmsDirection === "in"));
 
   const other = setup({ deps: { notifyTeam: async (alert) => { alerts.push(alert); } } });
   await other.invoke("post " + webhook, { body: text("SM" + "c".repeat(32), "STOP"), signatureValid: true });

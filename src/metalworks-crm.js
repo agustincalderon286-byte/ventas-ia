@@ -7701,6 +7701,9 @@ function cleanLead(doc = null, { includeConversation = false } = {}) {
     updatedAt: doc.updatedAt ? new Date(doc.updatedAt).toISOString() : "",
     lastContactAt: doc.lastContactAt ? new Date(doc.lastContactAt).toISOString() : "",
     lastCustomerSmsAt: doc.lastCustomerSmsAt ? new Date(doc.lastCustomerSmsAt).toISOString() : "",
+    lastSmsAt: doc.lastSmsAt ? new Date(doc.lastSmsAt).toISOString() : "",
+    lastSmsText: doc.lastSmsText || "",
+    lastSmsDirection: doc.lastSmsDirection === "out" ? "out" : doc.lastSmsDirection === "in" ? "in" : "",
   };
 }
 
@@ -9105,6 +9108,10 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     lastContactAt: Date,
     // When the customer last texted the business line (marks the lead in the list).
     lastCustomerSmsAt: Date,
+    // The latest text in either direction, shown as the preview in the lead list.
+    lastSmsAt: Date,
+    lastSmsText: String,
+    lastSmsDirection: String,
     updatedAt: Date,
     createdAt: { type: Date, default: Date.now },
   });
