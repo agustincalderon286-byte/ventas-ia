@@ -180,8 +180,8 @@ export function registerMetalworksCustomerCalls(app, {
   }
 
   // Calls from the CRM: the business line rings the person who tapped Llamar, and once they
-  // press a key it dials the customer from the business number. The customer hears the same
-  // recording notice as inbound callers before anyone talks, and recording starts after it.
+  // press a key it dials the customer from the business number. Agustín's rule: only inbound
+  // calls are recorded, so outbound calls play no notice and are never recorded.
   const staffByPhone = new Map(Object.entries(CALL_STAFF).map(([key, item]) => [item.phone, { key, ...item }]));
   const outboundLeg = (req) => signed(req) && req.body.From === config.phone && staffByPhone.has(req.body.To) &&
     callPattern.test(req.body.CallSid || "");
@@ -236,7 +236,7 @@ export function registerMetalworksCustomerCalls(app, {
     const lead = call?.leadId && await leads.findById(call.leadId).select("fullName").lean();
     const name = String(lead?.fullName || "").replace(/^Caller \+\d+$/, "").trim().slice(0, 60);
     return xml(res, `<Gather input="dtmf" numDigits="1" timeout="8" action="${link("outbound/connect")}" method="POST">${
-      say(`Llamada de Chicago Metal Works${name ? ` para ${name}` : " para un cliente"}. La llamada se grabará. Oprime cualquier número para conectar.`)
+      say(`Llamada de Chicago Metal Works${name ? ` para ${name}` : " para un cliente"}. Oprime cualquier número para conectar.`)
     }</Gather>${say("No se conectó la llamada.")}`);
   });
 
@@ -247,28 +247,7 @@ export function registerMetalworksCustomerCalls(app, {
       $set: { callStatus: "connecting", staffAnsweredAt: new Date() },
     });
     if (!call || !usPhone(call.phone)) return xml(res, say("No se pudo conectar la llamada."));
-    return xml(res, `<Dial callerId="${config.phone}" timeout="30" action="${link("outbound/ended")}" method="POST"><Number url="${link(`outbound/customer/${sid}`)}" method="POST">${call.phone}</Number></Dial>`);
-  });
-
-  app.post(`${root}/outbound/customer/:sid`, async (req, res) => {
-    if (!signed(req) || req.body.From !== config.phone || !callPattern.test(req.params.sid) ||
-      !callPattern.test(req.body.CallSid || "")) return res.sendStatus(403);
-    const call = await findOutbound(req.params.sid);
-    if (!call || req.body.To !== call.phone) return res.sendStatus(403);
-    return xml(res, `${play("caller-short")}<Gather input="dtmf" numDigits="1" timeout="1" actionOnEmptyResult="true" action="${link(`outbound/record/${req.params.sid}`)}" method="POST"/>`);
-  });
-
-  app.post(`${root}/outbound/record/:sid`, async (req, res) => {
-    if (!signed(req) || req.body.From !== config.phone || !callPattern.test(req.params.sid) ||
-      !callPattern.test(req.body.CallSid || "")) return res.sendStatus(403);
-    const id = req.params.sid;
-    const now = new Date();
-    // The customer has now heard the whole notice; only then may the call be recorded.
-    const call = await calls.findOneAndUpdate({
-      _id: id, direction: "outbound", phone: req.body.To, recordingRequestedAt: { $exists: false },
-    }, { $set: { noticeCompletedAt: now, notice: shortNotice, staffNoticeCompletedAt: now, staffCallSid: req.body.CallSid, recordingRequestedAt: now } });
-    if (call) await startRecording(id);
-    return xml(res, "");
+    return xml(res, `<Dial callerId="${config.phone}" timeout="30" action="${link("outbound/ended")}" method="POST"><Number>${call.phone}</Number></Dial>`);
   });
 
   app.post(`${root}/outbound/ended`, async (req, res) => {

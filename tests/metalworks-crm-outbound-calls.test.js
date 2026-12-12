@@ -97,7 +97,7 @@ test("Llamar needs a session, a known staff cell and a customer phone that is no
   assert.equal(calls.twilio.length, 0);
 });
 
-test("the business line rings the staff cell first, then dials the customer after a keypress", async () => {
+test("the business line rings the staff cell first, then dials the customer after a keypress, unrecorded", async () => {
   const calls = setup();
   const started = await calls.start({ staff: "rigoberto" });
   assert.deepEqual(started.body, { ok: true, staffName: "Rigoberto" });
@@ -114,25 +114,17 @@ test("the business line rings the staff cell first, then dials the customer afte
   const answer = await calls.hit("/outbound/answer", staffLeg);
   assert.match(answer.xml, /<Gather[^>]*numDigits="1"[^>]*\/outbound\/connect/);
   assert.match(answer.xml, /Maria &#60;Lopez&#62;/);
-  assert.match(answer.xml, /se grabará/);
+  assert.doesNotMatch(answer.xml, /grab/);
 
   const connect = await calls.hit("/outbound/connect", { ...staffLeg, Digits: "1" });
   assert.match(connect.xml, new RegExp(`<Dial callerId="\\${business}"`));
-  assert.match(connect.xml, new RegExp(`/outbound/customer/${parent}"[^>]*>\\${customer}</Number>`));
+  assert.match(connect.xml, new RegExp(`<Number>\\${customer}</Number></Dial>`));
+  // Only inbound calls are recorded: no notice, no recording, nothing played to the customer.
+  assert.doesNotMatch(connect.xml, /<Play>|url=|record/i);
   // A second keypress cannot dial the customer twice.
   assert.doesNotMatch((await calls.hit("/outbound/connect", { ...staffLeg, Digits: "1" })).xml, /<Dial/);
 
-  const customerLeg = { From: business, To: customer, CallSid: child };
-  assert.equal((await calls.hit("/outbound/customer/:sid", { ...customerLeg, To: "+13125550999" }, { sid: parent })).code, 403);
-  const notice = await calls.hit("/outbound/customer/:sid", customerLeg, { sid: parent });
-  assert.match(notice.xml, /caller-short\.wav<\/Play><Gather[^>]*\/outbound\/record\//);
-  assert.equal(calls.twilio.length, 1, "no recording before the customer heard the notice");
-
-  await calls.hit("/outbound/record/:sid", customerLeg, { sid: parent });
-  assert.match(calls.twilio[1].url, new RegExp(`/Calls/${parent}/Recordings\\.json$`));
-  assert.ok(calls.records.get(parent).staffNoticeCompletedAt instanceof Date);
-  await calls.hit("/outbound/record/:sid", customerLeg, { sid: parent });
-  assert.equal(calls.twilio.length, 2, "recording starts once");
+  assert.equal(calls.twilio.length, 1, "no recording request for outbound calls");
 
   const ended = await calls.hit("/outbound/ended", { ...staffLeg, DialCallStatus: "completed", DialCallDuration: "95" });
   assert.equal(ended.xml, "<Response></Response>");
