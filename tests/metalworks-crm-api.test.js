@@ -339,8 +339,8 @@ test("assistants can text only Agustín, Rigoberto or Daniel, and it is noted on
   assert.match(notActive.body.error, /Daniel todavía no le ha escrito a la línea del negocio/);
 
   answer = { ok: true };
-  for (let i = 1; i < 12; i += 1) assert.equal((await post({ to: "Rigoberto", message: `Recordatorio ${i}` })).statusCode, 200);
-  assert.equal((await post({ to: "Rigoberto", message: "Uno más" })).statusCode, 429);
+  // No daily limit: how often to remind is agreed between each person and their assistant.
+  for (let i = 1; i <= 20; i += 1) assert.equal((await post({ to: "Rigoberto", message: `Recordatorio ${i}` })).statusCode, 200);
 });
 
 test("without the assistant line the team text route says it is not ready", async () => {

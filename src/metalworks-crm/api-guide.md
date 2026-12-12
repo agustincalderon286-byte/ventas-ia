@@ -115,13 +115,20 @@ Los textos salen por la línea de Twilio del negocio y quedan en la misma conver
 - Hoy el permiso es mandar START a la línea. Escribir primero o marcar la casilla del formulario todavía no cuenta (`formConsentAt` dice si la marcó); contará cuando la campaña de Twilio lo incluya.
 - El mensaje queda firmado con el nombre de tu clave.
 
-### Textos al equipo
-`POST /team/sms` — `{ "to": "Rigo", "message": "Ya pasó la visita con Maria Lopez. Anota en el CRM cómo te fue.", "leadId": "<id, opcional>" }`.
-- Sirve para recordarle a Agustín, Rigoberto o Daniel algo del CRM, por ejemplo anotar el resultado de un seguimiento vencido. Para saber a quién, usa `assignedTo` del lead; si no tiene, pregúntale a la persona.
+### El equipo y los textos al equipo
+El equipo son **Agustín Calderón**, **Rigoberto Calderón** (Rigo) y **Daniel Calderón**, los administradores del CRM. No son clientes.
+
+`GET /team` — los tres, cada uno con `name`, `fullName`, `phone`, `leadId` (su contacto en el CRM), `canText` y su último mensaje. Su contacto está archivado para que no cuente como lead.
+
+`GET /leads/{leadId}/sms` con ese `leadId` — toda la conversación con esa persona. Ahí ves sus respuestas: si le recordaste algo y contestó, revisa esa conversación antes de volver a escribirle y actúa según lo que dijo.
+
+`POST /team/sms` — `{ "to": "Rigo", "message": "Ya pasó la visita con Maria Lopez. Anota en el CRM cómo te fue.", "leadId": "<id del lead del cliente, opcional>" }`.
+- Sirve para recordarle a Agustín, Rigoberto o Daniel algo del CRM, por ejemplo un seguimiento vencido. Para saber a quién, usa `assignedTo` del lead; si no tiene, pregúntale a la persona.
+- No necesita su permiso antes de cada texto: cuántas veces y cuándo escribir lo decide cada persona contigo.
 - Sale por la línea de textos del negocio, (708) 340-6162, con la misma regla que los clientes: le llega solo si esa persona mandó START o le escribió una vez a esa línea. Si no, contesta `409` con lo que tiene que hacer.
 - Lo que el equipo le escriba a esa línea no crea leads ni avisos.
-- Máximo 12 textos por persona en 24 horas: junta varios pendientes en un solo texto (hasta 300 caracteres).
-- Con `leadId`, el texto queda anotado en el historial del lead.
+- Hasta 1450 caracteres por texto.
+- El texto siempre queda en la conversación de esa persona. Con `leadId`, además queda anotado en el historial de ese lead.
 - Nunca se usa para escribirle a clientes.
 
 ### Estimados y facturas

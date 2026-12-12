@@ -1004,8 +1004,6 @@ export function registerMetalworksCrmApiRoutes(app, dependencies) {
   // A reminder text to someone on the team (for example, to write down how a visit went),
   // from the business line. Only Agustín, Rigoberto and Daniel can receive these, and only
   // after they sent START or texted the line, like a customer.
-  const teamTexts = new Map();
-  const TEAM_TEXTS_PER_DAY = 12;
   app.post(`${V1}/team/sms`, async (req, res) => {
     const auth = await requireAuth(req, res);
     if (!auth) return;
@@ -1018,7 +1016,7 @@ export function registerMetalworksCrmApiRoutes(app, dependencies) {
       return apiError(res, 422, "unknown_team_member", wanted ? `No hay nadie del equipo llamado ${wanted}.` : "Falta a quién va el texto.", { field: "to", allowed: staffNames });
     }
     const staff = Object.values(CALL_STAFF).find((item) => item.name === name);
-    const text = cleanText(body.message || body.text || "", 300);
+    const text = String(body.message || body.text || "").trim().slice(0, 1450);
     if (!text) {
       return apiError(res, 422, "missing_message", "Falta el texto.", { field: "message" });
     }
@@ -1032,12 +1030,6 @@ export function registerMetalworksCrmApiRoutes(app, dependencies) {
 
     if (typeof textTeamMember !== "function") {
       return apiError(res, 503, "team_sms_unavailable", "La línea de textos del negocio no está lista.");
-    }
-
-    const dayAgo = Date.now() - 24 * 60 * 60 * 1000;
-    const recent = (teamTexts.get(staff.phone) || []).filter((at) => at > dayAgo);
-    if (recent.length >= TEAM_TEXTS_PER_DAY) {
-      return apiError(res, 429, "too_many_team_texts", `${name} ya recibió ${TEAM_TEXTS_PER_DAY} textos del asistente en las últimas 24 horas. Junta los recordatorios en uno.`);
     }
 
     let result;
@@ -1055,8 +1047,6 @@ export function registerMetalworksCrmApiRoutes(app, dependencies) {
       return apiError(res, 409, result?.reason || "team_sms_refused", reasons[result?.reason] || `No se pudo mandar el texto a ${name}.`);
     }
 
-    recent.push(Date.now());
-    teamTexts.set(staff.phone, recent);
     const sentAt = now();
     if (leadDoc) {
       await appendActivity({

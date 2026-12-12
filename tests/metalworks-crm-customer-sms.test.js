@@ -66,6 +66,7 @@ function setup({ contact = null, sendEnabled = true, deps = {}, items = [], env 
       status(code) { this.code = code; return this; },
       sendStatus(code) { return this.status(code); },
       type() { return this; },
+      set() { return this; },
       send(body) { this.body = body; return this; },
       json(body) { return this.send(body); },
     };
@@ -284,4 +285,25 @@ test("the team texts the line like a customer, without becoming a lead, and then
   // Texting first also counts once the reply rule is on, exactly as for customers.
   const wrote = setup({ contact: { lastInboundAt: new Date() }, env: { CMWF_CUSTOMER_SMS_REPLY_TO_INBOUND: "1" } });
   assert.equal((await wrote.registered.sendToTeam(rigo, reminder)).ok, true);
+});
+
+test("assistants find Agustín, Rigoberto and Daniel as archived team contacts with their thread", async () => {
+  const created = [];
+  const leads = {
+    findOne: (filter) => ({ select: () => ({ lean: async () => created.find((item) => item.sourceExternalId === filter.sourceExternalId) || null }) }),
+    create: async ([doc]) => { const saved = { _id: `team-${doc.sourceExternalId}`, ...doc }; created.push(saved); return [saved]; },
+    findById: () => ({ select: () => ({ lean: async () => ({ phone: CALL_STAFF.daniel.phone.slice(2), status: "archived" }) }) }),
+  };
+  const { invoke } = setup({ contact: { optInAt: new Date() }, deps: { leads },
+    items: [{ direction: "incoming", text: "Ya lo anoté", createdAt: new Date() }] });
+  assert.equal((await invoke("get /api/metalworks-crm/v1/team", {})).code, 401);
+  const first = (await invoke("get /api/metalworks-crm/v1/team", {}, true)).body;
+  assert.deepEqual(first.team.map((item) => item.fullName), ["Agustín Calderón", "Rigoberto Calderón", "Daniel Calderón"]);
+  assert.ok(created.every((item) => item.status === "archived" && item.sourceType === "team_member"));
+  assert.equal(first.team[1].canText, true);
+  assert.equal(first.team[1].lastMessage.text, "Ya lo anoté");
+  await invoke("get /api/metalworks-crm/v1/team", {}, true);
+  assert.equal(created.length, 3, "the contacts are created once");
+  // Their archived contact still shows the conversation, unlike an archived customer.
+  assert.equal((await invoke("get " + thread, {}, true)).body.enabled, true);
 });

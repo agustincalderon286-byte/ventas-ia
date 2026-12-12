@@ -30,9 +30,9 @@ const splitLimit = 24 * 1024 * 1024;
 // Who the business line can ring first when someone taps Llamar in the CRM.
 // Only these phones can be called this way, so the button cannot dial anyone else.
 export const CALL_STAFF = Object.freeze({
-  agustin: { name: "Agustín", phone: "+17737984107" },
-  rigoberto: { name: "Rigoberto", phone: "+17087316762" },
-  daniel: { name: "Daniel", phone: "+13128487671" },
+  agustin: { name: "Agustín", fullName: "Agustín Calderón", phone: "+17737984107" },
+  rigoberto: { name: "Rigoberto", fullName: "Rigoberto Calderón", phone: "+17087316762" },
+  daniel: { name: "Daniel", fullName: "Daniel Calderón", phone: "+13128487671" },
 });
 
 export function normalizeCustomerPhone(value) {

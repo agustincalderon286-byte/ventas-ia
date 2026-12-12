@@ -241,7 +241,9 @@ export function registerMetalworksCustomerSms(app, {
     const lead = await leads.findById(req.params.leadId).select("phone phoneDisplay status").lean();
     if (!lead) { error(res, 404, "No encontré el lead."); return ""; }
     const digits = String(lead.phone || lead.phoneDisplay || "").replace(/\D/g, "");
-    const phone = lead.status !== "archived" ? customerPhone(digits.length === 10 ? `+1${digits}` : `+${digits}`) : "";
+    const candidate = customerPhone(digits.length === 10 ? `+1${digits}` : `+${digits}`);
+    // The team's own contacts stay archived so they never count as leads, but keep their thread.
+    const phone = lead.status !== "archived" || teamPhones.has(candidate) ? candidate : "";
     if (!phone || phone === config.phone) { error(res, 400, "La ficha activa necesita un teléfono de cliente de Estados Unidos."); return ""; }
     return phone;
   }
@@ -350,6 +352,45 @@ export function registerMetalworksCustomerSms(app, {
     return { saved: true, afterStop };
   }
 
+  // Agustín, Rigoberto and Daniel each have one contact in the CRM, archived so it never counts
+  // as a lead, where the texts with the assistants stay (the thread is kept by phone).
+  async function ensureTeamContacts() {
+    const people = [];
+    for (const [key, member] of Object.entries(CALL_STAFF)) {
+      const filter = { sourceExternalSystem: "metalworks_team", sourceExternalId: key };
+      let lead = await leads.findOne(filter).select("_id").lean();
+      if (!lead) {
+        [lead] = await leads.create([{
+          ...filter, fullName: member.fullName, phone: member.phone.slice(2), phoneDisplay: member.phone,
+          sourceType: "team_member", status: "archived", projectType: "Equipo de Chicago Metal Works",
+          details: `${member.fullName} es del equipo de Chicago Metal Works (administrador del CRM), no es cliente. Aquí quedan los textos entre ${member.name} y los asistentes.`,
+        }]);
+      }
+      people.push({ key, ...member, leadId: String(lead._id) });
+    }
+    return people;
+  }
+
+  // The team list for assistants: who they are, their contact, and whether texts can reach them.
+  app.get("/api/metalworks-crm/v1/team", async (req, res) => {
+    if (!await requireAuth(req, res)) return;
+    res.set("Cache-Control", "private, no-store");
+    if (!config) return res.json({ ok: true, team: [], textsEnabled: false });
+    const people = await ensureTeamContacts();
+    const team = await Promise.all(people.map(async (member) => {
+      const [contact, last] = await Promise.all([
+        contacts.findById(member.phone).lean(),
+        messages.find({ phone: member.phone }).select("direction text createdAt").sort({ createdAt: -1, _id: -1 }).limit(1).lean(),
+      ]);
+      return {
+        name: member.name, fullName: member.fullName, phone: member.phone, leadId: member.leadId,
+        canText: Boolean(config.canSend && canText(contact, config.replyToInbound)), optedOut: Boolean(contact?.optedOut),
+        lastMessage: last[0] ? { direction: last[0].direction, text: last[0].text, createdAt: last[0].createdAt } : null,
+      };
+    }));
+    return res.json({ ok: true, as_of: new Date().toISOString(), team });
+  });
+
   // A reminder from an assistant to someone on the team, through the same line and the same
   // permission rule as customers: they must have sent START or texted the line first.
   async function sendToTeam(phone, text, { actor = "", agent = "" } = {}) {
@@ -358,6 +399,8 @@ export function registerMetalworksCustomerSms(app, {
     const contact = await contacts.findById(phone).lean();
     if (contact?.optedOut) return { ok: false, reason: "opted_out" };
     if (!canText(contact, config.replyToInbound)) return { ok: false, reason: "no_consent" };
+    // So the conversation always has a contact in the CRM to open it from.
+    await ensureTeamContacts().catch((err) => console.error("[metalworks-customer-sms] Team contacts", { message: err?.message }));
     const id = randomUUID();
     const clean = messageText(text).slice(0, 1450);
     await messages.create({ _id: id, phone, direction: "outgoing", text: clean, actor, ...(agent ? { agent } : {}), status: "sending", createdAt: new Date() });
@@ -379,5 +422,5 @@ export function registerMetalworksCustomerSms(app, {
     throw new Error("twilio_rejected");
   }
 
-  return { recordFormConsent, sendToTeam };
+  return { recordFormConsent, sendToTeam, ensureTeamContacts };
 }
