@@ -12861,6 +12861,7 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
 
   // The picture and the song of a personal theme, only for the account that has it.
   app.get("/api/metalworks-crm/theme/:part", async (req, res) => {
+    res.set("Cache-Control", "no-store");
     let auth;
     try {
       auth = await getAuth(req, { touch: false });
@@ -12871,7 +12872,6 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     const theme = getMetalworksCrmProfile(auth.email).theme;
     const file = METALWORKS_CRM_THEMES[theme]?.[req.params.part === "background" ? "background" : req.params.part === "song" ? "song" : ""];
     if (!file) return respondError(res, 404, "No hay nada aqui.");
-    res.set("Cache-Control", "private, max-age=86400");
     return res.sendFile(path.join(privateDir, "metalworks-crm-themes", theme, file), (error) => {
       if (error && !res.headersSent) respondError(res, 404, "No hay nada aqui.");
     });
