@@ -2,11 +2,14 @@ import { createHash, randomBytes } from "node:crypto";
 import express from "express";
 import { CHICAGO_DOCUMENT_COMPANY } from "./client-document.js";
 import { CHICAGO_ESTIMATE_TERMS } from "./client-document-terms.js";
+import { buildChicagoDocumentPdf } from "./client-document-pdf.js";
 
 // Customers approve an estimate from a green button in the estimate email. The link opens a page
 // with the estimate and its terms; only pressing "Approve Estimate" on that page approves it
 // (mail scanners that open links never approve anything). The team gets an alert right away.
+// The same link goes out by text. Invoices get a page too, to view and download, with nothing to approve.
 const publicPath = "/chicago-metalworks/estimate/:token";
+const invoicePath = "/chicago-metalworks/invoice/:token";
 const origin = "https://totalelitecoaching.com";
 const logoPath = "/metalworks-crm/assets/brand/invoice-estimate-logo-trimmed.png";
 const tokenPattern = /^[A-Za-z0-9_-]{40,60}$/;
@@ -28,7 +31,14 @@ function defineModel(mongoose) {
       fullName: String, email: String, phone: String, jobAddress: String, projectLabel: String,
       description: String, warranty: String, total: String, totalAmount: Number,
       validUntil: String, validUntilDay: String,
+      depositAmount: Number, deposit: String, balanceDue: String, workDate: String,
     },
+    // "invoice" for invoices; estimates made before invoices had pages have no kind.
+    kind: String,
+    // The version of the document: every link sent for it (email, text) shares this key.
+    docKey: { type: String, index: true },
+    // Everything the PDF needs, so the customer can download the same document again.
+    document: mongoose.Schema.Types.Mixed,
     createdAt: { type: Date, default: Date.now },
     sentAt: Date,
     approvedAt: Date,
@@ -54,6 +64,8 @@ details{margin-top:18px;border:1px solid #e3ddd2;border-radius:12px;padding:12px
 details h3{font-size:14px;margin:12px 0 2px}details p{font-size:14px}
 button{display:block;width:100%;margin-top:20px;padding:16px;border:0;border-radius:12px;background:#15803d;color:#fff;font-size:18px;font-weight:700;cursor:pointer}
 .note{font-size:13px;color:#5b6770;text-align:center;margin-top:10px}
+.line{display:flex;justify-content:space-between;color:#5b6770;margin-top:8px}.due{border-top:0;margin-top:6px;padding-top:0}
+a.pdf{display:block;margin-top:14px;padding:13px;border:1px solid #d6cfc2;border-radius:12px;text-align:center;font-weight:600;text-decoration:none;color:#1f2a35}
 .ok{background:#ecfdf3;border-color:#a6e3bd}.warn{background:#fff7ed;border-color:#f5c99b}
 a{color:#1d4ed8}
 </style><body><main>
@@ -85,11 +97,33 @@ ${terms.sections.map((entry) => `<h3>${escapeHtml(entry.title)}</h3><p>${escapeH
 <form method="post" action="/chicago-metalworks/estimate/${escapeHtml(token)}">
 <button type="submit">Approve Estimate</button></form>
 <div class="note">By approving, you accept this estimate and the ${escapeHtml(terms.title)}.</div>
+${pdfLink(record, "/chicago-metalworks/estimate/" + token)}
+</div><p class="muted" style="margin-top:14px">${contactLine()}</p>`);
+}
+
+function pdfLink(record, base) {
+  return record.document ? `<a class="pdf" href="${escapeHtml(base)}/pdf">Download PDF</a>` : "";
+}
+
+function invoicePage(record, token) {
+  const s = record.snapshot || {};
+  return page("Invoice " + (record.reference || ""), `<div class="card">
+<h1>Invoice ${escapeHtml(record.reference || "")}</h1>
+<div class="muted">${s.fullName ? "Prepared for " + escapeHtml(s.fullName) : ""}${s.workDate ? " · Work date " + escapeHtml(s.workDate) : ""}</div>
+${s.jobAddress ? `<h2>Job address</h2><p>${escapeHtml(s.jobAddress)}</p>` : ""}
+<h2>Project</h2><p>${escapeHtml(s.projectLabel || "")}</p>
+${s.description ? `<h2>Work performed</h2><p>${escapeHtml(s.description)}</p>` : ""}
+${s.warranty ? `<h2>Warranty</h2><p>${escapeHtml(s.warranty)}</p>` : ""}
+<div class="total"><span>Total</span><span>${escapeHtml(s.total || "")}</span></div>
+${s.deposit ? `<div class="line"><span>Amount collected</span><span>${escapeHtml(s.deposit)}</span></div>` : ""}
+${s.balanceDue ? `<div class="total due"><span>Balance due</span><span>${escapeHtml(s.balanceDue)}</span></div>` : ""}
+${pdfLink(record, "/chicago-metalworks/invoice/" + token)}
 </div><p class="muted" style="margin-top:14px">${contactLine()}</p>`);
 }
 
 export function registerMetalworksEstimateApproval(app, {
   mongoose, leads, appendActivity = null, notifyTeam = null, now = () => new Date(), model = null,
+  createPdf = buildChicagoDocumentPdf,
 }) {
   const approvals = model || defineModel(mongoose);
   const parseForm = express.urlencoded({ extended: false, limit: "2kb" });
@@ -99,9 +133,16 @@ export function registerMetalworksEstimateApproval(app, {
     const record = await approvals.findById(hashToken(token)).lean();
     if (!record) return { status: "missing" };
     if (record.approvedAt) return { status: "approved", record };
-    // A newer estimate emailed to the same customer replaces this one.
+    // The email and the text carry different links to the same estimate: approving either counts.
+    const twin = record.kind !== "invoice" && record.docKey && await approvals.findOne({
+      leadId: record.leadId, docKey: record.docKey, approvedAt: { $ne: null },
+    }).lean();
+    if (twin) return { status: "approved", record: twin };
+    // A newer version sent to the same customer replaces this one (estimates and invoices apart).
     const newer = record.sentAt && await approvals.findOne({
       leadId: record.leadId, sentAt: { $gt: record.sentAt },
+      kind: record.kind === "invoice" ? "invoice" : { $ne: "invoice" },
+      ...(record.docKey ? { docKey: { $ne: record.docKey } } : {}),
     }).select({ _id: 1 }).lean();
     if (newer) return { status: "replaced", record };
     const lastDay = record.snapshot?.validUntilDay;
@@ -116,9 +157,16 @@ export function registerMetalworksEstimateApproval(app, {
       "Content-Security-Policy": "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
     });
     const first = String(state.record?.snapshot?.fullName || "").split(/\s+/)[0];
+    if (state.record?.kind === "invoice") {
+      if (state.status === "replaced") {
+        return res.status(409).type("html").send(messagePage("This invoice was updated",
+          "We sent you a newer version of this invoice. Please open the most recent message from us.", "warn"));
+      }
+      return res.type("html").send(invoicePage(state.record, token));
+    }
     if (state.status === "missing") {
       return res.status(404).type("html").send(messagePage("Estimate not found",
-        "This link is not valid. Please use the link in your most recent estimate email.", "warn"));
+        "This link is not valid. Please use the link in our most recent email or text.", "warn"));
     }
     if (state.status === "approved") {
       return res.type("html").send(messagePage(`Thank you${first ? ", " + first : ""}!`,
@@ -126,7 +174,7 @@ export function registerMetalworksEstimateApproval(app, {
     }
     if (state.status === "replaced") {
       return res.status(409).type("html").send(messagePage("This estimate was updated",
-        "We sent you a newer version of this estimate. Please open the most recent estimate email to approve it.", "warn"));
+        "We sent you a newer version of this estimate. Please open the most recent email or text from us to approve it.", "warn"));
     }
     if (state.status === "expired") {
       return res.status(409).type("html").send(messagePage("This estimate has expired",
@@ -135,7 +183,7 @@ export function registerMetalworksEstimateApproval(app, {
     return res.type("html").send(estimatePage(state.record, token));
   }
 
-  app.get(publicPath, async (req, res) => {
+  app.get([publicPath, invoicePath], async (req, res) => {
     try {
       answer(res, await findState(req.params.token), req.params.token);
     } catch (error) {
@@ -144,11 +192,33 @@ export function registerMetalworksEstimateApproval(app, {
     }
   });
 
+  // The same PDF that went by email, for customers who got the text. Only while the link is current.
+  app.get([publicPath + "/pdf", invoicePath + "/pdf"], async (req, res) => {
+    try {
+      const state = await findState(req.params.token);
+      const record = state.status === "approved" ? await approvals.findById(hashToken(req.params.token)).lean() : state.record;
+      if (!["open", "approved"].includes(state.status) || !record?.document) {
+        return answer(res, state.status === "open" || state.status === "approved" ? { status: "missing" } : state, req.params.token);
+      }
+      const file = await createPdf(record.document, new Date(record.sentAt || record.createdAt || now()));
+      const label = record.kind === "invoice" ? "Invoice" : "Estimate";
+      res.set({
+        "Cache-Control": "no-store",
+        "Referrer-Policy": "no-referrer",
+        "Content-Disposition": `inline; filename="Chicago-Metal-Works-${label}.pdf"`,
+      });
+      return res.type("application/pdf").send(Buffer.from(file));
+    } catch (error) {
+      console.error("[metalworks-estimate-approval] PDF failed", { message: error?.message });
+      res.status(500).type("html").send(messagePage("Something went wrong", "Please try again in a moment.", "warn"));
+    }
+  });
+
   app.post(publicPath, parseForm, async (req, res) => {
     try {
       const token = req.params.token;
       const state = await findState(token);
-      if (state.status !== "open") return answer(res, state, token);
+      if (state.status !== "open" || state.record?.kind === "invoice") return answer(res, state, token);
       const approvedAt = now();
       const ip = String(req.headers["x-forwarded-for"] || req.ip || "").split(",")[0].trim().slice(0, 64);
       const userAgent = String(req.headers["user-agent"] || "").slice(0, 300);
@@ -173,7 +243,7 @@ export function registerMetalworksEstimateApproval(app, {
             activityType: "estimate_approved",
             title: "El cliente aprobó el estimado",
             body: [
-              `Aprobó el estimado ${record.reference || ""} por ${record.snapshot?.total || ""} con el botón del correo.`,
+              `Aprobó el estimado ${record.reference || ""} por ${record.snapshot?.total || ""} con el botón del enlace que le mandamos.`,
               `Fecha: ${longDate(approvedAt)} (Chicago).`,
               "Aceptó también los términos del proyecto. Estado cambiado a Ganado. El documento quedó listo como invoice para cuando toque cobrar.",
             ].join("\n"),
@@ -193,21 +263,26 @@ export function registerMetalworksEstimateApproval(app, {
   });
 
   return {
-    // Makes the approval link for an estimate about to be emailed.
-    async createLink({ leadId, snapshot, validUntilDay = "" }) {
+    // Makes the link for an estimate or invoice about to be emailed or texted.
+    async createLink({ leadId, snapshot, validUntilDay = "", docKey = "" }) {
       const token = randomBytes(32).toString("base64url");
+      const invoice = snapshot.documentType === "invoice";
       const record = await approvals.create({
         _id: hashToken(token),
         leadId,
         reference: snapshot.reference || "",
+        ...(invoice ? { kind: "invoice" } : {}),
+        ...(docKey ? { docKey } : {}),
+        document: snapshot,
         snapshot: {
           fullName: snapshot.fullName, email: snapshot.email, phone: snapshot.phone,
           jobAddress: snapshot.jobAddress || snapshot.location, projectLabel: snapshot.projectLabel,
           description: snapshot.description, warranty: snapshot.warranty, total: snapshot.total,
-          totalAmount: snapshot.totalAmount, validUntil: snapshot.validUntil, validUntilDay,
+          totalAmount: snapshot.totalAmount, validUntil: invoice ? "" : snapshot.validUntil, validUntilDay: invoice ? "" : validUntilDay,
+          depositAmount: snapshot.depositAmount, deposit: snapshot.deposit, balanceDue: snapshot.balanceDue, workDate: snapshot.workDate,
         },
       });
-      return { id: record._id, url: origin + publicPath.replace(":token", token) };
+      return { id: record._id, url: origin + (invoice ? invoicePath : publicPath).replace(":token", token) };
     },
     // Only links in emails that actually went out count when deciding which estimate is newest.
     async markSent(id) {

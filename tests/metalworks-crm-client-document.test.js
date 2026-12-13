@@ -3,7 +3,7 @@ import test from "node:test";
 import { PDFDocument } from "pdf-lib";
 import { CHICAGO_DOCUMENT_EMAIL, prepareChicagoDocument, validateChicagoDocument } from "../src/metalworks-crm/client-document.js";
 import { buildChicagoDocumentPdf } from "../src/metalworks-crm/client-document-pdf.js";
-import { createChicagoDocumentDelivery } from "../src/metalworks-crm/client-document-mail.js";
+import { chicagoDocumentKey, createChicagoDocumentDelivery } from "../src/metalworks-crm/client-document-mail.js";
 
 const customer = {
   fullName: "María López", phoneDisplay: "(312) 555-0100", email: "client@example.test", location: "123 Sample Avenue, Chicago",
@@ -29,7 +29,7 @@ test("dictation completes the client document without replacing unrelated or pri
       }) } };
     },
   });
-  assert.deepEqual(first.missing, ["correo del cliente"]);
+  assert.deepEqual(first.missing, ["correo o celular del cliente"]);
   assert.equal(first.ready, false);
   assert.equal(first.updates.estimateAmount, 625);
   assert.equal(first.updates.privateNotes, undefined);
@@ -37,9 +37,19 @@ test("dictation completes the client document without replacing unrelated or pri
   const resolved = { ...customer, ...first.updates };
   assert.equal(validateChicagoDocument({ toObject: () => resolved }).ready, true);
   assert.match(validateChicagoDocument({ ...resolved, invoiceDepositAmount: 900 }).issues[0], /superar/);
-  // A document can go out without the customer's name, phone or address; it cannot without an email.
-  assert.equal(validateChicagoDocument({ email: customer.email, projectType: "Gate", clientDocumentDescription: "Repair.", estimateAmount: 100 }).ready, true);
-  assert.deepEqual(validateChicagoDocument({ ...resolved, email: "" }).missing, ["correo del cliente"]);
+  // A document can go out without the customer's name or address. It needs an email, a US cell for
+  // the text, or both.
+  const work = { projectType: "Gate", clientDocumentDescription: "Repair.", estimateAmount: 100 };
+  assert.equal(validateChicagoDocument({ email: customer.email, ...work }).ready, true);
+  assert.equal(validateChicagoDocument({ phoneDisplay: "(312) 555-0100", ...work }).ready, true, "a phone alone is enough");
+  assert.equal(validateChicagoDocument({ phone: "+13125550100", ...work }).ready, true);
+  assert.equal(validateChicagoDocument({ ...resolved, email: "" }).ready, true, "the lead still has its phone");
+  assert.deepEqual(validateChicagoDocument({ ...resolved, email: "", phoneDisplay: "" }).missing, ["correo o celular del cliente"]);
+  assert.deepEqual(validateChicagoDocument({ ...work, phoneDisplay: "555-0100" }).missing, ["correo o celular del cliente"]);
+  assert.deepEqual(validateChicagoDocument({ ...work, email: "client@example" }).missing, ["correo del cliente"]);
+  const typo = validateChicagoDocument({ ...work, email: "client@example", phoneDisplay: "(312) 555-0100" });
+  assert.equal(typo.ready, false, "a mistyped email is never skipped silently");
+  assert.match(typo.issues[0], /no es válido/);
 });
 
 test("PDF attachment can be reopened and long customer scopes fit across pages", async () => {
@@ -99,4 +109,29 @@ test("the official mailbox sends the PDF once and repeated sends reuse the deliv
   assert.deepEqual(outgoing[0].to, [customer.email]);
   assert.equal(outgoing[0].attachments[0].contentType, "application/pdf");
   assert.equal(Buffer.from(outgoing[0].attachments[0].content, "base64").toString(), "%PDF-fixture");
+});
+
+test("the text with the document link goes out once per version, and a text that did not go out can be tried again", async () => {
+  const events = new Map();
+  const model = {
+    findById: (id) => ({ lean: async () => events.get(id) }),
+    create: async (event) => { if (events.has(event._id)) throw Object.assign(new Error(), { code: 11000 }); events.set(event._id, event); },
+    updateOne: async (filter, { $set }) => Object.assign(events.get(filter._id), $set),
+    deleteOne: async (filter) => events.delete(filter._id),
+  };
+  const service = createChicagoDocumentDelivery({
+    mongoose: { Schema: class {}, models: { MetalworksDocumentDelivery: model } }, env: {},
+  });
+  let tries = 0;
+  const refused = await service.sendText({ leadId: "lead", snapshot: estimate, deliver: async () => { tries += 1; return { ok: false, reason: "no_consent" }; } });
+  assert.deepEqual(refused, { delivered: false, reason: "no_consent" });
+  const sent = await service.sendText({ leadId: "lead", snapshot: estimate, deliver: async () => { tries += 1; return { ok: true }; } });
+  assert.deepEqual(sent, { delivered: true });
+  const again = await service.sendText({ leadId: "lead", snapshot: estimate, deliver: async () => { tries += 1; return { ok: true }; } });
+  assert.deepEqual(again, { delivered: true, alreadySent: true });
+  assert.equal(tries, 2);
+  const changed = await service.sendText({ leadId: "lead", snapshot: { ...estimate, totalAmount: 700 }, deliver: async () => { tries += 1; return { ok: true }; } });
+  assert.deepEqual(changed, { delivered: true }, "a changed document is a new text");
+  assert.equal(events.has(chicagoDocumentKey("lead", estimate) + ":sms"), true);
+  assert.equal(events.has(chicagoDocumentKey("lead", estimate)), false, "the text does not count as the email");
 });

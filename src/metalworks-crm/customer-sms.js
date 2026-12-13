@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import express from "express";
 import { CALL_STAFF } from "./customer-calls.js";
 import { classifyMediaType } from "./media.js";
+import { documentTextPhone } from "./client-document.js";
 
 const webhook = "/webhooks/metalworks-crm/customer-sms";
 const publicPath = "/chicago-metalworks/texts/";
@@ -422,5 +423,50 @@ export function registerMetalworksCustomerSms(app, {
     throw new Error("twilio_rejected");
   }
 
-  return { recordFormConsent, sendToTeam, ensureTeamContacts };
+  // Whether a customer's number can get a text from the business line right now, and why not.
+  async function textStatus(rawPhone) {
+    const phone = documentTextPhone(rawPhone);
+    if (!config) return { phone, canText: false, reason: "not_configured" };
+    if (!phone || phone === config.phone) return { phone: "", canText: false, reason: "no_phone" };
+    if (!config.canSend) return { phone, canText: false, reason: "sending_disabled" };
+    const contact = await contacts.findById(phone).lean();
+    if (contact?.optedOut) return { phone, canText: false, reason: "opted_out" };
+    if (!canText(contact, config.replyToInbound)) return { phone, canText: false, reason: "no_consent" };
+    return { phone, canText: true, reason: "" };
+  }
+
+  // An estimate or invoice link for the customer. It goes into their conversation like any text
+  // from the CRM, under the same permission rules.
+  async function sendDocumentText(rawPhone, text, { leadId = "", actor = "", agent = "" } = {}) {
+    const status = await textStatus(rawPhone);
+    if (!status.canText) return { ok: false, reason: status.reason };
+    const { phone } = status;
+    const id = randomUUID();
+    const clean = messageText(text).slice(0, 1450);
+    await messages.create({ _id: id, phone, direction: "outgoing", text: clean, actor, ...(agent ? { agent } : {}), status: "sending", createdAt: new Date() });
+    const body = new URLSearchParams({ From: config.phone, To: phone, MessagingServiceSid: config.serviceSid,
+      Body: `${brand}: ${clean}\nReply STOP to opt out.`,
+      StatusCallback: `https://totalelitecoaching.com${webhook}/status/${id}`,
+    });
+    const response = await fetchImpl(`https://api.twilio.com/2010-04-01/Accounts/${config.accountSid}/Messages.json`, {
+      method: "POST", body, redirect: "error", signal: AbortSignal.timeout(12000),
+      headers: { Authorization: `Basic ${Buffer.from(`${config.accountSid}:${config.authToken}`).toString("base64")}` },
+    }).catch(() => null);
+    const result = response ? await response.json().catch(() => ({})) : {};
+    if (response?.ok && validSid.test(result.sid || "")) {
+      await messages.updateOne({ _id: id }, { $set: { twilioSid: result.sid, status: "accepted" } });
+      if (leadId) {
+        const sentAt = new Date();
+        await leads.updateOne({ _id: leadId }, {
+          $set: { lastSmsAt: sentAt, lastSmsText: clean.slice(0, 300), lastSmsDirection: "out" },
+        }).catch((err) => console.error("[metalworks-customer-sms] Lead preview failed", { message: err?.message }));
+      }
+      return { ok: true, sid: result.sid };
+    }
+    await messages.updateOne({ _id: id }, { $set: { status: response ? "failed" : "unknown" } });
+    if (Number(result.code) === 21610) await contacts.updateOne({ _id: phone }, { $set: { optedOut: true } });
+    return { ok: false, reason: Number(result.code) === 21610 ? "opted_out" : "failed" };
+  }
+
+  return { recordFormConsent, sendToTeam, ensureTeamContacts, textStatus, sendDocumentText };
 }

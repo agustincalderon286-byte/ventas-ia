@@ -6,7 +6,7 @@ Esta API es para el asistente digital de cada persona del equipo. Con ella el as
 
 1. **Nunca muestres ni repitas la clave.** Guárdala en el almacenamiento seguro del asistente.
 2. **Confirma con la persona antes de cambiar algo importante**: estado Ganado o Perdido, montos, o mandar un documento al cliente.
-3. **Mandar un estimado o factura siempre va en dos pasos**: primero la vista previa, después el envío con el bloque `confirm` de esa vista previa, sin cambiarlo. Antes del segundo paso, dile a la persona a quién va, qué documento es y por cuánto. Revisa la respuesta: solo se envió si contesta `delivered: true`.
+3. **Mandar un estimado o factura siempre va en dos pasos**: primero la vista previa, después el envío con el bloque `confirm` de esa vista previa, sin cambiarlo. Antes del segundo paso, dile a la persona a quién va (correo, texto o los dos), qué documento es y por cuánto. Revisa la respuesta: solo se envió si contesta `delivered: true`.
 4. **Antes de crear un lead, busca si ya existe** (`GET /leads?q=...`). Si la API contesta `possible_duplicate`, enséñale el lead que ya existe a la persona. No mandes `allowDuplicate: true` sin su permiso.
 5. **Usa siempre el `id` del lead**, no el nombre, para leer o cambiar. Para hablar con la persona, usa el nombre y el `shortId`.
 6. **Mira `as_of`** en cada respuesta: es la hora exacta en que se leyeron los datos.
@@ -132,17 +132,24 @@ El equipo son **Agustín Calderón**, **Rigoberto Calderón** (Rigo) y **Daniel 
 - Nunca se usa para escribirle a clientes.
 
 ### Estimados y facturas
-Todo documento lleva los datos de la compañía (los pone el CRM) y todos los datos del cliente que el lead tenga: nombre, teléfono, correo y dirección del trabajo. Antes de mandar, guarda en el lead cualquier dato del cliente que la persona te haya dado; nunca lo inventes. Solo hacen falta el correo, el tipo de trabajo, la descripción y el total; lo que falte aparece en `missing`.
+Todo documento lleva los datos de la compañía (los pone el CRM) y todos los datos del cliente que el lead tenga: nombre, teléfono, correo y dirección del trabajo. Antes de mandar, guarda en el lead cualquier dato del cliente que la persona te haya dado; nunca lo inventes. Solo hacen falta un correo o un celular de Estados Unidos, el tipo de trabajo, la descripción y el total; lo que falte aparece en `missing`.
 
-Los estimados llevan una segunda hoja con los términos del proyecto y un botón verde «Approve Estimate» en el correo. No se firman: aprobar el estimado cuenta como aceptarlos. Cuando el cliente lo aprueba, el lead trae `estimateApprovedAt`, el historial dice «El cliente aprobó el estimado», el lead pasa a Ganado (`won`) y el documento queda listo como `invoice` para cobrar.
+**Sale por correo y por texto al mismo tiempo**, por los dos caminos que el cliente tenga:
+- El correo sale de info@cmwnf.com con el PDF adjunto.
+- El texto sale de la línea del negocio, (708) 340-6162, con un enlace a la página del documento. Ahí el cliente lo ve, descarga el PDF y, si es estimado, lo aprueba. El texto queda en la conversación del cliente.
+- El texto solo sale si el cliente dio permiso: mandó START, le escribió primero a esa línea o marcó la casilla del formulario. Si no, sale solo por correo. Sin correo y sin permiso para textos, no se puede mandar: la persona debe pedirle al cliente que mande un texto al (708) 340-6162.
+- La vista previa trae `channels`: `email` y `text` dicen a dónde va a llegar, y `textBlockedReason` dice por qué no saldrá el texto (`no_consent`, `opted_out`, `no_phone`, `sending_disabled`, `not_configured`). Díselo a la persona antes de mandarlo.
+- La respuesta del envío trae `channels.email` y `channels.text` con `delivered` cada uno, y `message` con el resumen. Que sea `delivered: true` quiere decir que salió por al menos un camino; lee `message` por si uno no salió.
+
+Los estimados llevan una segunda hoja con los términos del proyecto y un botón verde «Approve Estimate» en el correo y en la página del enlace. No se firman: aprobar el estimado cuenta como aceptarlos. Cuando el cliente lo aprueba, el lead trae `estimateApprovedAt`, el historial dice «El cliente aprobó el estimado», el lead pasa a Ganado (`won`) y el documento queda listo como `invoice` para cobrar.
 
 1. Llena los datos con `PATCH /leads/{id}` (`documentType`, `fullName`, `phone`, `email`, `location`, descripción, `total`…).
-2. `GET /leads/{id}/document` — vista previa: tipo, destinatario, total, cobrado, saldo, si está listo, qué falta, y el bloque `confirm` con su `previewToken`. El token dura 15 minutos y sirve una sola vez.
+2. `GET /leads/{id}/document` — vista previa: tipo, destinatario, por dónde sale (`channels`), total, cobrado, saldo, si está listo, qué falta, y el bloque `confirm` con su `previewToken`. El token dura 15 minutos y sirve una sola vez.
 3. Enséñale la vista previa a la persona y espera su sí.
 4. `POST /leads/{id}/document/send` con `{ "confirm": <el bloque confirm sin cambios> }`.
    - Sin vista previa reciente, contesta `428`.
    - Si algo cambió desde la vista previa, contesta `409` y hay que volver al paso 2.
-   - Si el correo no salió, contesta `502 not_delivered`.
+   - Si no salió ni por correo ni por texto, contesta `502 not_delivered`.
    - Si el mismo documento ya se había enviado, no se manda dos veces.
 
 ### Métricas

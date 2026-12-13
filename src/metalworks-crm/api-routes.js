@@ -1193,26 +1193,40 @@ export function registerMetalworksCrmApiRoutes(app, dependencies) {
 
   // ---------------------------------------------------------------- v1: documents
 
-  function documentPreview(leadDoc) {
+  async function documentPreview(leadDoc) {
     const snapshot = buildMetalworksClientDocumentSnapshot(leadDoc);
     const validation = validateChicagoDocument(leadDoc);
     const total = money(snapshot.totalAmount);
     const collected = money(leadDoc.invoiceDepositAmount);
+    const hasEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(snapshot.email || "");
+    const textStatus = snapshot.phone && handlers.documentTextStatus
+      ? await handlers.documentTextStatus(snapshot.phone)
+      : { canText: false, reason: "no_phone" };
+    const ready = validation.ready && (hasEmail || textStatus.canText);
 
     return {
       documentType: snapshot.documentType,
       documentLabel: snapshot.documentLabel,
       to: snapshot.email,
+      // It goes out by email and by text at once, by whichever the customer has.
+      channels: {
+        email: hasEmail ? snapshot.email : null,
+        text: textStatus.canText ? snapshot.phone : null,
+        textBlockedReason: textStatus.canText ? null : textStatus.reason,
+      },
       totalAmount: total,
       amountCollected: collected,
       balance: Math.max(0, Math.round((total - collected) * 100) / 100),
       alreadySentAt: iso(leadDoc.estimateSentAt),
-      ready: validation.ready,
+      ready,
       missing: validation.missing,
-      issues: validation.issues,
+      issues: validation.ready && !ready
+        ? [...validation.issues, "No hay por dónde mandarlo: el lead no tiene correo y el cliente todavía no puede recibir textos de la línea del negocio."]
+        : validation.issues,
       // Send exactly this back to /send. If anything changes in between, the send is refused.
       confirm: {
         email: snapshot.email,
+        phone: snapshot.phone,
         documentType: snapshot.documentType,
         totalAmount: snapshot.totalAmount,
         updatedAt: iso(leadDoc.updatedAt),
@@ -1228,7 +1242,7 @@ export function registerMetalworksCrmApiRoutes(app, dependencies) {
     if (!leadDoc) return;
 
     try {
-      const preview = documentPreview(leadDoc);
+      const preview = await documentPreview(leadDoc);
       preview.confirm.previewToken = preview.ready
         ? previewTokens.issue({ leadId: leadDoc._id, actor: auth.apiKeyId || auth.email, confirm: { ...preview.confirm } })
         : "";

@@ -307,3 +307,31 @@ test("assistants find Agustín, Rigoberto and Daniel as archived team contacts w
   // Their archived contact still shows the conversation, unlike an archived customer.
   assert.equal((await invoke("get " + thread, {}, true)).body.enabled, true);
 });
+
+test("an estimate link is texted only to a customer who allowed texts, and stays in their conversation", async () => {
+  const link = "Your estimate CMW-ABC123 for Steel gate ($625.00) is ready. Review and approve it here: https://totalelitecoaching.com/chicago-metalworks/estimate/abc";
+  const none = setup({ contact: null });
+  assert.deepEqual(await none.registered.textStatus("(312) 555-0101"), { phone: recipient, canText: false, reason: "no_consent" });
+  assert.deepEqual(await none.registered.sendDocumentText("(312) 555-0101", link), { ok: false, reason: "no_consent" });
+  assert.equal(none.sent.length, 0);
+  assert.equal((await none.registered.textStatus("555-0101")).reason, "no_phone");
+  assert.equal((await none.registered.textStatus(number)).reason, "no_phone", "never to the business line itself");
+  assert.equal((await setup({ contact: { optInAt: new Date(), optedOut: true } }).registered.textStatus(recipient)).reason, "opted_out");
+  assert.equal((await setup({ contact: { optInAt: new Date() }, sendEnabled: false }).registered.textStatus(recipient)).reason, "sending_disabled");
+
+  const ready = setup({ contact: { optInAt: new Date() } });
+  assert.deepEqual(await ready.registered.textStatus("312-555-0101"), { phone: recipient, canText: true, reason: "" });
+  const result = await ready.registered.sendDocumentText("(312) 555-0101", link, { leadId: "lead", actor: "staff@example.test" });
+  assert.equal(result.ok, true);
+  assert.equal(ready.sent[0].To, recipient);
+  assert.equal(ready.sent[0].From, number);
+  assert.match(ready.sent[0].Body, /^Chicago Metal Works & Fencing: Your estimate CMW-ABC123/);
+  assert.match(ready.sent[0].Body, /\nReply STOP to opt out\.$/);
+  const saved = ready.writes.find((entry) => entry.direction === "outgoing");
+  assert.equal(saved.phone, recipient);
+  assert.equal(saved.text, link);
+  assert.ok(ready.writes.some((entry) => Array.isArray(entry) && entry[1]?.$set?.lastSmsDirection === "out"));
+  // Texting first counts once the reply rule is on, as for any other text.
+  const wrote = setup({ contact: { lastInboundAt: new Date() }, env: { CMWF_CUSTOMER_SMS_REPLY_TO_INBOUND: "1" } });
+  assert.equal((await wrote.registered.sendDocumentText(recipient, link)).ok, true);
+});

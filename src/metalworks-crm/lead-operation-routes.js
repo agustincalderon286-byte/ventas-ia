@@ -1,5 +1,37 @@
 import { prepareChicagoDocument, validateChicagoDocument } from "./client-document.js";
 
+const documentTextReasons = {
+  no_consent: "el cliente todavía no ha dado permiso para recibir textos (debe mandar START o escribir primero a la línea del negocio)",
+  opted_out: "el cliente pidió no recibir textos (mandó STOP)",
+  sending_disabled: "el envío de textos está apagado en Twilio",
+  not_configured: "la línea de textos del negocio no está conectada",
+  no_phone: "el lead no tiene un celular de Estados Unidos",
+  pending: "ya hay un texto de este documento en curso",
+  failed: "Twilio rechazó el texto",
+};
+
+function formatDocumentPhone(value) {
+  const digits = String(value || "").replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "");
+  return digits.length === 10 ? `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}` : String(value || "");
+}
+
+// One line for the team saying where the document went and why a channel did not go out.
+function documentSendMessage({ email, text }, { emailTo, phoneTo }) {
+  const fresh = [
+    email.delivered && !email.alreadySent && `por correo a ${emailTo}`,
+    text.delivered && !text.alreadySent && `por texto al ${phoneTo}`,
+  ].filter(Boolean);
+  const notes = [];
+  if (email.attempted && !email.delivered) notes.push(`El correo no salió: ${email.error || "no pude enviarlo desde el correo oficial."}`);
+  // Without a phone there is nothing to explain when the email went out.
+  if (!text.delivered && text.reason && !(text.reason === "no_phone" && email.delivered)) {
+    notes.push(`No salió por texto: ${documentTextReasons[text.reason] || "no se pudo mandar"}.`);
+  }
+  const head = fresh.length ? `Enviado ${fresh.join(" y ")}.`
+    : email.delivered || text.delivered ? "Este mismo documento ya se envió al cliente." : "";
+  return [head, ...notes].filter(Boolean).join(" ") || "No pude enviar el documento.";
+}
+
 export function registerMetalworksCrmLeadOperationRoutes(app, dependencies) {
   const {
     METALWORKS_CALLBACK_TIME_ZONE,
@@ -37,7 +69,8 @@ export function registerMetalworksCrmLeadOperationRoutes(app, dependencies) {
     formatDateTimeLabel,
     buildMetalworksClientDocumentSnapshot,
     requestMetalworksResponse,
-    sendMetalworksEstimateEmail,
+    sendMetalworksClientDocument,
+    documentTextStatus = async () => ({ canText: false, reason: "not_configured" }),
     labelStatus,
     labelAppointmentType,
     labelAppointmentStatus,
@@ -1145,23 +1178,37 @@ export function registerMetalworksCrmLeadOperationRoutes(app, dependencies) {
       const expected = req.body?.expected;
       if (expected && (
         expected.email !== clientDocument.email || expected.documentType !== clientDocument.documentType ||
+        ("phone" in expected && expected.phone !== clientDocument.phone) ||
         Number(expected.totalAmount) !== clientDocument.totalAmount ||
         expected.updatedAt !== leadDoc.updatedAt?.toISOString()
       )) {
         return respondError(res, 409, "El documento cambió. Revísalo y vuelve a confirmar el envío.");
       }
 
-      const delivery = await sendMetalworksEstimateEmail(leadDoc, clientDocument);
+      const sent = await sendMetalworksClientDocument(leadDoc, clientDocument, {
+        actor: auth.email,
+        agent: req.metalworksApiKey?.label || auth.apiKeyLabel || "",
+      });
+      const emailTo = normalizeEmail(leadDoc.email || "");
+      const phoneTo = formatDocumentPhone(sent.phone || clientDocument.phone);
+      const delivered = Boolean(sent.email.delivered || sent.text.delivered);
+      const newChannels = [
+        sent.email.delivered && !sent.email.alreadySent && { key: "email", to: emailTo, en: `by email to ${emailTo}` },
+        sent.text.delivered && !sent.text.alreadySent && { key: "text", to: phoneTo, en: `by text to ${phoneTo}` },
+      ].filter(Boolean);
       let activityDocs = [];
 
-      if (delivery.delivered && !delivery.alreadySent) {
+      if (newChannels.length) {
         const sentAt = new Date();
         const statusBefore = normalizeStatus(leadDoc.status || "new");
         let statusLine = "";
         const documentLabel = clientDocument.documentLabel;
 
         leadDoc.estimateSentAt = sentAt;
-        leadDoc.estimateSentTo = normalizeEmail(leadDoc.email || "");
+        leadDoc.estimateSentTo = [
+          sent.email.delivered && emailTo,
+          sent.text.delivered && phoneTo,
+        ].filter(Boolean).join(" · ");
         leadDoc.lastContactAt = sentAt;
         leadDoc.updatedAt = sentAt;
 
@@ -1176,10 +1223,11 @@ export function registerMetalworksCrmLeadOperationRoutes(app, dependencies) {
           leadId: leadDoc._id,
           activityType: "estimate_sent",
           title: `${documentLabel} sent`,
-          body: `${documentLabel} sent to ${leadDoc.estimateSentTo}.${statusLine}`.trim(),
+          body: `${documentLabel} sent ${newChannels.map((item) => item.en).join(" and ")}.${statusLine}`.trim(),
           meta: {
             adminEmail: auth.email,
             sentTo: leadDoc.estimateSentTo,
+            channels: newChannels.map((item) => item.key),
             documentType: clientDocument.documentType,
           },
           req,
@@ -1195,11 +1243,13 @@ export function registerMetalworksCrmLeadOperationRoutes(app, dependencies) {
 
       res.json({
         ok: true,
-        delivered: Boolean(delivery.delivered),
-        fallbackUsed: !delivery.delivered,
-        message: delivery.delivered
-          ? delivery.alreadySent ? "Este mismo documento ya se envió al cliente." : "Hostinger aceptó el correo para entrega al cliente."
-          : delivery.error || "No pude enviar el documento desde el correo oficial.",
+        delivered,
+        fallbackUsed: !delivered,
+        channels: {
+          email: { to: emailTo, attempted: sent.email.attempted, delivered: Boolean(sent.email.delivered), alreadySent: Boolean(sent.email.alreadySent) },
+          text: { to: phoneTo, attempted: sent.text.attempted, delivered: Boolean(sent.text.delivered), alreadySent: Boolean(sent.text.alreadySent), reason: sent.text.delivered ? "" : sent.text.reason || "" },
+        },
+        message: documentSendMessage(sent, { emailTo, phoneTo }),
         lead: cleanLead(updatedLead, { includeConversation: true }),
         assets,
         activity: activityDocs.map(cleanActivity).filter(Boolean),
@@ -1350,5 +1400,5 @@ export function registerMetalworksCrmLeadOperationRoutes(app, dependencies) {
   };
   app.post("/api/metalworks-crm/leads/:leadId/merge", handleLeadMerge);
 
-  return { handleLeadDetail, handleLeadPatch, handleAssetContent, handleSendDocument, handleLeadMerge };
+  return { handleLeadDetail, handleLeadPatch, handleAssetContent, handleSendDocument, handleLeadMerge, documentTextStatus };
 }

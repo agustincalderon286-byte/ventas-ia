@@ -350,3 +350,39 @@ test("without the assistant line the team text route says it is not ready", asyn
   await route.handler({ params: {}, body: { to: "Agustin", message: "Hola" }, headers: {} }, res);
   assert.equal(res.statusCode, 503);
 });
+
+test("the document preview says where it will go: email, text, or both, and is not ready with neither", async () => {
+  let canText = true;
+  const sends = [];
+  const { routes, lead } = registerWithFakes({
+    buildMetalworksClientDocumentSnapshot: (doc) => ({
+      email: doc.email || "", phone: doc.phoneDisplay || "", documentType: "estimate", documentLabel: "Estimate", totalAmount: 900,
+    }),
+    handlers: {
+      documentTextStatus: async (phone) => ({ phone, canText, reason: canText ? "" : "no_consent" }),
+      handleSendDocument: async (req, res) => { sends.push(req.body); res.json({ ok: true, delivered: true }); },
+    },
+  });
+  const preview = routes.find((item) => item.method === "get" && String(item.path).endsWith("/document"));
+  const send = routes.find((item) => item.method === "post" && String(item.path).endsWith("/document/send"));
+  lead.email = "";
+  lead.phoneDisplay = "(312) 555-0100";
+
+  const textOnly = fakeResponse();
+  await preview.handler({ params: { leadId: lead._id }, headers: {} }, textOnly);
+  assert.equal(textOnly.body.preview.ready, true);
+  assert.deepEqual(textOnly.body.preview.channels, { email: null, text: "(312) 555-0100", textBlockedReason: null });
+  assert.equal(textOnly.body.preview.confirm.phone, "(312) 555-0100");
+  const sent = fakeResponse();
+  await send.handler({ params: { leadId: lead._id }, body: { confirm: textOnly.body.preview.confirm }, headers: {} }, sent);
+  assert.equal(sent.statusCode, 200);
+  assert.equal(sends[0].expected.phone, "(312) 555-0100", "the phone is checked again when sending");
+
+  canText = false;
+  const nowhere = fakeResponse();
+  await preview.handler({ params: { leadId: lead._id }, headers: {} }, nowhere);
+  assert.equal(nowhere.body.preview.ready, false);
+  assert.equal(nowhere.body.preview.confirm.previewToken, "");
+  assert.equal(nowhere.body.preview.channels.textBlockedReason, "no_consent");
+  assert.match(nowhere.body.preview.issues.at(-1), /No hay por dónde mandarlo/);
+});

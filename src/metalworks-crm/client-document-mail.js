@@ -7,6 +7,16 @@ const displayName = "Chicago Metal Works & Fencing";
 const notConfigured = "El correo oficial del negocio todavía no está conectado al CRM.";
 const pending = "Este documento ya tiene un envío en curso o por verificar. Revisa Enviados en el correo oficial.";
 
+// One key per version of a document: the same estimate is never emailed or texted twice, and the
+// links sent for it by email and by text count as the same estimate.
+export function chicagoDocumentKey(leadId, snapshot) {
+  return createHash("sha256").update(JSON.stringify([
+    String(leadId), snapshot.documentType, snapshot.fullName, snapshot.projectLabel, snapshot.description,
+    snapshot.workDate, snapshot.validUntil, snapshot.warranty, snapshot.totalAmount, snapshot.depositAmount,
+    snapshot.location, snapshot.phone, snapshot.email,
+  ])).digest("hex");
+}
+
 export function createChicagoDocumentDelivery({ mongoose, env = process.env, fetchImpl = fetch, createPdf = buildChicagoDocumentPdf }) {
   const schema = new mongoose.Schema({ _id: String, status: String, createdAt: Date, acceptedAt: Date }, { versionKey: false });
   const sends = mongoose.models.MetalworksDocumentDelivery || mongoose.model("MetalworksDocumentDelivery", schema);
@@ -31,11 +41,7 @@ export function createChicagoDocumentDelivery({ mongoose, env = process.env, fet
   return {
     async send({ leadId, snapshot, message }) {
       if (!token) return { delivered: false, error: notConfigured };
-      const id = createHash("sha256").update(JSON.stringify([
-        String(leadId), snapshot.documentType, snapshot.fullName, snapshot.projectLabel, snapshot.description,
-        snapshot.workDate, snapshot.validUntil, snapshot.warranty, snapshot.totalAmount, snapshot.depositAmount,
-        snapshot.location, snapshot.phone, snapshot.email,
-      ])).digest("hex");
+      const id = chicagoDocumentKey(leadId, snapshot);
       const existing = await sends.findById(id).lean();
       if (existing) return existing.status === "accepted"
         ? { delivered: true, alreadySent: true } : { delivered: false, error: pending };
@@ -83,6 +89,33 @@ export function createChicagoDocumentDelivery({ mongoose, env = process.env, fet
         return { delivered: false, error: "Hostinger rechazó el envío. Revisa el buzón oficial y el correo del cliente." };
       }
       return { delivered: false, error: pending };
+    },
+
+    // The text with the document's link, sent once per version like the email. `deliver` returns
+    // { ok, reason }; a text that did not go out can be tried again.
+    async sendText({ leadId, snapshot, deliver }) {
+      const id = chicagoDocumentKey(leadId, snapshot) + ":sms";
+      const existing = await sends.findById(id).lean();
+      if (existing) return existing.status === "accepted"
+        ? { delivered: true, alreadySent: true } : { delivered: false, reason: "pending" };
+      try {
+        await sends.create({ _id: id, status: "pending", createdAt: new Date() });
+      } catch (error) {
+        if (error?.code === 11000) return { delivered: false, reason: "pending" };
+        throw error;
+      }
+      let result;
+      try {
+        result = await deliver();
+      } catch {
+        result = { ok: false, reason: "failed" };
+      }
+      if (result?.ok) {
+        await sends.updateOne({ _id: id }, { $set: { status: "accepted", acceptedAt: new Date() } });
+        return { delivered: true };
+      }
+      await sends.deleteOne({ _id: id, status: "pending" });
+      return { delivered: false, reason: result?.reason || "failed" };
     },
   };
 }

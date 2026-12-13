@@ -21,8 +21,10 @@ const FIELDS = {
   estimateValidUntil: { label: "vigencia del estimado", date: true },
   clientDocumentWarranty: { label: "garantía para el cliente", limit: 2400 },
 };
-// Only what the document cannot go out without. Name, phone and address are printed whenever the lead has them.
-const required = ["email", "projectType", "clientDocumentDescription", "estimateAmount"];
+// Only what the document cannot go out without: a way to reach the customer (an email, a US cell
+// for the text, or both) and the work itself. Name and address are printed whenever the lead has them.
+const required = ["projectType", "clientDocumentDescription", "estimateAmount"];
+const contactLabel = "correo o celular del cliente";
 const emailAddress = /[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9]+(?:[.-][a-z0-9]+)*\.[a-z0-9]+/gi;
 const emailPattern = new RegExp(`^(?:${emailAddress.source})$`, "i");
 const cleaned = (value, limit) => typeof value === "string" ? value.trim().slice(0, limit) : "";
@@ -36,6 +38,13 @@ const dateOnly = (value) => {
   const time = Date.parse(value + "T00:00:00Z");
   return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value ? value : null;
 };
+
+// The customer's US number in +1 format, the only kind the business line can text.
+export function documentTextPhone(value) {
+  const digits = String(value || "").replace(/\D/g, "");
+  const phone = digits.length === 10 ? "+1" + digits : digits.length === 11 && digits.startsWith("1") ? "+" + digits : "";
+  return /^\+1[2-9]\d{9}$/.test(phone) ? phone : "";
+}
 
 function allowedDocumentFields(values = {}) {
   const fields = {};
@@ -54,9 +63,15 @@ export function validateChicagoDocument(lead) {
     ...source, location: cleaned(source?.location, 160) || cleaned(source?.addressLine, 160),
     phoneDisplay: cleaned(source?.phoneDisplay, 40) || cleaned(source?.phone, 40),
   });
-  const missing = required.filter((field) => !fields[field] ||
-    (field === "email" && !emailPattern.test(fields[field]))).map((field) => FIELDS[field].label);
+  const hasEmail = Boolean(fields.email);
+  const validEmail = hasEmail && emailPattern.test(fields.email);
+  const hasPhone = Boolean(documentTextPhone(fields.phoneDisplay));
+  const missing = [
+    ...(!validEmail && !hasPhone ? [hasEmail ? FIELDS.email.label : contactLabel] : []),
+    ...required.filter((field) => !fields[field]).map((field) => FIELDS[field].label),
+  ];
   const issues = [];
+  if (hasEmail && !validEmail && hasPhone) issues.push("El correo del cliente no es válido. Corrígelo o bórralo para mandarlo solo por texto.");
   if ((fields.invoiceDepositAmount || 0) > (fields.estimateAmount || 0)) {
     issues.push("El importe cobrado no puede superar el total.");
   }

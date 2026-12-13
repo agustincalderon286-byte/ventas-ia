@@ -4538,9 +4538,9 @@ function syncDetailQuickActions(lead = null) {
   }
 
   if (sendEstimateButton) {
-    sendEstimateButton.disabled = !lead?.id || !hasEmail;
+    sendEstimateButton.disabled = !lead?.id || (!hasEmail && !hasPhone);
     sendEstimateButton.textContent = `Enviar ${documentLabel}`;
-    sendEstimateButton.title = hasEmail ? "" : "Este lead no tiene email";
+    sendEstimateButton.title = hasEmail || hasPhone ? "" : "Este lead no tiene correo ni teléfono";
   }
 
   if (openEmailDraftButton) {
@@ -5638,7 +5638,7 @@ async function handleSendEstimate() {
   const leadId = state.selectedLeadId;
   if (!leadId || sendingDocument) return;
   const snapshot = buildEstimateSnapshot();
-  const documentWord = snapshot.documentType === "invoice" ? "invoice" : "estimate";
+  const documentWord = snapshot.documentType === "invoice" ? "factura" : "estimado";
   const validationMessage = getInvoiceValidationMessage(snapshot);
 
   if (validationMessage) {
@@ -5646,8 +5646,10 @@ async function handleSendEstimate() {
     return;
   }
 
+  const hasDocumentEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(snapshot.email || "");
+  const hasDocumentPhone = String(snapshot.phoneDisplay || "").replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "").length === 10;
   const missing = [
-    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(snapshot.email) && "correo",
+    !hasDocumentEmail && !hasDocumentPhone && (snapshot.email ? "un correo válido" : "correo o celular del cliente"),
     !snapshot.projectType && "tipo de trabajo",
     !snapshot.description && "descripción para el cliente",
     !snapshot.total && "total",
@@ -5664,9 +5666,35 @@ async function handleSendEstimate() {
     const saved = await saveLeadChanges({}, { refreshDashboard: false, showFeedback: false });
     if (!saved?.lead || state.selectedLeadId !== leadId) return;
     const { email, estimateAmount, clientDocumentType, updatedAt } = saved.lead;
-    if (!window.confirm(
-      "¿Enviar " + documentWord + " a " + email + " desde info@cmwnf.com?\nTotal: " + formatCurrency(estimateAmount),
-    )) {
+    const phone = saved.lead.phoneDisplay || saved.lead.phone || "";
+    const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email || "");
+    // The document goes by email and by text at once; the text only if the customer allowed texts.
+    let textLine = "";
+    let textOk = false;
+    if (phone) {
+      try {
+        const sms = await apiRequest("/api/metalworks-crm/leads/" + encodeURIComponent(leadId) + "/customer-sms");
+        textOk = Boolean(sms.enabled && sms.canSend && sms.hasConsent && !sms.optedOut);
+        textLine = textOk
+          ? "Texto: " + formatUsPhone(sms.recipient || phone) + " (desde la línea del negocio)"
+          : "Texto: no saldrá — " + (sms.optedOut ? "el cliente mandó STOP"
+            : !sms.enabled || !sms.canSend ? "el envío de textos no está activo"
+              : "el cliente todavía no ha dado permiso para textos (debe mandar START o escribir primero)");
+      } catch {
+        textLine = "Texto: no saldrá — el teléfono no es un celular de Estados Unidos";
+      }
+    }
+    if (state.selectedLeadId !== leadId) return;
+    if (!emailOk && !textOk) {
+      setDetailFeedback("No hay por dónde mandarlo: el lead no tiene correo y el cliente todavía no puede recibir textos. Pídele que mande un texto o START al (708) 340-6162.", "error");
+      return;
+    }
+    if (!window.confirm([
+      "¿Enviar " + documentWord + "?",
+      emailOk ? "Correo: " + email + " (desde info@cmwnf.com)" : "Correo: no tiene",
+      textLine || "Texto: no tiene teléfono",
+      "Total: " + formatCurrency(estimateAmount),
+    ].join("\n"))) {
       setDetailFeedback("Borrador guardado.", "muted");
       return;
     }
@@ -5688,7 +5716,9 @@ async function handleSendEstimate() {
     });
 
     if (result.delivered) {
-      setDetailFeedback(result.message || `${snapshot.documentLabel} enviado al cliente.`, "success");
+      const partial = /no salió/i.test(result.message || "");
+      setDetailFeedback(result.message || `${snapshot.documentLabel} enviado al cliente.`, partial ? "muted" : "success");
+      if (result.channels?.text?.delivered) refreshCustomerSms();
       await loadDashboard();
       return;
     }

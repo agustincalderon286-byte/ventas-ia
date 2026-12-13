@@ -14,8 +14,8 @@ import { registerMetalworksCrmLeadOperationRoutes } from "./metalworks-crm/lead-
 import { registerMetalworksMessaging } from "./metalworks-crm/messaging.js";
 import { registerMetalworksCustomerSms } from "./metalworks-crm/customer-sms.js";
 import { registerMetalworksCustomerCalls } from "./metalworks-crm/customer-calls.js";
-import { CHICAGO_DOCUMENT_EMAIL } from "./metalworks-crm/client-document.js";
-import { createChicagoDocumentDelivery } from "./metalworks-crm/client-document-mail.js";
+import { CHICAGO_DOCUMENT_EMAIL, documentTextPhone } from "./metalworks-crm/client-document.js";
+import { chicagoDocumentKey, createChicagoDocumentDelivery } from "./metalworks-crm/client-document-mail.js";
 import { registerMetalworksEstimateApproval } from "./metalworks-crm/estimate-approval.js";
 import {
   createMetalworksAdminCredentialModel,
@@ -2669,6 +2669,19 @@ function buildThumbtackOauthCallbackPage({
     </article>
   </body>
 </html>`;
+}
+
+// The text that carries an estimate or invoice: short, with the link to view (and approve) it.
+// The sender adds the business name in front and "Reply STOP to opt out." at the end.
+export function buildMetalworksDocumentText(snapshot, url) {
+  const greeting = snapshot.firstName && snapshot.firstName !== "there" ? `Hi ${snapshot.firstName}, your` : "Your";
+  const project = snapshot.projectLabel ? ` for ${snapshot.projectLabel}` : "";
+  if (snapshot.documentType === "invoice") {
+    const due = snapshot.balanceDue ? ` Balance due: ${snapshot.balanceDue}.` : snapshot.total ? ` Total: ${snapshot.total}.` : "";
+    return `${greeting} invoice ${snapshot.reference || ""}${project} is ready.${due} View or download it here: ${url}`.replace(/\s+/g, " ").trim();
+  }
+  const total = snapshot.total ? ` (${snapshot.total})` : "";
+  return `${greeting} estimate ${snapshot.reference || ""}${project}${total} is ready. Review and approve it here: ${url}`.replace(/\s+/g, " ").trim();
 }
 
 export function buildMetalworksEstimateEmail(lead = null, replyTo = "", { approvalUrl = "" } = {}) {
@@ -14025,22 +14038,51 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     formatDateTimeLabel,
     buildMetalworksClientDocumentSnapshot,
     requestMetalworksResponse,
-    // Estimates carry an "Approve Estimate" button; invoices do not.
-    sendMetalworksEstimateEmail: async (lead, snapshot) => {
-      const link = snapshot.documentType === "estimate"
-        ? await estimateApproval.createLink({
-            leadId: lead._id,
-            snapshot,
-            validUntilDay: lead.estimateValidUntil ? new Date(lead.estimateValidUntil).toISOString().slice(0, 10) : "",
-          })
-        : null;
-      const delivery = await documentDelivery.send({
+    // The document goes out by email and by text at once, by whichever the customer has. Both carry
+    // the same page: estimates are approved there ("Approve Estimate"), invoices viewed; both have the PDF.
+    documentTextStatus: (phone) => customerSms?.textStatus
+      ? customerSms.textStatus(phone)
+      : Promise.resolve({ canText: false, reason: "not_configured" }),
+    sendMetalworksClientDocument: async (lead, snapshot, { actor = "", agent = "" } = {}) => {
+      const email = { attempted: false, delivered: false };
+      const text = { attempted: false, delivered: false, reason: "" };
+      const hasEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(snapshot.email || "");
+      const phone = documentTextPhone(snapshot.phone);
+      const status = phone ? await (customerSms?.textStatus?.(phone) || { canText: false, reason: "not_configured" })
+        : { canText: false, reason: "no_phone" };
+      if (!hasEmail && !status.canText) {
+        return { email, text: { ...text, reason: status.reason } };
+      }
+      const link = await estimateApproval.createLink({
         leadId: lead._id,
         snapshot,
-        message: buildMetalworksEstimateEmail(lead, "", { approvalUrl: link?.url || "" }),
+        docKey: chicagoDocumentKey(lead._id, snapshot),
+        validUntilDay: lead.estimateValidUntil ? new Date(lead.estimateValidUntil).toISOString().slice(0, 10) : "",
       });
-      if (link && delivery.delivered && !delivery.alreadySent) await estimateApproval.markSent(link.id);
-      return delivery;
+      if (hasEmail) {
+        email.attempted = true;
+        Object.assign(email, await documentDelivery.send({
+          leadId: lead._id,
+          snapshot,
+          // Invoices keep their email as it was; the PDF is attached.
+          message: buildMetalworksEstimateEmail(lead, "", { approvalUrl: snapshot.documentType === "estimate" ? link.url : "" }),
+        }));
+      }
+      if (status.canText) {
+        text.attempted = true;
+        Object.assign(text, await documentDelivery.sendText({
+          leadId: lead._id,
+          snapshot,
+          deliver: () => customerSms.sendDocumentText(phone, buildMetalworksDocumentText(snapshot, link.url), {
+            leadId: lead._id, actor, agent,
+          }),
+        }));
+      } else {
+        text.reason = status.reason;
+      }
+      const sentNow = (email.delivered && !email.alreadySent) || (text.delivered && !text.alreadySent);
+      if (sentNow) await estimateApproval.markSent(link.id);
+      return { email, text, phone };
     },
     labelStatus,
     labelAppointmentType,
