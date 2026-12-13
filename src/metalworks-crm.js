@@ -31,6 +31,7 @@ import {
 } from "./metalworks-crm/api-keys.js";
 import { registerMetalworksCrmApiRoutes } from "./metalworks-crm/api-routes.js";
 import { createMetalworksMediaStore, getMediaKind } from "./metalworks-crm/media.js";
+import { registerMetalworksCrmEntryRedirects } from "./metalworks-crm/origin.js";
 import {
   createGoogleCalendarConnectionStore,
   registerMetalworksGoogleCalendarConnectionRoutes,
@@ -9022,6 +9023,7 @@ async function buildProspectorAdminSnapshot(
 }
 
 export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, recovery = {}, validateMessageWebhook }) {
+  registerMetalworksCrmEntryRedirects(app);
   const trackingSchema = new mongoose.Schema(
     {
       gclid: String,
@@ -12924,6 +12926,7 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
   );
 
   app.get("/api/metalworks-crm/me", async (req, res) => {
+    res.set("Cache-Control", "no-store");
     try {
       const auth = await getAuth(req, { touch: true });
 

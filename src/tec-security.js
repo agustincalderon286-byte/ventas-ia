@@ -1,5 +1,6 @@
 import { parseCoachLogin } from './tec-coach-login.js';
 import crypto from 'node:crypto';
+import { METALWORKS_CRM_ORIGIN } from './metalworks-crm/origin.js';
 const unsafe = new Set(['POST','PUT','PATCH','DELETE']);
 const pendingPath = /^\/api\/coach\/(?:leads|program-4-in-14|health-surveys|recruitment-applications|demo-outcomes|property-route|property-visits(?:\/lead)?)\/?$/;
 export const scopeCoachChat = (userId, clientId) => 'coach-private-' + crypto.createHash('sha256').update(String(userId)+'\n'+String(clientId)).digest('hex');
@@ -18,7 +19,8 @@ export function createCoachRequestGuard({ requireActive, publicOrigin = 'https:/
     if(!unsafe.has(req.method))return next();
     const pathname=(req.originalUrl||req.url||'').split('?')[0];
     const origin=req.get('Origin'),site=req.get('Sec-Fetch-Site');
-    if(site==='cross-site'||(origin&&!origins.has(origin))){return res.status(403).json({error:'Abre esta acción desde TEC.'});}
+    const chicagoRecovery = pathname.startsWith('/api/metalworks-crm/password/') && origin === METALWORKS_CRM_ORIGIN;
+    if(site==='cross-site'||(origin&&!origins.has(origin)&&!chicagoRecovery)){return res.status(403).json({error:'Abre esta acción desde TEC.'});}
     const json=req.is('application/json'),binary=req.is('audio/*')||req.is('video/webm')||req.is('application/octet-stream');
     // No-origin non-browser/native clients must use a non-simple content type or
     // header. A foreign browser cannot submit these without an allowed preflight.

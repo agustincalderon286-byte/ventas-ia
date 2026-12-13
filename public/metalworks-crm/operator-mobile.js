@@ -552,6 +552,7 @@ function applyProfileTheme(profile = {}, email = "") {
   const themeLabel = "";
 
   document.body.dataset.crmSkin = skin;
+  window.applyMetalworksPersonalTheme(safeProfile);
 
   if (userChip) {
     userChip.textContent = displayName;

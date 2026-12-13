@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { METALWORKS_CRM_HOST, METALWORKS_CRM_ORIGIN } from "../src/metalworks-crm/origin.js";
 
 import {
   CALLBACK_PATH,
@@ -127,14 +128,17 @@ test("connect then callback saves the new token encrypted and runs the resync", 
   });
 
   const start = fakeResponse();
-  await app.routes[CONNECT_PATH]({ query: {} }, start);
+  await app.routes[CONNECT_PATH]({ hostname: METALWORKS_CRM_HOST, query: {} }, start);
   assert.equal(start.statusCode, 302);
-  const state = new URL(start.location).searchParams.get("state");
+  const consentUrl = new URL(start.location);
+  assert.equal(consentUrl.searchParams.get("redirect_uri"), "https://example.com/cb");
+  const state = consentUrl.searchParams.get("state");
 
   const done = fakeResponse();
   await app.routes[CALLBACK_PATH]({ query: { state, code: "code-1" } }, done);
   assert.equal(done.statusCode, 200);
   assert.match(done.body, /Google Calendar conectado/);
+  assert.ok(done.body.includes(`href="${METALWORKS_CRM_ORIGIN}/metalworks-crm/"`));
 
   const stored = Model.docs.get("default");
   assert.equal(stored.refreshTokenEncrypted.includes("new-refresh"), false);

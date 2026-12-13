@@ -23,6 +23,7 @@ body.crm-app-page[data-crm-skin][data-crm-theme="luna-azul"] {
   --luna-glow: rgba(74, 163, 255, 0.55);
   --luna-accent: #4aa3ff;
   background: #040814;
+  isolation: isolate;
   color: var(--crm-ink);
   color-scheme: dark;
 }

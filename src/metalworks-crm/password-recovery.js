@@ -1,7 +1,8 @@
 import { registerCoachPasswordRecovery } from "../coach-password-recovery.js";
+import { METALWORKS_CRM_ORIGIN } from "./origin.js";
 
 export const METALWORKS_RECOVERY_PATH = "/metalworks-crm/recuperar/";
-const METALWORKS_LOGIN_URL = "https://totalelitecoaching.com/metalworks-crm/login/";
+const METALWORKS_LOGIN_URL = `${METALWORKS_CRM_ORIGIN}/metalworks-crm/login/`;
 
 export function createMetalworksAdminCredentialModel(mongoose) {
   const schema = new mongoose.Schema({
@@ -45,6 +46,7 @@ export function registerMetalworksAdminRecovery(app, {
     deliverySecret,
     apiPath: "/api/metalworks-crm/password",
     recoveryPath: METALWORKS_RECOVERY_PATH,
+    publicOrigin: METALWORKS_CRM_ORIGIN,
     deliveryNamespace: "cmwf-recovery-v1",
     minimumPasswordLength: 12,
     canRecover: (email) => Boolean(findManagedAdmin(email)),

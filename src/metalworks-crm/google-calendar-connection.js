@@ -2,6 +2,7 @@
 // The refresh token is kept encrypted in Mongo, so a revoked token can be replaced
 // by signing in again instead of editing Render environment variables.
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
+import { METALWORKS_CRM_HOST, METALWORKS_CRM_ORIGIN } from "./origin.js";
 
 export const METALWORKS_CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.events";
 const GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
@@ -46,11 +47,11 @@ export function createConnectionStateStore({ now = Date.now } = {}) {
     }
   };
   return {
-    create(startedBy = "") {
+    create(startedBy = "", returnToChicago = false) {
       sweep();
       const state = base64Url(randomBytes(24));
       const verifier = base64Url(randomBytes(48));
-      pending.set(state, { verifier, startedBy, createdAt: now() });
+      pending.set(state, { verifier, startedBy, returnToChicago, createdAt: now() });
       return { state, verifier, challenge: base64Url(createHash("sha256").update(verifier).digest()) };
     },
     take(state = "") {
@@ -171,13 +172,14 @@ function escapeHtml(value = "") {
   return String(value).replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 }
 
-function resultPage(res, status, title, body) {
+function resultPage(res, status, title, body, returnToChicago = false) {
+  const returnPath = returnToChicago ? `${METALWORKS_CRM_ORIGIN}/metalworks-crm/` : "/metalworks-crm/";
   res.status(status).type("html").send(`<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" /><title>${escapeHtml(title)}</title>
 <style>body{font-family:-apple-system,Segoe UI,sans-serif;background:#eef3f8;color:#182433;display:grid;place-items:center;min-height:100vh;margin:0;padding:24px}
 main{max-width:460px;background:#fff;border-radius:20px;padding:28px;box-shadow:0 20px 50px rgba(20,38,61,.12)}
 h1{font-size:1.4rem;margin:0 0 10px}p{line-height:1.5;color:#4b5d70}a{display:inline-block;margin-top:14px;padding:12px 18px;border-radius:12px;background:#274c77;color:#fff;text-decoration:none;font-weight:700}</style>
-</head><body><main><h1>${escapeHtml(title)}</h1><p>${escapeHtml(body)}</p><a href="/metalworks-crm/">Volver al CRM</a></main></body></html>`);
+</head><body><main><h1>${escapeHtml(title)}</h1><p>${escapeHtml(body)}</p><a href="${returnPath}">Volver al CRM</a></main></body></html>`);
 }
 
 export function registerMetalworksGoogleCalendarConnectionRoutes(
@@ -208,7 +210,7 @@ export function registerMetalworksGoogleCalendarConnectionRoutes(
     }
 
     const startedBy = String(auth.email || auth.profile?.email || auth.displayName || "").slice(0, 160);
-    const { state, challenge } = states.create(startedBy);
+    const { state, challenge } = states.create(startedBy, req.hostname === METALWORKS_CRM_HOST);
     res.redirect(buildGoogleCalendarAuthUrl({ clientId, redirectUri, state, challenge }));
   });
 
@@ -218,7 +220,7 @@ export function registerMetalworksGoogleCalendarConnectionRoutes(
       return resultPage(res, 400, "El enlace ya venció", "Vuelve al CRM y toca otra vez «Conectar Google Calendar».");
     }
     if (req.query?.error) {
-      return resultPage(res, 400, "Google no dio el permiso", `Google respondió: ${String(req.query.error).slice(0, 80)}.`);
+      return resultPage(res, 400, "Google no dio el permiso", `Google respondió: ${String(req.query.error).slice(0, 80)}.`, entry.returnToChicago);
     }
 
     const { clientId, clientSecret } = getClientConfig();
@@ -237,9 +239,10 @@ export function registerMetalworksGoogleCalendarConnectionRoutes(
         200,
         "Google Calendar conectado",
         email ? `Las citas del CRM se copian otra vez al calendario usando la cuenta ${email}.` : "Las citas del CRM se copian otra vez a Google Calendar.",
+        entry.returnToChicago,
       );
     } catch (error) {
-      return resultPage(res, 502, "No se pudo conectar", String(error?.message || "Error de Google.").slice(0, 200));
+      return resultPage(res, 502, "No se pudo conectar", String(error?.message || "Error de Google.").slice(0, 200), entry.returnToChicago);
     }
   });
 }
