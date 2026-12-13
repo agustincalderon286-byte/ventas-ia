@@ -1,0 +1,307 @@
+/*
+ * "Luna azul": Rigoberto's personal theme, loaded after premium.css. Night blue with
+ * electric-blue glow, his picture behind everything (like a MySpace page) and glass cards
+ * on top so the text stays readable. Only applies when the page has data-crm-theme="luna-azul".
+ */
+body.crm-app-page[data-crm-skin][data-crm-theme="luna-azul"] {
+  --crm-bg: #050a18;
+  --crm-panel: rgba(9, 15, 36, 0.72);
+  --crm-line: rgba(110, 170, 255, 0.2);
+  --crm-ink: #eef4ff;
+  --crm-muted: #a8b8d8;
+  --crm-red: #4aa3ff;
+  --crm-red-deep: #2f7fe8;
+  --crm-charcoal: #eef4ff;
+  --crm-blue: #5cb1ff;
+  --crm-brand: #4aa3ff;
+  --crm-fill: rgba(255, 255, 255, 0.08);
+  --crm-fill-strong: rgba(255, 255, 255, 0.14);
+  --crm-shadow: 0 0 0 1px rgba(90, 170, 255, 0.22), 0 0 26px rgba(40, 120, 255, 0.18);
+  --luna-glass: rgba(8, 13, 32, 0.7);
+  --luna-glass-strong: rgba(6, 10, 26, 0.86);
+  --luna-field: rgba(10, 18, 42, 0.66);
+  --luna-glow: rgba(74, 163, 255, 0.55);
+  --luna-accent: #4aa3ff;
+  background: #040814;
+  color: var(--crm-ink);
+  color-scheme: dark;
+}
+
+/* The picture, fixed behind the page, darker toward the bottom where the lists are. */
+body.crm-app-page[data-crm-skin][data-crm-theme="luna-azul"]::before {
+  content: "";
+  display: block;
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background:
+    linear-gradient(180deg, rgba(3, 7, 20, 0.28) 0%, rgba(3, 7, 20, 0.6) 42%, rgba(3, 7, 20, 0.86) 100%),
+    url("/api/metalworks-crm/theme/background") center 18% / cover no-repeat,
+    #040814;
+  opacity: 1;
+  filter: none;
+  pointer-events: none;
+}
+
+body.crm-app-page[data-crm-skin][data-crm-theme="luna-azul"] :is(.crm-shell, main, .crm-workspace, .crm-layout) {
+  background: transparent;
+}
+
+/* Text. */
+body.crm-app-page[data-crm-skin][data-crm-theme="luna-azul"] :is(h1, h2, h3, h4, strong, label, legend, dt, dd, p, li, td, th) {
+  color: var(--crm-ink);
+}
+
+body.crm-app-page[data-crm-skin][data-crm-theme="luna-azul"] :is(.crm-header h1, .crm-panel-head h2) {
+  text-shadow: 0 0 18px var(--luna-glow);
+}
+
+body.crm-app-page[data-crm-skin][data-crm-theme="luna-azul"] :is(.crm-subtitle, .crm-eyebrow, .crm-panel-head p, .crm-empty-state, .crm-detail-meta, small, .crm-muted, [data-crm-collection-count]) {
+  color: var(--crm-muted);
+}
+
+body.crm-app-page[data-crm-skin][data-crm-theme="luna-azul"] a:not([class]) {
+  color: #8cc8ff;
+}
+
+/* Header and bottom bar: dark frosted glass. */
+body.crm-app-page[data-crm-skin][data-crm-theme="luna-azul"] .crm-header {
+  border-bottom-color: rgba(90, 170, 255, 0.22);
+  background: rgba(4, 8, 22, 0.5);
+}
+
+body.crm-app-page[data-crm-skin][data-crm-theme="luna-azul"] .crm-header .crm-eyebrow::before {
+  background: var(--luna-accent);
+  box-shadow: 0 0 8px var(--luna-accent);
+}
+
+/* Cards and panels: glass over the picture. */
+body.crm-app-page[data-crm-skin][data-crm-theme="luna-azul"] :is(.crm-panel, .crm-summary-card, .crm-resource-section, .crm-login-card, .crm-upload-panel, .crm-composer-card, .crm-agenda-card, .crm-activity-card, .crm-metric-card, .crm-mini-lead-card, .crm-mobile-collapsible, .crm-contact-card, .crm-detail-card, details, dialog, .crm-call-sheet) {
+  border-color: rgba(90, 170, 255, 0.22);
+  background: var(--luna-glass);
+  box-shadow: var(--crm-shadow);
+  color: var(--crm-ink);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  backdrop-filter: blur(16px) saturate(140%);
+}
+
+body.crm-app-page[data-crm-skin][data-crm-theme="luna-azul"] :is(.crm-header-menu [role="menu"], .crm-header-menu > div, .crm-menu-panel) {
+  border-color: rgba(90, 170, 255, 0.25);
+  background: var(--luna-glass-strong);
+}
+
+/* Bars and rows that are white in the regular look. */
+body.crm-app-page[data-crm-skin][data-crm-theme="luna-azul"] :is(.crm-form-actions-sticky, .crm-agenda-section-heading) {
+  border-color: rgba(90, 170, 255, 0.22);
+  background: var(--luna-glass-strong);
+  color: var(--crm-ink);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+}
+
+body.crm-app-page[data-crm-skin][data-crm-theme="luna-azul"] .crm-resource-item {
+  border-color: rgba(90, 170, 255, 0.22);
+  background: var(--luna-field);
+  color: var(--crm-ink);
+}
+
+/* Buttons. */
+body.crm-app-page[data-crm-skin][data-crm-theme="luna-azul"] :is(.crm-secondary-button, .crm-card-action, .crm-action-link, .crm-header-menu > summary, .crm-chip, .crm-user-chip, .crm-gcal-status) {
+  border: 1px solid rgba(90, 170, 255, 0.26);
+  background: var(--luna-field);
+  color: var(--crm-ink);
+}
+
+body.crm-app-page[data-crm-skin][data-crm-theme="luna-azul"] :is(.crm-secondary-button, .crm-card-action, .crm-action-link):hover {
+  background: rgba(30, 60, 120, 0.6);
+}
+
+body.crm-app-page[data-crm-skin][data-crm-theme="luna-azul"] .crm-gcal-status {
+  color: #8cc8ff;
+}
+
+body.crm-app-page[data-crm-skin][data-crm-theme="luna-azul"] .crm-primary-button {
+  background: linear-gradient(180deg, #4aa3ff, #1f62e6);
+  box-shadow: 0 0 16px rgba(74, 163, 255, 0.45);
+  color: #fff;
+}
+
+body.crm-app-page[data-crm-skin][data-crm-theme="luna-azul"] .crm-primary-button:hover {
+  background: linear-gradient(180deg, #5cb1ff, #2a6ff0);
+}
+
+/* Tabs and segmented controls. */
+body.crm-app-page[data-crm-skin][data-crm-theme="luna-azul"] .crm-tab-button {
+  background: var(--luna-field);
+  color: var(--crm-muted);
+}
+
+body.crm-app-page[data-crm-skin][data-crm-theme="luna-azul"] .crm-tab-button.is-active {
+  background: linear-gradient(180deg, #4aa3ff, #1f62e6);
+  color: #fff;
+}
+
+body.crm-app-page[data-crm-skin][data-crm-theme="luna-azul"] :is(.crm-detail-tabs, .crm-view-toggle) {
+  border: 1px solid rgba(90, 170, 255, 0.26);
+  background: var(--luna-field);
+}
+
+body.crm-app-page[data-crm-skin][data-crm-theme="luna-azul"] :is(.crm-detail-tabs, .crm-view-toggle) .crm-tab-button {
+  background: transparent;
+  color: var(--crm-muted);
+}
+
+body.crm-app-page[data-crm-skin][data-crm-theme="luna-azul"] :is(.crm-detail-tabs, .crm-view-toggle) .crm-tab-button.is-active {
+  background: linear-gradient(180deg, #4aa3ff, #1f62e6);
+  box-shadow: 0 0 14px rgba(74, 163, 255, 0.55);
+  color: #fff;
+}
+
+/* Fields. */
+body.crm-app-page[data-crm-skin][data-crm-theme="luna-azul"] :is(input, select, textarea) {
+  border: 1px solid rgba(90, 170, 255, 0.26);
+  background-color: var(--luna-field);
+  color: var(--crm-ink);
+}
+
+body.crm-app-page[data-crm-skin][data-crm-theme="luna-azul"] :is(input, select, textarea):focus {
+  border-color: rgba(120, 190, 255, 0.8);
+  background-color: rgba(12, 22, 52, 0.85);
+  box-shadow: 0 0 0 4px rgba(74, 163, 255, 0.2);
+}
+
+body.crm-app-page[data-crm-skin][data-crm-theme="luna-azul"] :is(input, textarea)::placeholder {
+  color: #8394b8;
+}
+
+body.crm-app-page[data-crm-skin][data-crm-theme="luna-azul"] select option {
+  background: #0b1430;
+  color: #eef4ff;
+}
+
+body.crm-app-page[data-crm-skin][data-crm-theme="luna-azul"] :is(.crm-toolbar, .crm-detail-form, .crm-manual-lead-form) label > span:first-child {
+  color: var(--crm-muted);
+}
+
+/* Status pills on dark. */
+body.crm-app-page[data-crm-skin][data-crm-theme="luna-azul"] .crm-status-badge { background: rgba(255, 255, 255, 0.1); color: #cdd8ef; }
+body.crm-app-page[data-crm-skin][data-crm-theme="luna-azul"] .crm-status-badge[data-status="new"] { background: rgba(74, 163, 255, 0.2); color: #9fd0ff; }
+body.crm-app-page[data-crm-skin][data-crm-theme="luna-azul"] .crm-status-badge:is([data-status="contacted"], [data-status="quoted"]) { background: rgba(255, 179, 64, 0.18); color: #ffd08a; }
+body.crm-app-page[data-crm-skin][data-crm-theme="luna-azul"] .crm-status-badge[data-status="booked"] { background: rgba(140, 130, 255, 0.2); color: #c3bdff; }
+body.crm-app-page[data-crm-skin][data-crm-theme="luna-azul"] .crm-status-badge[data-status="won"] { background: rgba(60, 210, 110, 0.18); color: #8ff0b0; }
+
+/* The leads list: one glowing glass card with message-style rows. */
+body.crm-app-page[data-crm-skin][data-crm-theme="luna-azul"] .crm-leads-panel {
+  background: transparent;
+}
+
+body.crm-app-page[data-crm-skin][data-crm-theme="luna-azul"] .crm-lead-list:has(> .crm-thread-row) {
+  border: 0;
+  background: var(--luna-glass);
+  box-shadow: 0 0 0 1px rgba(90, 170, 255, 0.35), 0 0 28px rgba(40, 120, 255, 0.28);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  backdrop-filter: blur(16px) saturate(140%);
+}
+
+body.crm-app-page[data-crm-skin][data-crm-theme="luna-azul"] .crm-thread-row {
+  border-color: rgba(120, 170, 255, 0.14);
+  background: transparent;
+}
+
+body.crm-app-page[data-crm-skin][data-crm-theme="luna-azul"] .crm-thread-row.is-active {
+  background: rgba(74, 163, 255, 0.16);
+}
+
+body.crm-app-page[data-crm-skin][data-crm-theme="luna-azul"] :is(.crm-thread-preview, .crm-thread-time) {
+  color: var(--crm-muted);
+}
+
+body.crm-app-page[data-crm-skin][data-crm-theme="luna-azul"] .crm-thread-meta {
+  color: #7f93ba;
+}
+
+body.crm-app-page[data-crm-skin][data-crm-theme="luna-azul"] .crm-thread-avatar {
+  background: linear-gradient(180deg, #2a3550, #141b2e);
+  box-shadow: 0 0 0 1.5px rgba(90, 170, 255, 0.55), 0 0 12px rgba(74, 163, 255, 0.35);
+  color: #dfe9ff;
+}
+
+body.crm-app-page[data-crm-skin][data-crm-theme="luna-azul"] .crm-thread-avatar[data-tone="1"] { background: linear-gradient(180deg, #4aa3ff, #1f4fc0); }
+body.crm-app-page[data-crm-skin][data-crm-theme="luna-azul"] .crm-thread-avatar[data-tone="2"] { background: linear-gradient(180deg, #c9d3e3, #7d8aa3); color: #0b1020; }
+body.crm-app-page[data-crm-skin][data-crm-theme="luna-azul"] .crm-thread-avatar[data-tone="3"] { background: linear-gradient(180deg, #2f6cf0, #122b78); }
+
+/* Bottom tab bar. */
+@media (max-width: 1080px) {
+  body.crm-app-page[data-crm-skin][data-crm-theme="luna-azul"] .crm-mobile-shell {
+    border-top-color: rgba(90, 170, 255, 0.25);
+    background: rgba(4, 8, 22, 0.8);
+  }
+
+  body.crm-app-page[data-crm-skin][data-crm-theme="luna-azul"] .crm-mobile-shell-tabs .crm-tab-button,
+  body.crm-app-page[data-crm-skin][data-crm-theme="luna-azul"] .crm-mobile-shell-tabs .crm-tab-button.is-active {
+    background: transparent;
+    box-shadow: none;
+  }
+
+  body.crm-app-page[data-crm-skin][data-crm-theme="luna-azul"] .crm-mobile-shell-tabs .crm-tab-button {
+    color: #7f8fb0;
+  }
+
+  body.crm-app-page[data-crm-skin][data-crm-theme="luna-azul"] .crm-mobile-shell-tabs .crm-tab-button.is-active {
+    color: #6bb6ff;
+    text-shadow: 0 0 10px rgba(74, 163, 255, 0.8);
+  }
+}
+
+/* The song's play/pause button, floating above the bottom bar. */
+.crm-theme-music {
+  position: fixed;
+  right: 14px;
+  bottom: calc(86px + env(safe-area-inset-bottom, 0px));
+  z-index: 60;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 64px;
+  height: 44px;
+  padding: 0 14px;
+  border: 1px solid rgba(110, 180, 255, 0.55);
+  border-radius: 999px;
+  background: rgba(6, 12, 30, 0.82);
+  box-shadow: 0 0 18px rgba(74, 163, 255, 0.45);
+  color: #eaf3ff;
+  font: 600 0.95rem/1 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+  cursor: pointer;
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+
+.crm-theme-music .crm-theme-music-note {
+  color: #6bb6ff;
+  font-size: 1.15rem;
+}
+
+.crm-theme-music.is-playing .crm-theme-music-note {
+  animation: crm-theme-music-pulse 1.2s ease-in-out infinite;
+}
+
+.crm-theme-music .crm-theme-music-icon {
+  display: inline-flex;
+}
+
+@keyframes crm-theme-music-pulse {
+  50% { text-shadow: 0 0 12px #4aa3ff; transform: scale(1.15); }
+}
+
+@media (min-width: 1081px) {
+  .crm-theme-music {
+    bottom: 22px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .crm-theme-music.is-playing .crm-theme-music-note {
+    animation: none;
+  }
+}

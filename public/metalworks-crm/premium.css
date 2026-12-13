@@ -363,3 +363,9 @@ body.crm-app-page[data-crm-skin] .crm-system-status:empty {
     box-shadow: var(--crm-shadow);
   }
 }
+
+/* Counters next to a panel title ("1 agendada") stay on one line instead of being cut off. */
+body.crm-app-page[data-crm-skin] .crm-panel-head > .crm-chip {
+  flex: none;
+  white-space: nowrap;
+}

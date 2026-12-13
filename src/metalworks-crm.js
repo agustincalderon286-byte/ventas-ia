@@ -71,7 +71,14 @@ const METALWORKS_CRM_USER_PROFILES = {
     displayName: "Rigo",
     skin: "executive-steel",
     themeLabel: "",
+    // Rigoberto's own page: night-blue theme with his picture behind and his song on opening.
+    theme: "luna-azul",
   },
+};
+// Personal themes: a look layered over the CRM plus a background picture and a song, served
+// only to the account that has the theme.
+const METALWORKS_CRM_THEMES = {
+  "luna-azul": { background: "fondo.jpg", song: "cancion.m4a" },
 };
 const METALWORKS_CRM_DASHBOARD_LEAD_SELECT = [
   "fullName",
@@ -1102,6 +1109,8 @@ function getMetalworksCrmProfile(email = "") {
     displayName: managed?.displayName || preset.displayName || (safeEmail ? safeEmail.split("@")[0] : "CMWF Admin"),
     skin: preset.skin || "executive-steel",
     themeLabel: preset.themeLabel || "",
+    theme: METALWORKS_CRM_THEMES[preset.theme] ? preset.theme : "",
+    themeSong: Boolean(METALWORKS_CRM_THEMES[preset.theme]?.song),
   };
 }
 
@@ -1120,7 +1129,8 @@ async function sendMetalworksCrmShell(res, filePath, profile = {}) {
   const phoneLink = profile.phoneAccess
     ? '<a class="crm-secondary-button crm-action-link" href="/metalworks-crm/phone-access/">Acceso telefónico</a>'
     : "";
-  const html = template.replace(/data-crm-skin="[^"]*"/, `data-crm-skin="${safeSkin}"`)
+  const theme = METALWORKS_CRM_THEMES[profile?.theme] ? profile.theme : "";
+  const html = template.replace(/data-crm-skin="[^"]*"/, `data-crm-skin="${safeSkin}"${theme ? ` data-crm-theme="${theme}"` : ""}`)
     .replace("<!-- CRM phone access -->", phoneLink);
   res.type("html").send(html);
 }
@@ -12847,6 +12857,24 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
       console.error("Error loading Metal Works CRM shell:", error.message);
       respondError(res, 500, "No pude abrir el shell del CRM.");
     }
+  });
+
+  // The picture and the song of a personal theme, only for the account that has it.
+  app.get("/api/metalworks-crm/theme/:part", async (req, res) => {
+    let auth;
+    try {
+      auth = await getAuth(req, { touch: false });
+    } catch {
+      return respondError(res, 503, "No pude verificar tu sesion. Intenta de nuevo.");
+    }
+    if (!auth.email) return respondError(res, 401, "Inicia sesion.");
+    const theme = getMetalworksCrmProfile(auth.email).theme;
+    const file = METALWORKS_CRM_THEMES[theme]?.[req.params.part === "background" ? "background" : req.params.part === "song" ? "song" : ""];
+    if (!file) return respondError(res, 404, "No hay nada aqui.");
+    res.set("Cache-Control", "private, max-age=86400");
+    return res.sendFile(path.join(privateDir, "metalworks-crm-themes", theme, file), (error) => {
+      if (error && !res.headersSent) respondError(res, 404, "No hay nada aqui.");
+    });
   });
 
   app.get(
