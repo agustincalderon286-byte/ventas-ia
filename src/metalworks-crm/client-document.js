@@ -3,7 +3,7 @@ export const CHICAGO_DOCUMENT_EMAIL = "info@cmwnf.com";
 export const CHICAGO_DOCUMENT_COMPANY = {
   name: "Chicago Metal Works & Fencing",
   owner: "Rigoberto Calderón",
-  phone: "(708) 731-6762",
+  phone: "(708) 340-6162",
   email: "info@cmwnf.com",
   website: "chicagometalworksandfencing.com",
 };

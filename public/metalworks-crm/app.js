@@ -306,8 +306,8 @@ async function apiRequest(url, options = {}) {
 
 const METALWORKS_CONTACT = {
   companyName: "Chicago Metal Works & Fencing",
-  phoneDisplay: "708 731 6762",
-  phoneDigits: "7087316762",
+  phoneDisplay: "708 340 6162",
+  phoneDigits: "7083406162",
   email: "info@cmwnf.com",
   website: "https://www.chicagometalworksandfencing.com/",
 };

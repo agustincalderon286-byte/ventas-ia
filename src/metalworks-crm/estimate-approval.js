@@ -75,7 +75,7 @@ ${body}
 </main></body></html>`;
 }
 
-const contactLine = () => `Questions? Call or text <a href="tel:+17087316762">${escapeHtml(CHICAGO_DOCUMENT_COMPANY.phone)}</a> or email <a href="mailto:${CHICAGO_DOCUMENT_COMPANY.email}">${CHICAGO_DOCUMENT_COMPANY.email}</a>.`;
+const contactLine = () => `Questions? Call or text <a href="tel:+17083406162">${escapeHtml(CHICAGO_DOCUMENT_COMPANY.phone)}</a> or email <a href="mailto:${CHICAGO_DOCUMENT_COMPANY.email}">${CHICAGO_DOCUMENT_COMPANY.email}</a>.`;
 
 function messagePage(title, text, tone = "") {
   return page(title, `<div class="card ${tone}"><h1>${escapeHtml(title)}</h1><p>${text}</p><p class="muted">${contactLine()}</p></div>`);
