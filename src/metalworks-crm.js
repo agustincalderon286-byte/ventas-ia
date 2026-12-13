@@ -30,6 +30,7 @@ import {
   requestUsesBearerToken,
 } from "./metalworks-crm/api-keys.js";
 import { registerMetalworksCrmApiRoutes } from "./metalworks-crm/api-routes.js";
+import { getMasterContextRevisionModel, registerMasterContextRoutes } from "./metalworks-crm/master-context.js";
 import { createMetalworksMediaStore, getMediaKind } from "./metalworks-crm/media.js";
 import { registerMetalworksCrmEntryRedirects } from "./metalworks-crm/origin.js";
 import {
@@ -14138,6 +14139,7 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     sendWebsiteLiveChatReplyPushAlert,
   });
 
+  registerMasterContextRoutes(app, { Revision: getMasterContextRevisionModel(mongoose), requireAuth });
   registerMetalworksCrmApiRoutes(app, {
     requireAuth,
     mongoose,

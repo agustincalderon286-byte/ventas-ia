@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import os from "node:os";
 
 import mongoose from "mongoose";
+import { createMetalworksApiKeyToken, hashMetalworksApiKey } from "../src/metalworks-crm/api-keys.js";
 
 // Registers the whole CRM on a fake app (no database) to check how the API is wired in.
 
@@ -105,4 +106,145 @@ test("the CRM registers the API and keeps keys away from the screen routes", asy
   const guide = fakeResponse();
   await find("get", "/api/metalworks-crm/v1/guide").handler({ headers: {} }, guide);
   assert.match(guide.body, /Dirección base/);
+  for (const endpoint of ["GET /master-context", "PUT /master-context/base", "POST /master-context/entries", "GET /master-context/history"]) {
+    assert.ok(guide.body.includes(`\`${endpoint}\``), `guide documents ${endpoint}`);
+  }
+});
+
+// Exercise the registered routes and real key authentication. Only the Mongo
+// collections are replaced, so queries and inserts still go through Mongoose.
+async function masterContextApi(t) {
+  const env = { METALWORKS_CRM_PASSWORD: "test-only", METALWORKS_CRM_ALLOWED_EMAILS: "writer@example.test,editor@example.test" };
+  for (const [key, value] of Object.entries(env)) {
+    const previous = process.env[key];
+    process.env[key] = value;
+    t.after(() => {
+      if (previous === undefined) delete process.env[key];
+      else process.env[key] = previous;
+    });
+  }
+  const { registerMetalworksCrm } = await import("../src/metalworks-crm.js");
+  const { app, routes } = fakeApp();
+  registerMetalworksCrm(app, { mongoose, publicDir: os.tmpdir(), privateDir: os.tmpdir() });
+  const tokens = [createMetalworksApiKeyToken(), createMetalworksApiKeyToken()];
+  const owners = env.METALWORKS_CRM_ALLOWED_EMAILS.split(",");
+  const keys = owners.map((ownerEmail, i) => ({
+    _id: new mongoose.Types.ObjectId(), ownerEmail, label: `Equipo ${i + 1}`,
+    keyHash: hashMetalworksApiKey(tokens[i]), lastUsedAt: new Date(),
+  }));
+  t.mock.method(mongoose.models.MetalworksCrmApiKey.collection, "findOne", async ({ keyHash }) =>
+    keys.find((key) => key.keyHash === keyHash) ?? null);
+  const collection = mongoose.models.MetalworksMasterContextRevision.collection;
+  const rows = [];
+  function select(filter, options) {
+    return rows.filter((row) => !filter.kind || row.kind === filter.kind)
+      .sort((a, b) => (a._id - b._id) * options.sort._id);
+  }
+  t.mock.method(collection, "findOne", async (filter, options) => select(filter, options)[0] ?? null);
+  t.mock.method(collection, "find", (filter, options) => ({ toArray: async () => select(filter, options) }));
+  t.mock.method(collection, "insertOne", async (row) => {
+    if (rows.some((other) => other._id === row._id)) {
+      throw Object.assign(new Error("Duplicate _id"), { code: 11000 });
+    }
+    rows.push(row);
+    return { acknowledged: true, insertedId: row._id };
+  });
+  async function request(method, suffix, body, user = 0) {
+    const originalUrl = `/api/metalworks-crm/v1/master-context${suffix}`;
+    const route = routes.find((route) => route.method === method && route.path === originalUrl);
+    const res = fakeResponse();
+    const headers = tokens[user] ? { authorization: `Bearer ${tokens[user]}` } : {};
+    await route.handler({ originalUrl, headers, body }, res);
+    return res;
+  }
+  const authors = keys.map(({ _id, ownerEmail, label }) => ({
+    email: ownerEmail, apiKeyId: String(_id), apiKeyLabel: label,
+  }));
+  return { request, authors };
+}
+
+test("master context requires an API key on all four routes", async (t) => {
+  const { request } = await masterContextApi(t);
+  for (const [method, suffix] of [["get", ""], ["get", "/history"], ["put", "/base"], ["post", "/entries"]]) {
+    const res = await request(method, suffix, {}, -1);
+    assert.equal(res.statusCode, 401);
+    assert.equal(res.body.code, "api_key_required");
+  }
+});
+
+test("master context preserves the base, records the authenticated author and renders Markdown in order", async (t) => {
+  const { request, authors } = await masterContextApi(t);
+  const initial = await request("get", "");
+  assert.equal(initial.statusCode, 200);
+  assert.deepEqual(initial.body, {
+    version: 0, updatedAt: null, updatedBy: null, content: "", entriesCount: 0, baseSeeded: false,
+  });
+  const content = "# Manual\n\n" + "á".repeat(51_200) + "\n";
+  const seed = await request("put", "/base", { content, author: "inventado" });
+  assert.equal(seed.statusCode, 201);
+  assert.equal(seed.body.version, 1);
+  assert.deepEqual(seed.body.updatedBy, authors[0]);
+  const repeat = await request("put", "/base", { content: "Reemplazo" });
+  assert.equal(repeat.statusCode, 409);
+  assert.equal(repeat.body.code, "base_already_seeded");
+  assert.deepEqual((await request("get", "/history")).body.entries, []);
+
+  const fields = { section: "Acabado", text: "  Conservar la sangría.\n", source: "Taller" };
+  const append = await request("post", "/entries", {
+    ...fields, author: authors[0], version: 99, createdAt: "2001-01-01",
+  }, 1);
+  assert.equal(append.statusCode, 201);
+  assert.equal(append.body.version, 2);
+  const { entry } = append.body;
+  assert.deepEqual(entry.author, authors[1]);
+  assert.equal(entry.version, 2);
+  assert.equal(entry.source, fields.source);
+  assert.match(entry.createdAt, /^\d{4}-\d\d-\d\dT.*Z$/);
+  assert.equal(entry.createdAtChicago, new Intl.DateTimeFormat("es-US", {
+    timeZone: "America/Chicago", dateStyle: "long", timeStyle: "long",
+  }).format(new Date(entry.createdAt)));
+  const correction = await request("post", "/entries", { section: "Corrección", text: "Usar acabado mate." });
+  assert.equal(correction.body.version, 3);
+  assert.equal(correction.body.entry.source, null);
+  const current = (await request("get", "")).body;
+  assert.deepEqual(current, {
+    content: `${content}\n\n## Acabado\n\n${fields.text}\n\n## Corrección\n\nUsar acabado mate.`,
+    entriesCount: 2, baseSeeded: true, version: 3, updatedBy: authors[0], updatedAt: correction.body.entry.createdAt,
+  });
+  assert.deepEqual((await request("get", "/history")).body.entries, [correction.body.entry, entry]);
+});
+
+test("master context validates field types and UTF-8 sizes before writing", async (t) => {
+  const { request } = await masterContextApi(t);
+  for (const [field, value] of [
+    ["section", "  "], ["section", "s".repeat(161)], ["text", ""], ["text", {}],
+    ["text", "á".repeat(8193)], ["source", false], ["source", "s".repeat(513)],
+    ["content", "   "], ["content", "x".repeat(256 * 1024 + 1)],
+  ]) {
+    const res = field === "content"
+      ? await request("put", "/base", { content: value })
+      : await request("post", "/entries", { section: "Medidas", text: "Datos", [field]: value });
+    assert.equal(res.statusCode, 422);
+    assert.equal(res.body.field, field);
+    assert.equal(res.body.code, "invalid_field");
+  }
+  assert.equal((await request("get", "")).body.version, 0);
+});
+
+test("master context keeps entries before a late seed and serializes competing writes", async (t) => {
+  const { request } = await masterContextApi(t);
+  const post = (text) => request("post", "/entries", { section: "Materiales", text });
+  assert.equal((await post("Primera entrada")).body.version, 1);
+  const results = await Promise.all([
+    request("put", "/base", { content: "Base A" }), request("put", "/base", { content: "Base B" }),
+    post("Segunda entrada"), post("Tercera entrada"),
+  ]);
+  assert.deepEqual(results.slice(0, 2).map((res) => res.statusCode).sort(), [201, 409]);
+  const versions = results.filter((res) => res.statusCode === 201).map((res) => res.body.version).sort();
+  assert.deepEqual(versions, [2, 3, 4]);
+  const state = (await request("get", "")).body;
+  assert.equal(state.version, 4);
+  assert.equal(state.entriesCount, 3);
+  const winningBase = results[0].statusCode === 201 ? "Base A" : "Base B";
+  assert.ok(state.content.startsWith(`${winningBase}\n\n## Materiales\n\nPrimera entrada`));
 });

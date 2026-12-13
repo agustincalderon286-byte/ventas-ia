@@ -9,12 +9,13 @@ Esta API es para el asistente digital de cada persona del equipo. Con ella el as
 3. **Mandar un estimado o factura siempre va en dos pasos**: primero la vista previa, después el envío con el bloque `confirm` de esa vista previa, sin cambiarlo. Antes del segundo paso, dile a la persona a quién va (correo, texto o los dos), qué documento es y por cuánto. Revisa la respuesta: solo se envió si contesta `delivered: true`.
 4. **Antes de crear un lead, busca si ya existe** (`GET /leads?q=...`). Si la API contesta `possible_duplicate`, enséñale el lead que ya existe a la persona. No mandes `allowDuplicate: true` sin su permiso.
 5. **Usa siempre el `id` del lead**, no el nombre, para leer o cambiar. Para hablar con la persona, usa el nombre y el `shortId`.
-6. **Mira `as_of`** en cada respuesta: es la hora exacta en que se leyeron los datos.
+6. **Cuando una respuesta incluya `as_of`**, úsalo para saber a qué hora se leyeron los datos.
 7. **Las horas van en hora de Chicago**: `2026-12-11T15:00`. Si mandas zona, usa el formato completo: `2026-12-11T21:00:00Z`. No mandes solo la fecha.
 8. **Para crear leads y notas, manda un `Idempotency-Key` distinto por acción** (por ejemplo, un UUID). Si se repite la petición, no se duplica. Los envíos de documentos no lo necesitan: cada vista previa sirve una sola vez, y el mismo documento no se manda dos veces.
 9. **No hay forma de borrar leads por la API.** Si la persona lo pide, dile que lo haga desde el CRM.
 10. **WhatsApp no se usa con clientes.** Los canales con clientes son llamada, texto y correo.
 11. **`balance` no es una deuda confirmada.** Es el total menos lo que el equipo anotó como cobrado (`amountCollected`). Si el cobro no se anotó, el saldo sale de más. Antes de decirle a alguien que un cliente debe, confírmalo con la persona.
+12. **Lee el Archivo Maestro Universal con `GET /master-context` antes de cotizar o empezar cualquier trabajo.** Cuando descubras información que el equipo deba reutilizar, agrégala con `POST /master-context/entries`. Para corregir algo, agrega una entrada que identifique la regla anterior y explique la corrección. Conserva siempre el historial. Nunca guardes contraseñas, claves API ni datos privados de clientes en el archivo.
 
 ## Cómo conectarse
 
@@ -22,7 +23,7 @@ Esta API es para el asistente digital de cada persona del equipo. Con ella el as
 - Encabezado: `Authorization: Bearer cmw_...`
 - Mandar y recibir JSON (`Content-Type: application/json`).
 - Límite: 120 peticiones por minuto por clave.
-- Cada cambio queda en el historial del lead con la cuenta de la persona y el nombre de la clave.
+- Los cambios de un lead quedan en su historial. El Archivo Maestro Universal tiene su propio historial compartido por el equipo.
 
 ### Errores
 
@@ -42,6 +43,15 @@ En JSON: `{ "error": "explicación", "code": "codigo" }`. Muchas veces también 
 
 ### Quién soy
 `GET /me` — tu cuenta, el equipo (los nombres que valen para «asignado»), los estados y la zona horaria.
+
+### Archivo Maestro Universal
+
+Las cuatro rutas requieren la clave API personal. El servidor toma el autor de la cuenta y la clave autenticadas. Cada cambio recibe la siguiente versión.
+
+- `GET /master-context` devuelve el Markdown completo en `content`, con el documento base primero y las entradas por versión ascendente. Incluye `version`, `updatedAt` (ISO), `updatedBy` (cuenta, identificador y etiqueta de la clave), `baseSeeded` y `entriesCount`. Un archivo vacío tiene versión 0, contenido vacío y fecha y autor nulos.
+- `PUT /master-context/base` recibe `{ "content": "# Manual del taller\n\n..." }`. Admite hasta 256 KiB de Markdown UTF-8. Devuelve `201` con versión, autor y fecha. Solo se puede sembrar una vez. Si ya hay base, devuelve `409 base_already_seeded`. Se puede sembrar después de las primeras entradas y se conservan todas.
+- `POST /master-context/entries` recibe, por ejemplo, `{ "section": "Cotizaciones", "text": "Confirmar el acabado antes de calcular materiales.", "source": "Reunión de taller" }`. La sección y el texto son obligatorios. La fuente es opcional. Los límites en UTF-8 son 160 bytes para la sección, 16 KiB para el texto y 512 bytes para la fuente. Un campo vacío o fuera de límite devuelve `422`. La respuesta `201` trae `version` y `entry` con autor, sección, texto, fuente, versión, fecha ISO (`createdAt`) y hora legible de Chicago (`createdAtChicago`).
+- `GET /master-context/history` devuelve `entries` con las entradas agregadas, de mayor a menor versión. Si se interrumpe la conexión durante un POST, consulta el historial antes de repetirlo para evitar duplicados.
 
 ### Leads
 `GET /leads` — lista paginada. Filtros, todos opcionales:
