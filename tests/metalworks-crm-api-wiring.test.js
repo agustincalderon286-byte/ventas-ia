@@ -86,6 +86,12 @@ test("the CRM registers the API and keeps keys away from the screen routes", asy
 
   assert.equal(routes.some((route) => route.method === "delete" && route.path.includes("/v1/")), false);
 
+  // Express stops at the first match, so a /v1 route added after the 404 catch-all is never reached.
+  const catchAll = routes.findIndex((route) => route.method === "all" && route.path === "/api/metalworks-crm/v1/*");
+  assert.ok(catchAll > 0, "the /v1 catch-all is registered");
+  const late = routes.slice(catchAll + 1).filter((route) => String(route.path).startsWith("/api/metalworks-crm/v1"));
+  assert.deepEqual(late.map((route) => `${route.method.toUpperCase()} ${route.path}`), [], "every /v1 route comes before the catch-all");
+
   // A key on a screen route (the dashboard, delete, key creation) is refused before any lookup.
   for (const [method, path] of [
     ["get", "/api/metalworks-crm/dashboard"],

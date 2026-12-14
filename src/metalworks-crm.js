@@ -14141,6 +14141,24 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
   });
 
   registerMasterContextRoutes(app, { Revision: getMasterContextRevisionModel(mongoose), requireAuth });
+  // Before the API routes: they end with a catch-all that answers 404 for anything under /v1.
+  registerMetalworksApplicantApiRoutes(app, {
+    requireAuth,
+    mongoose,
+    MetalworksApplicant,
+    MetalworksLead,
+    MetalworksLeadActivity,
+    cleanApplicant,
+    cleanActivity,
+    appendActivity,
+    cleanText,
+    normalizePhone,
+    normalizeEmail,
+    normalizeYesNo: normalizeApplicantYesNo,
+    parseCrmDatetimeInput,
+    statusOptions: METALWORKS_APPLICANT_STATUS_OPTIONS,
+    closedLeadStatuses: METALWORKS_CLOSED_LEAD_STATUSES,
+  });
   registerMetalworksCrmApiRoutes(app, {
     requireAuth,
     mongoose,
@@ -14185,24 +14203,6 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     mediaStore: metalworksMediaStore,
     mergeAssistantUniqueValues,
     textTeamMember: customerSms?.sendToTeam || null,
-  });
-
-  registerMetalworksApplicantApiRoutes(app, {
-    requireAuth,
-    mongoose,
-    MetalworksApplicant,
-    MetalworksLead,
-    MetalworksLeadActivity,
-    cleanApplicant,
-    cleanActivity,
-    appendActivity,
-    cleanText,
-    normalizePhone,
-    normalizeEmail,
-    normalizeYesNo: normalizeApplicantYesNo,
-    parseCrmDatetimeInput,
-    statusOptions: METALWORKS_APPLICANT_STATUS_OPTIONS,
-    closedLeadStatuses: METALWORKS_CLOSED_LEAD_STATUSES,
   });
 
   app.post("/api/public/metalworks/leads", async (req, res) => {
