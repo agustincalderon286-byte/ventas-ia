@@ -391,7 +391,7 @@ const state = {
     readSelectedLeadFromQuery() || String(readStoredJson(CRM_SELECTED_LEAD_STORAGE_KEY, "") || ""),
   selectedApplicantId: String(readStoredJson(CRM_SELECTED_APPLICANT_STORAGE_KEY, "") || ""),
   detailTab: notificationView === "sms" ? "conversation" : "contact",
-  applicantDetailTab: "profile",
+  applicantDetailTab: "contact",
   filters: {
     search: "",
     status: "",
@@ -546,7 +546,9 @@ const applicantDetailTabButtons = Array.from(
 const applicantDetailViews = Array.from(
   document.querySelectorAll("[data-crm-applicant-detail-view]"),
 );
-const applicantMeta = document.querySelector("[data-crm-applicant-meta]");
+const applicantContact = document.querySelector('[data-crm-applicant-detail-view="contact"]');
+const applicantPicker = applicantContact.querySelector("[data-crm-applicant-fields-picker]");
+const applicantPickerButton = applicantContact.querySelector("[data-crm-applicant-fields-toggle]");
 const applicantProfileCard = document.querySelector("[data-crm-applicant-profile-card]");
 const applicantConversationThread = document.querySelector(
   "[data-crm-applicant-conversation-thread]",
@@ -555,9 +557,6 @@ const applicantConversationSummary = document.querySelector(
   "[data-crm-applicant-conversation-summary]",
 );
 const applicantActivityList = document.querySelector("[data-crm-applicant-activity-list]");
-const applicantCallLink = document.querySelector("[data-crm-applicant-call-link]");
-const applicantTextLink = document.querySelector("[data-crm-applicant-text-link]");
-const applicantEmailLink = document.querySelector("[data-crm-applicant-email-link]");
 const photoSection = document.querySelector("[data-crm-photo-section]");
 const photoGrid = document.querySelector("[data-crm-photo-grid]");
 const photoSummary = document.querySelector("[data-crm-photo-summary]");
@@ -842,11 +841,11 @@ function formatApplicantAnswer(value = "") {
   const normalized = String(value || "").trim().toLowerCase();
 
   if (!normalized) {
-    return "Pending";
+    return "Pendiente";
   }
 
   if (normalized === "yes") {
-    return "Yes";
+    return "Sí";
   }
 
   if (normalized === "no") {
@@ -1414,8 +1413,10 @@ function syncMobileShellCopy(activePane = resolveMobilePane()) {
   }
 
   const workspaceEntity = getWorkspaceEntity();
+  const workspaceLabel = state.view === "applicants" ? "Candidato" : "Cliente";
+  document.querySelector("[data-workspace-label]").textContent = workspaceLabel;
   const titles = {
-    workspace: workspaceEntity?.fullName ? truncateText(workspaceEntity.fullName, 36) : "Cliente",
+    workspace: workspaceEntity?.fullName ? truncateText(workspaceEntity.fullName, 36) : workspaceLabel,
     agenda: "Agenda",
     more: "Más",
     inbox: state.view === "applicants" ? "Candidatos" : "Leads",
@@ -3634,7 +3635,7 @@ function syncCollectionChrome() {
 
   if (detailEmpty) {
     detailEmpty.textContent = applicantsView
-      ? "Selecciona un candidato para ver su perfil, conversacion y timeline."
+      ? "Selecciona un candidato para ver su perfil, mensajes e historial."
       : "Selecciona un lead para ver su informacion y trabajar seguimiento.";
   }
 
@@ -3937,30 +3938,40 @@ function getLeadPreviewText(lead = {}) {
   return lead.details || lead.projectType || "Sin mensajes todavía";
 }
 
+function contactTone(person) {
+  return [...String(person.id || "")].reduce((sum, char) => sum + char.charCodeAt(0), 0) % 4;
+}
+
+function phoneListRow(person, { candidate = false, isActive, unreadText = false, meta, preview, time }) {
+  const tone = contactTone(person);
+  return `
+    <article class="crm-thread-row ${isActive ? "is-active" : ""} ${unreadText ? "is-unread" : ""}" ${candidate ? "data-applicant-id" : "data-lead-id"}="${escapeAttribute(person.id)}" role="button" tabindex="0">
+      <span class="crm-thread-dot" aria-hidden="true"></span>
+      <span class="crm-thread-avatar" data-tone="${tone}" aria-hidden="true">${escapeHtml(getContactInitials(person))}</span>
+      <span class="crm-thread-body">
+        <span class="crm-thread-top">
+          <strong class="crm-thread-name">${escapeHtml(getContactDisplayName(person))}</strong>
+          <span class="crm-thread-time">${escapeHtml(formatThreadListTime(time))}</span>
+        </span>
+        <span class="crm-thread-preview">${unreadText ? '<span class="crm-sr-only">Texto nuevo. </span>' : ""}${escapeHtml(preview)}</span>
+        ${meta ? `<span class="crm-thread-meta" data-status="${escapeAttribute(person.status || "")}">${escapeHtml(meta)}</span>` : ""}
+      </span>
+    </article>
+  `;
+}
+
 function buildLeadCardMarkup(lead = {}) {
   const isActive = lead.id === state.selectedLeadId;
   const unreadText = hasUnreadCustomerText(lead);
-  const tone = [...String(lead.id || "")].reduce((sum, char) => sum + char.charCodeAt(0), 0) % 4;
   const meta = [
     lead.statusLabel,
     lead.projectType,
     lead.estimateAmount ? formatCurrency(lead.estimateAmount) : "",
   ].filter(Boolean).join(" · ");
 
-  return `
-    <article class="crm-thread-row ${isActive ? "is-active" : ""} ${unreadText ? "is-unread" : ""}" data-lead-id="${escapeHtml(lead.id)}" role="button" tabindex="0">
-      <span class="crm-thread-dot" aria-hidden="true"></span>
-      <span class="crm-thread-avatar" data-tone="${tone}" aria-hidden="true">${escapeHtml(getContactInitials(lead))}</span>
-      <span class="crm-thread-body">
-        <span class="crm-thread-top">
-          <strong class="crm-thread-name">${escapeHtml(getContactDisplayName(lead))}</strong>
-          <span class="crm-thread-time">${escapeHtml(formatThreadListTime(getLeadActivityTime(lead)))}</span>
-        </span>
-        <span class="crm-thread-preview">${unreadText ? '<span class="crm-sr-only">Texto nuevo. </span>' : ""}${escapeHtml(getLeadPreviewText(lead))}</span>
-        ${meta ? `<span class="crm-thread-meta" data-status="${escapeHtml(lead.status || "")}">${escapeHtml(meta)}</span>` : ""}
-      </span>
-    </article>
-  `;
+  return phoneListRow(lead, {
+    isActive, unreadText, meta, preview: getLeadPreviewText(lead), time: getLeadActivityTime(lead),
+  });
 }
 
 async function openLeadWorkspace(leadId = "") {
@@ -4142,105 +4153,43 @@ function renderApplicantList(applicants = []) {
   }
 
   emptyState.hidden = true;
-  leadList.innerHTML = applicants
-    .map((applicant) => {
-      const isActive = applicant.id === state.selectedApplicantId;
-      const phoneDigits = normalizePhoneDigits(applicant.phone || applicant.phoneDisplay || "");
-      const roleLabel = applicant.positionApplied || applicant.roleTrack || "Role pending";
-      const interviewChip = applicant.nextActionAt
-        ? `Interview: ${formatDate(applicant.nextActionAt)}`
-        : applicant.nextAction
-          ? `Next: ${applicant.nextAction}`
-          : "";
-      const summaryText =
-        truncateText(applicant.detailsSummary || applicant.experienceSummary || "", 160) ||
-        "No summary captured yet.";
-
-      return `
-        <article class="crm-lead-card crm-applicant-card ${isActive ? "is-active" : ""}" data-applicant-id="${escapeHtml(applicant.id)}">
-          <div class="crm-lead-card-head">
-            <div>
-              <h3>${escapeHtml(applicant.fullName || "Sin nombre")}</h3>
-              <div class="crm-lead-card-meta">
-                <span>${escapeHtml(roleLabel)}</span>
-                <span>${escapeHtml(applicant.phoneDisplay || applicant.email || "Sin contacto")}</span>
-                <span>${escapeHtml(applicant.location || applicant.languages || "")}</span>
-              </div>
-            </div>
-            <span class="crm-status-badge" data-status="${escapeHtml(applicant.status)}">
-              ${escapeHtml(applicant.statusLabel)}
-            </span>
-          </div>
-          <div class="crm-micro-list">
-            <span class="crm-chip">${escapeHtml(formatDate(applicant.createdAt) || "Sin fecha")}</span>
-            ${applicant.languages ? `<span class="crm-chip">${escapeHtml(applicant.languages)}</span>` : ""}
-            ${applicant.yearsExperience ? `<span class="crm-chip">${escapeHtml(applicant.yearsExperience)} yrs</span>` : ""}
-            ${interviewChip ? `<span class="crm-chip">${escapeHtml(interviewChip)}</span>` : ""}
-            <span class="crm-chip">${escapeHtml(formatApplicantSource(applicant))}</span>
-          </div>
-          <div class="crm-lead-card-summary">
-            <span>${escapeHtml(summaryText)}</span>
-          </div>
-          <div class="crm-card-actions">
-            ${
-              phoneDigits
-                ? `<a href="${escapeHtml(buildTelHref(phoneDigits))}" class="crm-card-action" data-prevent-select>Llamar</a>`
-                : ""
-            }
-            ${
-              phoneDigits
-                ? `<a href="${escapeHtml(buildSmsHref(phoneDigits))}" class="crm-card-action" data-prevent-select>Texto</a>`
-                : ""
-            }
-            ${
-              applicant.email
-                ? `<a href="mailto:${escapeHtml(applicant.email)}" class="crm-card-action" data-prevent-select>Email</a>`
-                : `<button type="button" class="crm-card-action" data-card-open-applicant="${escapeHtml(applicant.id)}">Abrir perfil</button>`
-            }
-          </div>
-        </article>
-      `;
-    })
-    .join("");
-
-  leadList.querySelectorAll("[data-prevent-select]").forEach((element) => {
-    element.addEventListener("click", (event) => {
-      event.stopPropagation();
-    });
-  });
-
-  leadList.querySelectorAll("[data-card-open-applicant]").forEach((button) => {
-    button.addEventListener("click", async (event) => {
-      event.stopPropagation();
-      const applicantId = String(button.getAttribute("data-card-open-applicant") || "").trim();
-
-      if (!applicantId) {
-        return;
+  leadList.innerHTML = applicants.map(person => phoneListRow(person, {
+    candidate: true,
+    isActive: person.id === state.selectedApplicantId,
+    time: Date.parse(person.updatedAt || person.lastContactAt || person.createdAt) || 0,
+    preview: person.lastUserMessage || person.detailsSummary || person.experienceSummary ||
+      person.location || person.phoneDisplay || person.email || "Sin mensajes todavía",
+    meta: [person.statusLabel, person.positionApplied || person.roleTrack,
+      person.nextActionAt ? formatPhoneDay(person.nextActionAt) + " " + formatPhoneTime(person.nextActionAt) : person.location].filter(Boolean).join(" · "),
+  })).join("");
+  leadList.querySelectorAll("[data-applicant-id]").forEach(row => {
+    const open = () => openApplicantWorkspace(row.dataset.applicantId);
+    row.addEventListener("click", open);
+    row.addEventListener("keydown", event => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        open();
       }
-
-      rememberSelectedApplicant(applicantId);
-      renderApplicantList(applicants);
-      await loadApplicantDetail(applicantId);
-      openMobileWorkspacePane();
-      scrollDetailIntoView();
     });
   });
+}
 
-  leadList.querySelectorAll("[data-applicant-id]").forEach((card) => {
-    card.addEventListener("click", async () => {
-      const applicantId = String(card.getAttribute("data-applicant-id") || "").trim();
-
-      if (!applicantId) {
-        return;
-      }
-
-      rememberSelectedApplicant(applicantId);
-      renderApplicantList(applicants);
-      await loadApplicantDetail(applicantId);
-      openMobileWorkspacePane();
-      scrollDetailIntoView();
-    });
+async function openApplicantWorkspace(id) {
+  const applicant = state.applicants.find(item => item.id === id);
+  if (!applicant || state.view !== "applicants") return;
+  rememberSelectedApplicant(id);
+  leadList.querySelectorAll("[data-applicant-id]").forEach(row => {
+    row.classList.toggle("is-active", row.dataset.applicantId === id);
   });
+  state.applicantDetailTab = "contact";
+  const current = state.applicantDetail?.applicant?.id === id;
+  renderApplicantDetail(current ? state.applicantDetail : { applicant, loading: true });
+  openMobileWorkspacePane();
+  try {
+    await loadApplicantDetail(id);
+  } catch (error) {
+    handleCrmError(error, { fallbackMessage: "No pude actualizar la ficha. Vuelve a intentarlo." });
+  }
 }
 
 function renderActivityCards(target, activities = [], options = {}) {
@@ -4584,7 +4533,7 @@ function renderContactCard(lead = null, assets = []) {
   }
   const initials = getContactInitials(lead);
   contactAvatar.textContent = initials;
-  contactAvatar.dataset.tone = String([...String(lead.id || "")].reduce((sum, char) => sum + char.charCodeAt(0), 0) % 4);
+  contactAvatar.dataset.tone = String(contactTone(lead));
   contactName.textContent = getContactDisplayName(lead);
   contactSubtitle.textContent = [lead.statusLabel, lead.projectType, lead.appointmentAssignedTo].filter(Boolean).join(" · ");
 
@@ -4747,171 +4696,154 @@ function syncLiveChatComposer(lead = null) {
   }
 }
 
-function syncApplicantQuickActions(applicant = null) {
-  const phoneDigits = normalizePhoneDigits(applicant?.phone || applicant?.phoneDisplay || "");
-  const hasPhone = Boolean(phoneDigits);
-  const hasEmail = Boolean(applicant?.email);
-
-  if (applicantCallLink) {
-    applicantCallLink.hidden = !hasPhone;
-    applicantCallLink.href = hasPhone ? buildTelHref(phoneDigits) : "#";
-  }
-
-  if (applicantTextLink) {
-    applicantTextLink.hidden = !hasPhone;
-    applicantTextLink.href = hasPhone ? buildSmsHref(phoneDigits) : "#";
-  }
-
-  if (applicantEmailLink) {
-    applicantEmailLink.hidden = !hasEmail;
-    applicantEmailLink.href = hasEmail ? `mailto:${applicant.email}` : "#";
-  }
+function applicantFieldsKey() {
+  return "cmwf-applicant-fields:" + (state.me?.email || "equipo");
 }
 
-function setApplicantDetailTab(tab = "profile") {
-  const nextTab = String(tab || "profile").trim() || "profile";
-  state.applicantDetailTab = nextTab;
+function applicantGroups(groups) {
+  return groups.map(fields => {
+    const rows = fields.filter(([, value]) => value != null && String(value).trim()).map(([label, value, href]) => {
+      const text = escapeHtml(String(value)).replace(/\n/g, "<br>");
+      return `<div class="crm-phone-row"><span class="crm-phone-row-label">${escapeHtml(label)}</span>
+        ${href && href !== "#" ? `<a class="crm-phone-row-value is-link" href="${escapeAttribute(href)}">${text}</a>`
+          : `<span class="crm-phone-row-value">${text}</span>`}</div>`;
+    });
+    return rows.length ? `<div class="crm-phone-group">${rows.join("")}</div>` : "";
+  }).join("");
+}
 
-  applicantDetailTabButtons.forEach((button) => {
-    const isActive = String(button.dataset.crmApplicantDetailTab || "") === nextTab;
-    button.classList.toggle("is-active", isActive);
-    button.setAttribute("aria-pressed", isActive ? "true" : "false");
+function renderApplicantContact(person) {
+  const avatar = applicantContact.querySelector("[data-crm-applicant-avatar]");
+  avatar.textContent = getContactInitials(person);
+  avatar.dataset.tone = String(contactTone(person));
+  applicantContact.querySelector("[data-crm-applicant-name]").textContent = getContactDisplayName(person);
+  applicantContact.querySelector("[data-crm-applicant-subtitle]").textContent =
+    [person.statusLabel, person.positionApplied || person.roleTrack].filter(Boolean).join(" · ");
+  const phone = getLeadPhoneDigits(person);
+  const actions = {
+    call: phone.length === 10 ? buildTelHref(phone) : "",
+    text: phone.length === 10 ? buildSmsHref(phone) : "",
+    email: person.email ? "mailto:" + person.email : "",
+    map: person.location ? buildMapsHref(person) : "",
+  };
+  applicantContact.querySelectorAll("[data-crm-applicant-quick]").forEach(link => {
+    const url = actions[link.dataset.crmApplicantQuick];
+    link.classList.toggle("is-disabled", !url);
+    link.setAttribute("aria-disabled", String(!url));
+    if (url) link.href = url;
+    else link.removeAttribute("href");
   });
+  const sms = applicantDetailWrap.querySelector("[data-crm-applicant-sms]");
+  sms.hidden = !actions.text;
+  if (actions.text) sms.href = actions.text;
+  else sms.removeAttribute("href");
 
-  applicantDetailViews.forEach((view) => {
-    const viewName = String(view.dataset.crmApplicantDetailView || "").trim();
-    view.hidden = viewName !== nextTab;
+  const fields = [
+    ["Teléfono", formatUsPhone(person.phoneDisplay || person.phone || ""), actions.call],
+    ["Correo", person.email, actions.email], ["Ubicación", person.location, actions.map],
+    ["Idiomas", person.languages], ["Años de experiencia", person.yearsExperience],
+    ["Disponibilidad", [person.bestInterviewDay, person.bestInterviewTime].filter(Boolean).join(" · ")],
+    ["Siguiente paso", person.nextAction], ["Fecha de seguimiento", person.nextActionAt && formatDate(person.nextActionAt)],
+    ["Experiencia", person.experienceSummary], ["Fuente", formatApplicantSource(person)],
+  ];
+  const selected = readStoredJson(applicantFieldsKey());
+  const visible = ([label], index) => Array.isArray(selected) ? selected.includes(label) : index < 8;
+  const picker = applicantPicker.querySelector("[data-crm-applicant-fields-options]");
+  if (!picker.childElementCount) {
+    picker.innerHTML = fields.map(([label], i) =>
+      `<label class="crm-phone-field-option"><input type="checkbox" value="${escapeAttribute(label)}" ${visible(fields[i], i) ? "checked" : ""}>
+        <span>${escapeHtml(label)}</span></label>`).join("");
+  }
+  const rows = fields.map((field, index) => visible(field, index) ? field : ["", ""]);
+  applicantContact.querySelector("[data-crm-applicant-groups]").innerHTML =
+    applicantGroups([rows.slice(0, 3), rows.slice(3)]) ||
+    '<p class="crm-phone-empty">Sin datos visibles. Usa «Elegir datos» o abre Detalles.</p>';
+}
+
+function setApplicantDetailTab(tab = "contact") {
+  const changed = tab !== state.applicantDetailTab;
+  state.applicantDetailTab = tab;
+  applicantDetailTabButtons.forEach(button => {
+    const active = button.dataset.crmApplicantDetailTab === tab;
+    button.classList.toggle("is-active", active);
+    button.setAttribute("aria-pressed", String(active));
   });
+  applicantDetailViews.forEach(view => { view.hidden = view.dataset.crmApplicantDetailView !== tab; });
+  if (changed && isMobileCrmLayout() && resolveMobilePane() === "workspace") {
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }
+  if (changed && tab === "conversation") applicantConversationThread.scrollTop = applicantConversationThread.scrollHeight;
+}
+
+function renderApplicantMessages(detail) {
+  const person = detail.applicant;
+  const messages = (person.conversationHistory || []).filter(item => item?.content);
+  const summary = detail.loading ? "Cargando conversación…" : detail.failed ? "No se pudo actualizar la conversación."
+    : messages.length ? "Conversación con el asistente de contratación" : "Sin conversación guardada";
+  applicantConversationSummary.textContent = getContactDisplayName(person) + " · " + summary;
+  const thread = applicantConversationThread;
+  const nearEnd = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 80;
+  let day = "";
+  const html = messages.map(message => {
+    const next = message.createdAt ? formatPhoneDay(message.createdAt) : "";
+    const divider = next && next !== day ? `<p class="crm-phone-day">${escapeHtml(next)}</p>` : "";
+    day = next;
+    const outgoing = message.role === "assistant";
+    const time = message.createdAt ? formatPhoneTime(message.createdAt) : "";
+    const meta = [outgoing ? "Asistente" : "Candidato", time].filter(Boolean).join(" · ");
+    return `${divider}<div class="crm-bubble-row ${outgoing ? "is-out" : "is-in"}">
+      <div class="crm-bubble"><span>${escapeHtml(message.content).replace(/\n/g, "<br>")}</span></div>
+      <span class="crm-bubble-meta">${escapeHtml(meta)}</span></div>`;
+  }).join("");
+  if (thread.innerHTML !== html) thread.innerHTML = html;
+  if (nearEnd) thread.scrollTop = thread.scrollHeight;
 }
 
 function renderApplicantDetail(detail = null) {
+  const changed = state.applicantDetail?.applicant?.id !== detail?.applicant?.id;
   state.applicantDetail = detail;
-
-  if (!detail?.applicant) {
-    applicantDetailWrap.hidden = true;
-    if (state.view === "applicants") {
-      detailWrap.hidden = true;
-      detailEmpty.hidden = false;
-      detailStatus.textContent = "Selecciona un candidato";
-    }
-    if (applicantMeta) {
-      applicantMeta.innerHTML = "";
-    }
-    if (applicantProfileCard) {
-      applicantProfileCard.innerHTML =
-        '<p class="crm-empty-state">Aun no hay informacion detallada para este candidato.</p>';
-    }
-    renderConversationThread(
-      applicantConversationThread,
-      applicantConversationSummary,
-      [],
-      {
-        assistantLabel: "Agustin Hiring",
-        userLabel: "Candidato",
-        emptyBody: "Todavia no hay conversacion guardada para este candidato.",
-      },
-    );
-    renderActivityCards(applicantActivityList, []);
-    syncApplicantQuickActions(null);
-    setApplicantDetailTab("profile");
+  const person = detail?.applicant;
+  if (changed) {
+    applicantPicker.hidden = true;
+    applicantPickerButton.setAttribute("aria-expanded", "false");
+    state.applicantDetailTab = "contact";
+  }
+  applicantDetailWrap.hidden = !person;
+  detailWrap.hidden = true;
+  detailEmpty.hidden = Boolean(person);
+  if (!person) {
+    detailStatus.textContent = "Selecciona un candidato";
+    applicantProfileCard.replaceChildren();
+    applicantConversationThread.replaceChildren();
+    applicantActivityList.replaceChildren();
     applyMobilePaneLayout();
     return;
   }
 
-  const applicant = detail.applicant;
-  const manualNotes = stripGeneratedApplicantNotes(applicant.privateNotes || "");
-  const roleLabel = applicant.positionApplied || applicant.roleTrack || "Role pending";
-
-  detailWrap.hidden = true;
-  applicantDetailWrap.hidden = false;
-  detailEmpty.hidden = true;
-  detailStatus.textContent = `${applicant.statusLabel} · ${roleLabel}`;
-
-  if (applicantMeta) {
-    applicantMeta.innerHTML = `
-      <div class="crm-micro-list">
-        ${applicant.phoneDisplay ? `<span class="crm-chip">${escapeHtml(applicant.phoneDisplay)}</span>` : ""}
-        ${applicant.email ? `<span class="crm-chip">${escapeHtml(applicant.email)}</span>` : ""}
-        ${applicant.location ? `<span class="crm-chip">${escapeHtml(applicant.location)}</span>` : ""}
-        <span class="crm-chip">${escapeHtml(formatApplicantSource(applicant))}</span>
-      </div>
-      <div class="crm-detail-meta">
-        <span><strong>Creado:</strong> ${escapeHtml(formatDate(applicant.createdAt) || "Sin fecha")}</span>
-        <span><strong>Actualizado:</strong> ${escapeHtml(formatDate(applicant.updatedAt) || "Sin registrar")}</span>
-        ${
-          applicant.lastContactAt
-            ? `<span><strong>Ultimo contacto:</strong> ${escapeHtml(formatDate(applicant.lastContactAt))}</span>`
-            : ""
-        }
-        ${
-          applicant.interviewRequestedAt
-            ? `<span><strong>Interview requested:</strong> ${escapeHtml(formatDate(applicant.interviewRequestedAt))}</span>`
-            : ""
-        }
-        ${
-          applicant.nextActionAt
-            ? `<span><strong>Next action:</strong> ${escapeHtml(formatDate(applicant.nextActionAt))}</span>`
-            : ""
-        }
-        <span><strong>Pagina:</strong> ${escapeHtml(applicant.pagePath || applicant.pageUrl || "Sin dato")}</span>
-      </div>
-    `;
-  }
-
-  if (applicantProfileCard) {
-    applicantProfileCard.innerHTML = `
-      <div class="crm-panel-head tight">
-        <div>
-          <h3>Hiring Profile</h3>
-          <p>Calificacion capturada por Agustin 2.0</p>
-        </div>
-      </div>
-      <div class="crm-intake-grid">
-        <span><strong>Position:</strong> ${escapeHtml(roleLabel)}</span>
-        <span><strong>Languages:</strong> ${escapeHtml(applicant.languages || "Pending")}</span>
-        <span><strong>Years experience:</strong> ${escapeHtml(applicant.yearsExperience || "Pending")}</span>
-        <span><strong>Own tools:</strong> ${escapeHtml(formatApplicantAnswer(applicant.hasTools))}</span>
-        <span><strong>Transportation:</strong> ${escapeHtml(formatApplicantAnswer(applicant.hasTransportation))}</span>
-        <span><strong>Field ready:</strong> ${escapeHtml(formatApplicantAnswer(applicant.fieldReady))}</span>
-        <span><strong>Best day:</strong> ${escapeHtml(applicant.nextAction || "Pending")}</span>
-        <span><strong>Interview time:</strong> ${escapeHtml(applicant.nextActionAt ? formatDate(applicant.nextActionAt) : "Pending")}</span>
-      </div>
-      ${
-        applicant.experienceSummary
-          ? `<p class="crm-intake-note"><strong>Background:</strong> ${escapeHtml(applicant.experienceSummary)}</p>`
-          : ""
-      }
-      ${
-        applicant.detailsSummary
-          ? `<p class="crm-intake-note"><strong>Summary:</strong> ${escapeHtml(applicant.detailsSummary)}</p>`
-          : ""
-      }
-      ${
-        manualNotes
-          ? `<p class="crm-intake-note"><strong>Manual notes:</strong> ${escapeHtml(manualNotes)}</p>`
-          : ""
-      }
-      ${
-        applicant.lastUserMessage
-          ? `<p class="crm-intake-note"><strong>Last candidate message:</strong> ${escapeHtml(applicant.lastUserMessage)}</p>`
-          : ""
-      }
-    `;
-  }
-
-  syncApplicantQuickActions(applicant);
-  renderConversationThread(
-    applicantConversationThread,
-    applicantConversationSummary,
-    applicant.conversationHistory || [],
-    {
-      assistantLabel: "Agustin Hiring",
-      userLabel: "Candidato",
-      emptyBody: "Todavia no hay conversacion guardada para este candidato.",
-    },
-  );
+  const role = person.positionApplied || person.roleTrack || "Puesto pendiente";
+  detailStatus.textContent = [person.statusLabel, role].filter(Boolean).join(" · ");
+  renderApplicantContact(person);
+  const date = value => value && formatDate(value);
+  applicantProfileCard.innerHTML = applicantGroups([
+    [["Nombre", getContactDisplayName(person)], ["Puesto", role], ["Estado", person.statusLabel],
+      ["Teléfono", person.phoneDisplay || person.phone], ["Correo", person.email], ["Ubicación", person.location]],
+    [["Idiomas", person.languages], ["Años de experiencia", person.yearsExperience],
+      ["Herramientas propias", formatApplicantAnswer(person.hasTools)],
+      ["Transporte", formatApplicantAnswer(person.hasTransportation)], ["Listo para trabajar en campo", formatApplicantAnswer(person.fieldReady)],
+      ["Experiencia", person.experienceSummary], ["Resumen", person.detailsSummary]],
+    [["Día de entrevista preferido", person.bestInterviewDay], ["Hora preferida", person.bestInterviewTime],
+      ["Entrevista solicitada", date(person.interviewRequestedAt)], ["Siguiente paso", person.nextAction],
+      ["Fecha de seguimiento", date(person.nextActionAt)], ["Notas internas", stripGeneratedApplicantNotes(person.privateNotes || "")]],
+    [["Último mensaje", person.lastUserMessage], ["Último contacto", date(person.lastContactAt)],
+      ["Fuente", formatApplicantSource(person)], ["Página", person.pagePath || person.pageUrl],
+      ["Registro", date(person.createdAt)], ["Última actualización", date(person.updatedAt)]],
+  ]);
+  renderApplicantMessages(detail);
   renderActivityCards(applicantActivityList, detail.activity || []);
-  setApplicantDetailTab(state.applicantDetailTab || "profile");
+  if (detail.loading || detail.failed) {
+    applicantActivityList.textContent = detail.loading ? "Cargando historial…" : "No se pudo actualizar el historial.";
+  }
+  setApplicantDetailTab(state.applicantDetailTab);
   applyMobilePaneLayout();
 }
 
@@ -5351,40 +5283,34 @@ async function renderLeadSnapshot(dashboard, { fromCache = false } = {}) {
 async function renderApplicantCollection() {
   renderFilters(state.dashboard);
   const filteredApplicants = getFilteredApplicants(state.applicants);
+  if (!filteredApplicants.some(person => person.id === state.selectedApplicantId)) {
+    rememberSelectedApplicant(filteredApplicants[0]?.id || "");
+  }
   renderApplicantList(filteredApplicants);
-
-  if (!filteredApplicants.length) {
-    rememberSelectedApplicant("");
+  const applicant = filteredApplicants.find(person => person.id === state.selectedApplicantId);
+  if (!applicant) {
     renderApplicantDetail(null);
     return;
   }
-
-  const selectedStillVisible = filteredApplicants.some(
-    (applicant) => applicant.id === state.selectedApplicantId,
-  );
-
-  if (!selectedStillVisible) {
-    rememberSelectedApplicant(filteredApplicants[0].id);
-  }
-
-  if (state.applicantDetail?.applicant?.id === state.selectedApplicantId) {
+  if (state.applicantDetail?.applicant?.id !== applicant.id) {
+    renderApplicantDetail({ applicant, loading: true });
+  } else {
     renderApplicantDetail(state.applicantDetail);
-    return;
   }
-
   try {
-    await loadApplicantDetail(state.selectedApplicantId);
+    await loadApplicantDetail(applicant.id);
   } catch (error) {
-    handleCrmError(error, {
-      fallbackMessage:
-        "No pude cargar el detalle de este candidato. La lista sigue disponible mientras vuelve la conexion.",
-    });
-    renderApplicantDetail(null);
+    handleCrmError(error, { fallbackMessage: "No pude actualizar la ficha del candidato." });
   }
 }
 
+let applicantListRequest = 0;
+let applicantDetailRequest = 0;
+
 async function loadApplicants() {
+  const request = ++applicantListRequest;
   const result = await apiRequest("/api/metalworks-crm/applicants");
+  if (request !== applicantListRequest || state.view !== "applicants") return;
   state.applicants = Array.isArray(result.applicants) ? result.applicants : [];
   await renderApplicantCollection();
   return state.applicants;
@@ -5603,16 +5529,20 @@ async function loadLeadDetail(leadId) {
 }
 
 async function loadApplicantDetail(applicantId) {
-  if (!applicantId) {
-    renderApplicantDetail(null);
-    return;
+  const request = ++applicantDetailRequest;
+  const stale = () => request !== applicantDetailRequest || state.view !== "applicants" ||
+    state.selectedApplicantId !== applicantId;
+  try {
+    const detail = await apiRequest(`/api/metalworks-crm/applicants/${encodeURIComponent(applicantId)}`);
+    if (stale() || detail.applicant?.id !== applicantId) return;
+    renderApplicantDetail(detail);
+    return detail;
+  } catch (error) {
+    if (stale()) return;
+    if ([401, 403, 404].includes(error.status)) renderApplicantDetail(null);
+    else if (state.applicantDetail?.loading) renderApplicantDetail({ ...state.applicantDetail, loading: false, failed: true });
+    throw error;
   }
-
-  const detail = await apiRequest(
-    `/api/metalworks-crm/applicants/${encodeURIComponent(applicantId)}`,
-  );
-  renderApplicantDetail(detail);
-  return detail;
 }
 
 async function handleSaveLead(event) {
@@ -6033,7 +5963,14 @@ async function handleSendLiveChatReply(event) {
 
 async function setCrmView(view = "leads") {
   const nextView = normalizeCrmView(view);
+  ++applicantListRequest;
+  ++applicantDetailRequest;
   rememberSelectedView(nextView);
+  applyMobilePaneLayout();
+  if (nextView === "applicants") {
+    renderApplicantList(getFilteredApplicants(state.applicants));
+    renderApplicantDetail(state.applicantDetail);
+  }
   renderFilters(state.dashboard);
 
   if (!state.dashboard) {
@@ -6195,9 +6132,21 @@ function bindDetailActions() {
     });
   });
 
+  applicantPickerButton.addEventListener("click", () => {
+    applicantPicker.hidden = !applicantPicker.hidden;
+    applicantPickerButton.setAttribute("aria-expanded", String(!applicantPicker.hidden));
+  });
+  applicantPicker.addEventListener("change", () => {
+    const checked = [...applicantPicker.querySelectorAll("input:checked")].map(input => input.value);
+    writeStoredJson(applicantFieldsKey(), checked);
+    renderApplicantContact(state.applicantDetail.applicant);
+  });
+  applicantDetailWrap.querySelectorAll("[data-applicant-open]").forEach(button => {
+    button.addEventListener("click", () => setApplicantDetailTab(button.dataset.applicantOpen));
+  });
   applicantDetailTabButtons.forEach((button) => {
     button.addEventListener("click", () => {
-      setApplicantDetailTab(button.dataset.crmApplicantDetailTab || "profile");
+      setApplicantDetailTab(button.dataset.crmApplicantDetailTab || "contact");
     });
   });
 }

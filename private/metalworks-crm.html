@@ -12,8 +12,8 @@
     <link rel="manifest" href="/metalworks-crm/crm.webmanifest" />
     <link rel="icon" href="/metalworks-crm/crm-icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/metalworks-crm/crm-icon-180.png" />
-    <link rel="stylesheet" href="/metalworks-crm/styles.css?v=20261213-linea2" />
-    <link rel="stylesheet" href="/metalworks-crm/premium.css?v=20261214-mobile2" />
+    <link rel="stylesheet" href="/metalworks-crm/styles.css?v=20261214-mobile3" />
+    <link rel="stylesheet" href="/metalworks-crm/premium.css?v=20261214-mobile3" />
     <link rel="stylesheet" href="/metalworks-crm/luna.css?v=20261213-linea2" />
   </head>
   <body class="crm-app-page" data-crm-skin="executive-steel">
@@ -89,7 +89,7 @@
             aria-pressed="false"
           >
             <span class="crm-tab-icon" aria-hidden="true">◉</span>
-            Cliente
+            <span data-workspace-label>Cliente</span>
           </button>
           <button
             type="button"
@@ -846,46 +846,77 @@ Customer: 60632..."
           </div>
 
           <div class="crm-detail-wrap" data-crm-applicant-detail-wrap hidden>
-            <div class="crm-detail-tabs" data-crm-applicant-detail-tabs>
-              <button type="button" class="crm-tab-button is-active" data-crm-applicant-detail-tab="profile">
-                Perfil
+            <div class="crm-detail-tabs crm-phone-tabs" data-crm-applicant-detail-tabs>
+              <button type="button" class="crm-tab-button is-active" data-crm-applicant-detail-tab="contact">
+                Contacto
               </button>
               <button type="button" class="crm-tab-button" data-crm-applicant-detail-tab="conversation">
-                Conversacion
+                Mensajes
+              </button>
+              <button type="button" class="crm-tab-button" data-crm-applicant-detail-tab="profile">
+                Detalles
               </button>
               <button type="button" class="crm-tab-button" data-crm-applicant-detail-tab="timeline">
-                Timeline
+                Historial
               </button>
             </div>
 
-            <section class="crm-detail-view" data-crm-applicant-detail-view="profile">
-              <div class="crm-detail-meta" data-crm-applicant-meta></div>
-              <div class="crm-quick-actions">
-                <a href="#" class="crm-secondary-button crm-action-link" data-crm-applicant-call-link hidden>
-                  Call
+            <section class="crm-detail-view crm-phone-contact" data-crm-applicant-detail-view="contact">
+              <div class="crm-phone-contact-top">
+                <button type="button" class="crm-phone-link-button" data-crm-applicant-fields-toggle aria-expanded="false">
+                  Elegir datos
+                </button>
+              </div>
+              <div class="crm-phone-contact-hero">
+                <div class="crm-phone-avatar" data-crm-applicant-avatar aria-hidden="true"></div>
+                <h3 data-crm-applicant-name></h3>
+                <p data-crm-applicant-subtitle></p>
+              </div>
+              <div class="crm-phone-quick" aria-label="Contactar al candidato">
+                <a class="crm-phone-quick-action" data-crm-applicant-quick="text">
+                  <span aria-hidden="true">💬</span>Texto
                 </a>
-                <a href="#" class="crm-secondary-button crm-action-link" data-crm-applicant-text-link hidden>
-                  Text
+                <a href="#" class="crm-phone-quick-action" data-crm-applicant-quick="call">
+                  <span aria-hidden="true">📞</span>Llamar
                 </a>
-                <a href="#" class="crm-secondary-button crm-action-link" data-crm-applicant-email-link hidden>
-                  Email
+                <a href="#" class="crm-phone-quick-action" data-crm-applicant-quick="map" target="_blank" rel="noreferrer">
+                  <span aria-hidden="true">📍</span>Mapa
+                </a>
+                <a href="#" class="crm-phone-quick-action" data-crm-applicant-quick="email">
+                  <span aria-hidden="true">✉️</span>Email
                 </a>
               </div>
-              <section class="crm-intake-card" data-crm-applicant-profile-card></section>
+              <fieldset class="crm-phone-field-picker" data-crm-applicant-fields-picker hidden>
+                <legend>Datos que quieres ver en esta tarjeta</legend>
+                <div data-crm-applicant-fields-options></div>
+              </fieldset>
+              <div class="crm-phone-groups" data-crm-applicant-groups></div>
+              <div class="crm-phone-group crm-phone-links">
+                <button type="button" class="crm-phone-row-button" data-applicant-open="profile">
+                  <span>Experiencia y entrevista</span><span class="crm-phone-row-end">›</span>
+                </button>
+                <button type="button" class="crm-phone-row-button" data-applicant-open="timeline">
+                  <span>Historial</span><span class="crm-phone-row-end">›</span>
+                </button>
+              </div>
             </section>
 
-            <section class="crm-detail-view" data-crm-applicant-detail-view="conversation" hidden>
-              <div class="crm-panel-head tight">
-                <h3>Conversacion completa</h3>
-                <p data-crm-applicant-conversation-summary>Sin transcript guardado.</p>
+            <section class="crm-detail-view crm-phone-messages" data-crm-applicant-detail-view="conversation" hidden>
+              <div class="crm-phone-chat">
+                <p class="crm-phone-chat-line" data-crm-applicant-conversation-summary></p>
+                <div class="crm-phone-thread" data-crm-applicant-conversation-thread></div>
+                <a class="crm-secondary-button crm-action-link" data-crm-applicant-sms hidden>Abrir Mensajes del teléfono</a>
               </div>
-              <div class="crm-conversation-thread" data-crm-applicant-conversation-thread></div>
+            </section>
+
+            <section class="crm-detail-view" data-crm-applicant-detail-view="profile" hidden>
+              <div class="crm-phone-groups" data-crm-applicant-profile-card></div>
             </section>
 
             <section class="crm-detail-view" data-crm-applicant-detail-view="timeline" hidden>
               <div class="crm-panel-head tight">
                 <h3>Actividad reciente</h3>
-                <p>Timeline de este candidato</p>
+                <p>Historial del candidato</p>
               </div>
               <div class="crm-activity-list" data-crm-applicant-activity-list></div>
             </section>
@@ -1086,7 +1117,7 @@ Customer: 60632..."
     <script defer src="/metalworks-crm/webauthn.js"></script>
     <script defer src="/metalworks-crm/access.js?v=20261214-1"></script>
     <script src="/metalworks-crm/mobile-tools.js?v=20261214-1"></script>
-    <script src="/metalworks-crm/app.js?v=20261214-mobile2"></script>
+    <script src="/metalworks-crm/app.js?v=20261214-mobile3"></script>
     <script src="/metalworks-crm/api-keys.js?v=20261210.2"></script>
   </body>
 </html>
