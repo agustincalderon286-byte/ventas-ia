@@ -257,6 +257,10 @@ async function apiRequest(url, options = {}) {
     },
   };
 
+  // A stalled read must not block the mobile workspace or all later polling.
+  if (method === "GET" && /\/(?:leads|dashboard)(?:[/?]|$)/.test(url) && typeof AbortSignal !== "undefined" && AbortSignal.timeout) {
+    config.signal = AbortSignal.timeout(15000);
+  }
   if (options.body) {
     config.body = JSON.stringify(options.body);
   }
@@ -282,6 +286,9 @@ async function apiRequest(url, options = {}) {
 
       return data;
     } catch (error) {
+      if (config.signal?.aborted) {
+        throw createApiError("La conexión está tardando. Intenta de nuevo.", 0, false);
+      }
       const status = Number(error?.status || 0);
       const retryable =
         Boolean(error?.retryable) ||
@@ -466,6 +473,14 @@ const detailStatus = document.querySelector("[data-crm-detail-status]");
 const detailForm = document.querySelector("[data-crm-detail-form]");
 const detailSourceInput = document.querySelector("[data-crm-detail-source-input]");
 const detailPanel = document.querySelector(".crm-detail-panel");
+const openingLead = document.querySelector("[data-crm-opening-lead]");
+
+function setOpeningLead(active) {
+  if (!openingLead || !detailPanel) return;
+  openingLead.hidden = !active;
+  if (active) detailPanel.setAttribute("aria-busy", "true");
+  else detailPanel.removeAttribute("aria-busy");
+}
 const mainGrid = document.querySelector(".crm-main-grid");
 const detailFeedback = document.querySelector("[data-crm-detail-feedback]");
 const actionFeedback = document.querySelector("[data-crm-action-feedback]");
@@ -1153,7 +1168,7 @@ async function refreshExistingPushSubscription({ syncServer = false } = {}) {
 async function loadPushConfig({ silent = false } = {}) {
   if (needsHomeScreenInstallForPush()) {
     setPushFeedback(
-      "On iPhone, add this CRM to your Home Screen first. Then open the installed app and tap Enable Alerts.",
+      "En iPhone, añade el CRM a la pantalla de inicio y activa las alertas desde Más.",
       "muted",
     );
     syncPushControls();
@@ -1173,7 +1188,7 @@ async function loadPushConfig({ silent = false } = {}) {
     if (!state.pushConfig?.webPushConfigured && !silent) {
       setPushFeedback("", "");
     } else if (!state.pushSubscription && Notification.permission === "default" && !silent) {
-      setPushFeedback("Activa las alertas en Más para recibir aviso de leads nuevos en este aparato.", "muted");
+      setPushFeedback("Activa alertas en Más para recibir nuevos leads.", "muted");
     } else if (Notification.permission === "denied" && !silent) {
       setPushFeedback("Las alertas están bloqueadas en este navegador.", "warning");
     } else if (state.pushSubscription && !silent) {
@@ -1305,6 +1320,7 @@ function applyCachedTheme() {
 }
 
 function rememberSelectedView(view = "leads") {
+  setOpeningLead(false);
   state.view = normalizeCrmView(view);
   writeStoredJson(CRM_SELECTED_VIEW_STORAGE_KEY, state.view);
   syncSelectedLeadUrl(state.view === "leads" ? state.selectedLeadId : "");
@@ -1436,10 +1452,46 @@ function setMobileCollapsibleDefaults({ reset = false } = {}) {
   });
 }
 
+const paneOffsets = new Map();
+let lastMobilePane = "";
+let viewportFrame = 0;
+
+function fitConversation() {
+  const viewport = window.visualViewport;
+  const body = document.body;
+  const chatting = isMobileCrmLayout() && resolveMobilePane() === "workspace" &&
+    state.view === "leads" && state.detailTab === "conversation" && Boolean(state.leadDetail?.lead?.id);
+  body.toggleAttribute("data-crm-chat", chatting);
+  const keyboard = chatting && viewport && viewport.scale === 1 &&
+    window.innerHeight - viewport.height > 100;
+  body.toggleAttribute("data-crm-keyboard", Boolean(keyboard));
+  if (keyboard) {
+    body.style.setProperty("--cmw-height", viewport.height + "px");
+    body.style.setProperty("--cmw-top", viewport.offsetTop + "px");
+  } else {
+    body.style.removeProperty("--cmw-height");
+    body.style.removeProperty("--cmw-top");
+  }
+}
+
+function queueViewportFit() {
+  if (viewportFrame || !document.body.hasAttribute("data-crm-chat")) return;
+  viewportFrame = requestAnimationFrame(() => {
+    viewportFrame = 0;
+    const thread = customerSmsHistory;
+    const atEnd = thread && thread.scrollHeight - thread.clientHeight - thread.scrollTop < 60;
+    fitConversation();
+    if (atEnd) thread.scrollTop = thread.scrollHeight;
+  });
+}
+
 function applyMobilePaneLayout() {
   const mobileLayout = isMobileCrmLayout();
 
   if (!mobileLayout) {
+    lastMobilePane = "";
+    fitConversation();
+    syncPhoneThreadPolling();
     delete document.body.dataset.crmMobilePane;
     delete document.body.dataset.crmMobileLayout;
     mobilePaneTargets.forEach((element) => {
@@ -1462,6 +1514,9 @@ function applyMobilePaneLayout() {
     rememberMobilePane(activePane);
   }
 
+  const moving = lastMobilePane && lastMobilePane !== activePane;
+  if (moving) paneOffsets.set(lastMobilePane, Math.max(0, window.scrollY));
+  lastMobilePane = activePane;
   document.body.dataset.crmMobilePane = activePane;
   document.body.dataset.crmMobileLayout = "true";
 
@@ -1487,6 +1542,16 @@ function applyMobilePaneLayout() {
   syncMobilePaneButtons(activePane);
   syncMobileShellCopy(activePane);
   syncMobileSecondaryActions(activePane);
+  fitConversation();
+  syncPhoneThreadPolling();
+  if (moving) {
+    window.scrollTo({ top: activePane === "workspace" ? 0 : paneOffsets.get(activePane) || 0, behavior: "instant" });
+    if (phoneThreadVisible()) {
+      customerSmsHistory.scrollTop = customerSmsHistory.scrollHeight;
+      markPhoneThreadSeen(state.leadDetail.lead.id);
+      void refreshPhoneThread();
+    }
+  }
 }
 
 function openMobileWorkspacePane() {
@@ -1511,6 +1576,12 @@ function persistLeadDetail(detail = null) {
   }
 
   const cache = getLeadDetailCache();
+  // Keep localStorage serialization bounded even after opening many customers.
+  const now = Date.now();
+  const recent = Object.keys(cache).filter(id => id !== leadId).sort((a, b) => cache[b]?.savedAt - cache[a]?.savedAt);
+  recent.forEach((id, index) => {
+    if (index >= 24 || !cache[id]?.savedAt || now - cache[id].savedAt > CRM_CACHE_MAX_AGE_MS) delete cache[id];
+  });
   cache[leadId] = {
     savedAt: Date.now(),
     data: detail,
@@ -1984,6 +2055,7 @@ function buildEstimateSnapshot() {
 
 function setDetailTab(tab = "contact") {
   const nextTab = String(tab || "contact").trim() || "contact";
+  const changed = nextTab !== state.detailTab;
   state.detailTab = nextTab;
 
   detailTabButtons.forEach((button) => {
@@ -1997,8 +2069,12 @@ function setDetailTab(tab = "contact") {
     view.hidden = viewName !== nextTab;
   });
 
-  if (nextTab === "conversation") {
-    // The thread was drawn while hidden, so it opens at the newest message.
+  fitConversation();
+  if (changed && isMobileCrmLayout() && resolveMobilePane() === "workspace") {
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }
+  // A dashboard refresh must not drag someone away from an older message.
+  if (phoneThreadVisible() && (changed || !phoneThreadTimer)) {
     if (customerSmsHistory) customerSmsHistory.scrollTop = customerSmsHistory.scrollHeight;
     void refreshPhoneThread();
     markPhoneThreadSeen(state.leadDetail?.lead?.id || "");
@@ -2013,11 +2089,14 @@ const messagesBadge = document.querySelector("[data-crm-messages-badge]");
 let customerCallsCache = { leadId: "", calls: [] };
 let phoneThreadTimer = 0;
 let phoneThreadHtml = "";
+let callsLoadingFor = null;
 
+const chicagoDay = new Intl.DateTimeFormat("en-CA", { timeZone: CRM_TIME_ZONE });
+const chicagoTime = new Intl.DateTimeFormat("es-MX", { timeZone: CRM_TIME_ZONE, hour: "numeric", minute: "2-digit" });
 function chicagoDayKey(value) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleDateString("en-CA", { timeZone: CRM_TIME_ZONE });
+  return chicagoDay.format(date);
 }
 
 function formatPhoneDay(value) {
@@ -2035,7 +2114,7 @@ function formatPhoneDay(value) {
 function formatPhoneTime(value) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleTimeString("es-MX", { timeZone: CRM_TIME_ZONE, hour: "numeric", minute: "2-digit" });
+  return chicagoTime.format(date);
 }
 
 function formatUsPhone(value = "") {
@@ -2112,7 +2191,7 @@ function renderPhoneThreadItem(kind, item) {
     const summary = item.summary || (item.processingFailed ? "La transcripción quedó pendiente de revisión."
       : item.recording ? "Preparando el resumen de la llamada…" : "");
     const audioUrl = `/api/metalworks-crm/leads/${encodeURIComponent(state.leadDetail?.lead?.id || "")}/customer-calls/${encodeURIComponent(item.id)}/audio`;
-    return `<article class="crm-phone-call${answered ? "" : " is-missed"}">
+    return `<article data-call-key="${escapeAttribute(item.id)}" class="crm-phone-call${answered ? "" : " is-missed"}">
       <p class="crm-phone-call-title"><span aria-hidden="true">${answered ? "📞" : "☎️"}</span> ${escapeHtml(title)} <small>${escapeHtml(time)}</small></p>
       ${summary ? `<p>${escapeHtml(summary)}</p>` : ""}
       ${item.recording ? `<audio controls preload="none" aria-label="Grabación de la llamada" src="${escapeAttribute(audioUrl)}"></audio>` : ""}
@@ -2172,7 +2251,41 @@ function renderPhoneThread() {
   const sameLead = phoneThreadHtml.startsWith(`${lead.id}|`);
   const nearBottom = customerSmsHistory.scrollHeight - customerSmsHistory.scrollTop - customerSmsHistory.clientHeight < 120;
   phoneThreadHtml = signature;
-  customerSmsHistory.innerHTML = html;
+  // Preserve the open transcript and keep existing audio nodes attached on new messages.
+  const next = document.createElement("template");
+  next.innerHTML = html;
+  if (!sameLead) {
+    customerSmsHistory.replaceChildren(next.content);
+  } else {
+    const cards = new Map([...customerSmsHistory.querySelectorAll("[data-call-key]")].map(card => [card.dataset.callKey, card]));
+    let cursor = customerSmsHistory.firstElementChild;
+    for (const node of [...next.content.children]) {
+      const old = cards.get(node.dataset.callKey);
+      if (old?.querySelector("details[open]")) node.querySelector("details")?.setAttribute("open", "");
+      if (cursor?.isEqualNode(node)) {
+        cursor = cursor.nextElementSibling;
+      } else if (old && old.parentNode === customerSmsHistory && old.isEqualNode(node)) {
+        // Only reach forward. Remove superseded rows before an unchanged call.
+        if (cursor && (cursor.compareDocumentPosition(old) & Node.DOCUMENT_POSITION_FOLLOWING)) {
+          while (cursor !== old) {
+            const obsolete = cursor;
+            cursor = cursor.nextElementSibling;
+            obsolete.remove();
+          }
+          cursor = old.nextElementSibling;
+        } else {
+          customerSmsHistory.insertBefore(node, cursor);
+        }
+      } else {
+        customerSmsHistory.insertBefore(node, cursor);
+      }
+    }
+    while (cursor) {
+      const obsolete = cursor;
+      cursor = cursor.nextElementSibling;
+      obsolete.remove();
+    }
+  }
   if (!sameLead || nearBottom) customerSmsHistory.scrollTop = customerSmsHistory.scrollHeight;
 }
 
@@ -2269,14 +2382,18 @@ document.querySelector("[data-crm-call-staff-change]")?.addEventListener("click"
 
 async function refreshCustomerCalls() {
   const lead = state.leadDetail?.lead;
-  if (!lead?.id) return;
+  const owner = customerSmsThread;
+  if (!lead?.id || !owner || callsLoadingFor === owner) return;
+  callsLoadingFor = owner;
   try {
     const { calls } = await apiRequest(`/api/metalworks-crm/leads/${encodeURIComponent(lead.id)}/customer-calls`);
-    if (state.leadDetail?.lead?.id !== lead.id) return;
+    if (state.leadDetail?.lead?.id !== lead.id || owner !== customerSmsThread) return;
     customerCallsCache = { leadId: lead.id, calls: Array.isArray(calls) ? calls : [] };
     renderPhoneThread();
   } catch {
     // The thread keeps the calls it already had; the next refresh tries again.
+  } finally {
+    if (callsLoadingFor === owner) callsLoadingFor = null;
   }
 }
 
@@ -2356,8 +2473,13 @@ async function refreshPhoneThread() {
   await Promise.all([refreshCustomerSms(), refreshCustomerCalls()]);
 }
 
+function phoneThreadVisible() {
+  return state.view === "leads" && state.detailTab === "conversation" && Boolean(state.leadDetail?.lead?.id) &&
+    (!isMobileCrmLayout() || resolveMobilePane() === "workspace");
+}
+
 function syncPhoneThreadPolling() {
-  const active = state.detailTab === "conversation" && Boolean(state.leadDetail?.lead?.id);
+  const active = phoneThreadVisible();
   if (active && !phoneThreadTimer) {
     phoneThreadTimer = window.setInterval(() => {
       if (document.visibilityState === "visible") void refreshPhoneThread();
@@ -2657,6 +2779,7 @@ async function openQuoteComposer(leadId = "") {
     await loadLeadDetail(safeLeadId);
   }
 
+  if (state.leadDetail?.lead?.id !== safeLeadId) return;
   openMobileWorkspacePane();
   scrollDetailIntoView();
   focusEstimateComposer();
@@ -2797,6 +2920,7 @@ async function openAgendaLead(leadId = "") {
   }
 
   await loadLeadDetail(safeLeadId);
+  if (state.leadDetail?.lead?.id !== safeLeadId) return;
   openMobileWorkspacePane();
   scrollDetailIntoView();
 }
@@ -3620,7 +3744,7 @@ function renderLeadFilters(dashboard) {
   });
 
   if (searchInput) {
-    searchInput.value = state.filters.search;
+    if (document.activeElement !== searchInput) searchInput.value = state.filters.search;
   }
 }
 
@@ -3839,11 +3963,33 @@ async function openLeadWorkspace(leadId = "") {
     return;
   }
 
+  const mobile = isMobileCrmLayout();
+  const current = state.leadDetail?.lead?.id === safeLeadId;
   rememberSelectedLead(safeLeadId);
-  renderLeadCollections(state.dashboard || {});
-  await loadLeadDetail(safeLeadId);
-  openMobileWorkspacePane();
-  scrollDetailIntoView();
+  document.querySelectorAll(".crm-thread-row[data-lead-id]").forEach(row => {
+    row.classList.toggle("is-active", row.dataset.leadId === safeLeadId);
+  });
+  if (mobile) {
+    if (!current) {
+      // Never expose actions for the previous customer while the new data is in flight.
+      renderLeadDetail(null);
+      setOpeningLead(true);
+    }
+    openMobileWorkspacePane();
+  }
+  try {
+    await loadLeadDetail(safeLeadId);
+    if (state.selectedLeadId === safeLeadId) scrollDetailIntoView();
+  } catch (error) {
+    if (state.selectedLeadId !== safeLeadId) return;
+    if (mobile && !current && resolveMobilePane() === "workspace") {
+      rememberMobilePane("inbox");
+      applyMobilePaneLayout();
+    }
+    handleCrmError(error, { fallbackMessage: "No se pudo abrir el cliente. Intenta de nuevo." });
+  } finally {
+    if (state.selectedLeadId === safeLeadId) setOpeningLead(false);
+  }
 }
 
 function bindLeadCollectionInteractions(target, leads = [], { action = "quote" } = {}) {
@@ -4757,8 +4903,13 @@ function renderApplicantDetail(detail = null) {
 }
 
 function renderLeadDetail(detail = null) {
+  setOpeningLead(false);
   const previousLeadId = state.leadDetail?.lead?.id || "";
   if ((detail?.lead?.id || "") !== previousLeadId) {
+    if (phoneThreadTimer) {
+      window.clearInterval(phoneThreadTimer);
+      phoneThreadTimer = 0;
+    }
     resetCustomerSms(detail?.lead?.id || "");
     if (documentDictation) documentDictation.value = "";
     setDocumentFeedback("");
@@ -5322,9 +5473,10 @@ async function renderDashboardSnapshot(dashboard, { fromCache = false, savedAt =
     await renderLeadSnapshot(dashboard, { fromCache });
   }
 
+  if (state.dashboard !== dashboard) return;
   if (fromCache) {
     setSystemStatus(
-      `Conexion inestable. Mostrando snapshot guardado ${formatCacheAge(savedAt)}.`,
+      state.me ? `Mostrando datos guardados ${formatCacheAge(savedAt)}. No se pudo actualizar.` : "",
       "warning",
     );
   } else if (query || state.dashboard) {
@@ -5348,7 +5500,10 @@ function renderCachedDashboard() {
   return true;
 }
 
+let dashboardRequest = 0;
+let detailRequest = 0;
 async function loadDashboard() {
+  const request = ++dashboardRequest;
   const query = buildQueryString(state.filters);
   const url = query
     ? `/api/metalworks-crm/dashboard?${query}`
@@ -5356,10 +5511,12 @@ async function loadDashboard() {
 
   try {
     const dashboard = await apiRequest(url);
+    if (request !== dashboardRequest || query !== buildQueryString(state.filters)) return state.dashboard;
     setCacheEntry(CRM_DASHBOARD_CACHE_KEY, dashboard);
     await renderDashboardSnapshot(dashboard);
     return dashboard;
   } catch (error) {
+    if (request !== dashboardRequest) return state.dashboard;
     if (isUnauthorizedError(error)) {
       redirectToCrmLogin();
       throw error;
@@ -5374,6 +5531,8 @@ async function loadDashboard() {
 }
 
 async function loadLeadDetail(leadId) {
+  const request = ++detailRequest;
+  const stale = () => request !== detailRequest || leadId !== state.selectedLeadId || state.view !== "leads";
   if (!leadId) {
     renderLeadDetail(null);
     return;
@@ -5381,9 +5540,11 @@ async function loadLeadDetail(leadId) {
 
   try {
     const detail = await apiRequest(`/api/metalworks-crm/leads/${encodeURIComponent(leadId)}`);
+    if (stale()) return;
     renderLeadDetail(detail);
     return detail;
   } catch (error) {
+    if (stale()) return;
     if (isUnauthorizedError(error)) {
       redirectToCrmLogin();
       throw error;
@@ -5394,7 +5555,7 @@ async function loadLeadDetail(leadId) {
     if (cachedDetail?.data) {
       renderLeadDetail(cachedDetail.data);
       setSystemStatus(
-        `Conexion inestable. Mostrando detalle guardado ${formatCacheAge(cachedDetail.savedAt)}.`,
+        `Sin conexión. Mostrando datos del cliente guardados ${formatCacheAge(cachedDetail.savedAt)}.`,
         "warning",
       );
       return cachedDetail.data;
@@ -6348,6 +6509,8 @@ function bindAppShell() {
 
 async function init() {
   bindAppShell();
+  window.visualViewport?.addEventListener("resize", queueViewportFit);
+  window.visualViewport?.addEventListener("scroll", queueViewportFit);
   await clearCrmBadge();
   applyCachedTheme();
   applyMobilePaneLayout();
@@ -6383,13 +6546,21 @@ async function init() {
   loadPushConfig().catch((error) => console.error(error));
   await Promise.all([refreshDashboardSafely(), refreshProspectorsSafely()]);
 
-  const refreshWhenSafe = () => {
+  let refreshing = false;
+  let lastRefresh = 0;
+  const refreshWhenSafe = async () => {
     const editingLead = Boolean(detailForm?.contains(document.activeElement));
     const editingManualLead = Boolean(manualLeadForm?.contains(document.activeElement));
 
-    if (document.hidden || editingLead || editingManualLead) return;
-
-    refreshDashboardSafely();
+    if (document.hidden || editingLead || editingManualLead || detailPanel?.hasAttribute("aria-busy") ||
+        searchInput === document.activeElement || refreshing || Date.now() - lastRefresh < 1200) return;
+    refreshing = true;
+    try {
+      await refreshDashboardSafely();
+    } finally {
+      refreshing = false;
+      lastRefresh = Date.now();
+    }
   };
 
   window.setInterval(refreshWhenSafe, CRM_AUTO_REFRESH_MS);

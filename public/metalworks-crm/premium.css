@@ -369,3 +369,143 @@ body.crm-app-page[data-crm-skin] .crm-panel-head > .crm-chip {
   flex: none;
   white-space: nowrap;
 }
+
+/* CMW mobile. Keep the existing tab order and make the conversation fill the usable screen. */
+@media (max-width: 1080px) {
+  body.crm-app-page[data-crm-mobile-layout] {
+    --cmw-side: max(10px, env(safe-area-inset-left), env(safe-area-inset-right));
+    --cmw-bottom: calc(67px + env(safe-area-inset-bottom));
+    --cmw-height: 100dvh;
+    overscroll-behavior-x: none;
+  }
+  body[data-crm-mobile-layout] .crm-shell {
+    width: 100%;
+    padding: 0 var(--cmw-side) calc(var(--cmw-bottom) + 10px);
+  }
+  body.crm-app-page[data-crm-mobile-layout] .crm-header {
+    margin: 0 calc(-1 * var(--cmw-side)) 10px;
+    padding: calc(7px + env(safe-area-inset-top)) calc(var(--cmw-side) + 3px) 7px;
+    gap: 6px;
+    background: var(--crm-bg);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  body.crm-app-page[data-crm-mobile-layout] .crm-header .crm-eyebrow { display: none; }
+  body.crm-app-page[data-crm-mobile-layout] .crm-header h1 {
+    font-size: clamp(15px, 4.2vw, 19px);
+    line-height: 1.25;
+  }
+  body.crm-app-page[data-crm-mobile-layout] .crm-header .crm-subtitle {
+    gap: 2px 8px;
+    font-size: 12px;
+    line-height: 1.35;
+  }
+  body[data-crm-mobile-layout] .crm-gcal-status { font-size: 12px; padding: 1px 7px; }
+  body[data-crm-mobile-layout] .crm-push-feedback { margin: 0 2px 9px; font-size: 13px; }
+  body[data-crm-mobile-layout] .crm-push-feedback:empty,
+  body[data-crm-mobile-pane="workspace"] .crm-push-feedback[data-tone="muted"],
+  body[data-crm-mobile-pane="workspace"] .crm-gcal-status[data-tone="success"] { display: none; }
+  body[data-crm-mobile-layout] .crm-mobile-shell {
+    box-sizing: border-box;
+    height: var(--cmw-bottom);
+    padding-inline: var(--cmw-side);
+  }
+  body[data-crm-mobile-layout] :is(button, a, summary, [role="button"]) { touch-action: manipulation; }
+  body[data-crm-mobile-layout] :is(input, select, textarea) { scroll-margin-block: 100px; }
+  body.crm-app-page[data-crm-mobile-layout] :is(.crm-toolbar, .crm-detail-form, .crm-manual-lead-form, .crm-phone-composer) :is(input, textarea, select) {
+    min-width: 0;
+    font-size: 16px;
+  }
+  body[data-crm-mobile-layout] .crm-thread-row:active { background: var(--crm-fill-strong); }
+  body[data-crm-mobile-layout] .crm-detail-panel { padding: 9px; }
+  body[data-crm-mobile-layout] .crm-opening-lead { padding: 24px 10px; text-align: center; overflow-wrap: anywhere; }
+  body[data-crm-mobile-layout] .crm-detail-panel[aria-busy="true"] > :not(.crm-opening-lead) { display: none; }
+  body[data-crm-mobile-layout][data-crm-mobile-pane="workspace"] .crm-detail-tabs.crm-phone-tabs .crm-tab-button {
+    min-height: 40px;
+    min-width: 0;
+    padding: 0 1px;
+    font-size: clamp(12px, 3.4vw, 15px);
+  }
+  body[data-crm-mobile-layout] .crm-phone-tabs .crm-tab-badge { position: absolute; top: -5px; right: -2px; }
+  body[data-crm-mobile-layout] .crm-phone-tabs .crm-tab-button { position: relative; }
+  body[data-crm-mobile-layout] .crm-phone-contact { gap: 10px; }
+  body[data-crm-mobile-layout] .crm-phone-avatar { width: 68px; height: 68px; font-size: 26px; }
+  body[data-crm-mobile-layout] .crm-phone-contact-hero h3 { font-size: 22px; }
+  body[data-crm-mobile-layout] .crm-phone-quick { margin: 2px 0 4px; }
+  body[data-crm-mobile-layout] .crm-phone-link-button { min-height: 38px; }
+  body[data-crm-mobile-layout] .crm-phone-contact-hero { margin-top: -10px; }
+  body[data-crm-mobile-layout] .crm-phone-send { width: 44px; height: 44px; }
+  body[data-crm-mobile-layout] .crm-phone-composer textarea { min-height: 44px; max-height: min(130px, 24dvh); }
+  body[data-crm-mobile-layout] .crm-phone-call summary { padding-block: 7px; }
+  body[data-crm-mobile-layout] .crm-phone-call { overflow-wrap: anywhere; }
+
+  /* The header, composer and bottom bar take their actual space. Only the thread scrolls. */
+  body[data-crm-chat] .crm-theme-music { bottom: calc(var(--cmw-bottom) + 6px); height: 36px; min-width: 44px; padding-inline: 8px; }
+  body[data-crm-chat]:has(.crm-theme-music) .crm-phone-webchat summary { padding-right: 66px; }
+  body[data-crm-keyboard] .crm-theme-music { display: none; }
+  body[data-crm-chat] .crm-shell {
+    height: var(--cmw-height);
+    display: flex;
+    flex-direction: column;
+    padding-bottom: calc(var(--cmw-bottom) + 4px);
+  }
+  body[data-crm-chat] .crm-shell > * { flex-shrink: 0; }
+  body[data-crm-chat] :is(.crm-shell > .crm-main-grid, .crm-detail-panel, [data-crm-detail-wrap], .crm-phone-messages, .crm-phone-chat) {
+    display: flex;
+    flex: 1 1 0;
+    min-height: 0;
+    min-width: 0;
+    flex-direction: column;
+    margin: 0;
+    gap: 0;
+  }
+  body[data-crm-chat] .crm-phone-thread {
+    flex: 1 1 0;
+    min-height: 0;
+    height: auto;
+    overflow-y: auto;
+  }
+  body[data-crm-chat] .crm-phone-thread > * { flex-shrink: 0; }
+  body[data-crm-chat] .crm-phone-tabs { margin-bottom: 6px; }
+  body[data-crm-chat] .crm-phone-chat-line { font-size: 12px; margin: 0 0 3px; }
+  body[data-crm-chat] .crm-phone-webchat { margin-top: 5px; padding-top: 4px; }
+  body[data-crm-chat] .crm-phone-webchat[open] { max-height: 45%; overflow-y: auto; }
+  body[data-crm-chat] .crm-phone-webchat summary { padding-block: 7px; }
+  body[data-crm-chat][data-crm-keyboard] .crm-shell {
+    position: fixed;
+    top: var(--cmw-top, 0px);
+    left: 0;
+    padding-bottom: 5px;
+  }
+  body[data-crm-chat][data-crm-keyboard] :is(.crm-mobile-shell, .crm-header, .crm-phone-webchat:not([open])) { display: none; }
+}
+@media (max-width: 720px) {
+  body.crm-app-page[data-crm-mobile-layout] .crm-toolbar {
+    gap: 6px;
+    margin-bottom: 12px;
+  }
+  body.crm-app-page[data-crm-mobile-layout] .crm-toolbar .crm-search input { height: 44px; min-height: 44px; padding-block: 6px; }
+  body.crm-app-page[data-crm-mobile-layout] .crm-toolbar :is(select, .crm-secondary-button) { min-height: 40px; }
+  body.crm-app-page[data-crm-mobile-layout] .crm-leads-panel .crm-panel-head { margin-bottom: 10px; gap: 5px; align-items: center; }
+  body.crm-app-page[data-crm-mobile-layout] .crm-leads-panel .crm-panel-head h2 { font-size: 22px; line-height: 1.1; }
+  body[data-crm-mobile-layout] .crm-leads-panel .crm-panel-head-actions { gap: 5px; flex: 0 1 auto; max-width: 58%; }
+  body[data-crm-mobile-layout] .crm-leads-panel .crm-panel-head > div:first-child { flex: 1 1 42%; overflow-wrap: anywhere; }
+  body.crm-app-page[data-crm-mobile-layout] .crm-view-toggle .crm-tab-button { min-width: 0; padding-inline: 6px; font-size: 13px; }
+  body[data-crm-mobile-layout] .crm-view-toggle { width: 100%; max-width: 192px; }
+  body[data-crm-mobile-layout] .crm-leads-panel .crm-panel-head p { margin: 4px 0 0; font-size: 13px; }
+  body[data-crm-mobile-layout] .crm-detail-tabs + .crm-phone-contact { padding-inline: 3px; }
+}
+
+@media (max-width: 480px) {
+  body[data-crm-mobile-layout] .crm-agenda-panel > .crm-panel-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px;
+    align-items: center;
+    margin-bottom: 10px;
+  }
+  body[data-crm-mobile-layout] .crm-agenda-panel > .crm-panel-head > div { display: contents; }
+  body[data-crm-mobile-layout] .crm-agenda-panel > .crm-panel-head p { grid-column: 1 / -1; margin: 0; }
+  body[data-crm-mobile-layout] .crm-agenda-panel > .crm-panel-head h2 { font-size: 21px; line-height: 1.15; }
+  body[data-crm-mobile-layout] .crm-agenda-panel > .crm-panel-head > .crm-chip { grid-area: 2 / 2; }
+}
