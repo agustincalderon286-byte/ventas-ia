@@ -8,10 +8,13 @@ import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import ffmpeg from "ffmpeg-static";
+import { METALWORKS_API_V1_PATH } from "./api-keys.js";
+import { registerSofiaTranscriptWebhook } from "./sofia-transcripts.js";
 
 const run = promisify(execFile);
 const root = "/webhooks/metalworks-crm/customer-calls";
 const apiRoot = "/api/metalworks-crm/leads";
+const agentCallsPath = `${METALWORKS_API_V1_PATH}leads/:leadId/calls`;
 const origin = "https://totalelitecoaching.com";
 const shortNotice = "This call will be recorded for training and follow-up.";
 const previousNotice = "Chicago Metal Works and Fencing. This call will be recorded and transcribed by our providers for training and follow-up. By staying on the line, you agree. If you do not agree, please hang up.";
@@ -83,9 +86,12 @@ function getCallModel(mongoose) {
     transcript: String, summary: String, processedAt: Date, processingFailed: Boolean,
     direction: String, staffKey: String, staffName: String, staffPhone: String, startedBy: String,
     staffAnsweredAt: Date, receptionist: String,
+    receptionistRoutedAt: Date, receptionistDuration: Number, receptionistTranscriptKey: String,
   }, { versionKey: false });
   schema.index({ leadId: 1, createdAt: -1 });
   schema.index({ recordingStatus: 1, retryAt: 1 });
+  schema.index({ phone: 1, createdAt: -1 });
+  schema.index({ receptionistTranscriptKey: 1 }, { unique: true, sparse: true });
   return mongoose.models.MetalworksCustomerCall || mongoose.model("MetalworksCustomerCall", schema);
 }
 
@@ -111,6 +117,11 @@ export function registerMetalworksCustomerCalls(app, {
 }) {
   const config = readConfig(env);
   const calls = getCallModel(mongoose);
+  registerSofiaTranscriptWebhook(app, {
+    calls, appendActivity, normalizePhone: normalizeCustomerPhone,
+    receptionistPhone: config?.fallback,
+    token: env.CMWF_SOFIA_TRANSCRIPT_TOKEN?.trim(),
+  });
   const twilioUrl = config && `https://api.twilio.com/2010-04-01/Accounts/${config.account}`;
   const link = (name) => `${origin}${root}/${name}`;
   const signed = (req) => config && req.body?.AccountSid === config.account && validate(req, config.token);
@@ -321,7 +332,9 @@ export function registerMetalworksCustomerCalls(app, {
     // Nobody picked up in time. The caller is still on the line unless they hung up (canceled),
     // so pass them to the receptionist when there is one, and always leave a missed call to return.
     const toReceptionist = Boolean(config.fallback) && status !== "canceled";
-    if (toReceptionist) await calls.updateOne({ _id: id }, { $set: { receptionist: "transferred" } });
+    if (toReceptionist) await calls.updateOne({ _id: id }, {
+      $set: { receptionist: "transferred", receptionistRoutedAt: new Date() },
+    });
     await noteMissedCall(id, toReceptionist);
     return xml(res, toReceptionist
       ? `<Dial timeout="40" action="${link("receptionist-ended")}" method="POST"><Number>${config.fallback}</Number></Dial>`
@@ -474,11 +487,43 @@ export function registerMetalworksCustomerCalls(app, {
     const entries = await calls.find({ leadId: req.params.leadId }).sort({ createdAt: -1 }).limit(25).lean();
     res.set("Cache-Control", "private, no-store");
     return res.json({ calls: entries.map((item) => ({
-      id: item._id, createdAt: item.createdAt, duration: item.duration, status: item.callStatus,
+      id: item._id, createdAt: item.createdAt, duration: item.receptionistDuration ?? item.duration, status: item.callStatus,
       direction: item.direction === "outbound" ? "outbound" : "inbound", staffName: item.staffName || "",
       recording: item.recordingStatus === "completed", summary: item.summary, transcript: item.transcript,
       processingFailed: item.processingFailed, receptionist: item.receptionist || "",
     })) });
+  });
+
+  function agentCallDetails(item, leadId) {
+    return {
+      id: item._id, createdAt: item.createdAt, duration: item.receptionistDuration ?? item.duration,
+      direction: item.direction || "inbound", status: item.callStatus, summary: item.summary || "",
+      receptionist: item.receptionist || "",
+      attendedBy: item.receptionist === "answered" ? "Sofía" : item.staffName || "",
+      detailUrl: `${METALWORKS_API_V1_PATH}leads/${leadId}/calls/${item._id}`,
+    };
+  }
+
+  app.get(agentCallsPath, async (req, res) => {
+    if (!await requireAuth(req, res)) return;
+    const { leadId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(leadId)) return res.sendStatus(404);
+    const entries = await calls.find({ leadId }).sort({ createdAt: -1 }).limit(25)
+      .select("-transcript").lean();
+    res.set("Cache-Control", "private, no-store");
+    return res.json({ ok: true, calls: entries.map((item) => agentCallDetails(item, leadId)) });
+  });
+
+  app.get(`${agentCallsPath}/:callId`, async (req, res) => {
+    if (!await requireAuth(req, res)) return;
+    const { leadId, callId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(leadId) || !callPattern.test(callId || "")) return res.sendStatus(404);
+    const item = await calls.findOne({ _id: callId, leadId }).lean();
+    if (!item) return res.sendStatus(404);
+    res.set("Cache-Control", "private, no-store");
+    return res.json({ ok: true, call: {
+      ...agentCallDetails(item, leadId), transcript: item.transcript || "",
+    } });
   });
 
   app.get(`${apiRoot}/:leadId/customer-calls/:callId/audio`, async (req, res) => {

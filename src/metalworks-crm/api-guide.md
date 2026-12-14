@@ -106,6 +106,12 @@ Cualquier otro campo contesta `422 unknown_fields`.
 
 `GET /leads/{id}/timeline?limit=50&before=<fecha ISO>` — historial con quién hizo cada cosa: `actor`, `via` (`api`, `crm` o `sistema`) y `apiKeyLabel`.
 
+### Llamadas
+
+`GET /leads/{id}/calls` — hasta 25 llamadas del lead, con fecha, estado, quién atendió, resumen y `detailUrl`. Si Rigo no contestó y atendió Sofía, la llamada conserva su estado para seguimiento y dice `attendedBy: "Sofía"`.
+
+`GET /leads/{id}/calls/{callId}` — ficha de esa llamada con el campo `transcript`. Usa este texto para entender lo que pidió el cliente y confirmar los datos antes de editar el lead o programar el seguimiento. La llamada y el texto que llega después quedan en la ficha del mismo cliente.
+
 ### Seguimientos
 `POST /leads/{id}/followup` — `{ "nextActionAt": "2026-12-11T15:00", "nextAction": "Llamar para confirmar medidas", "assignedTo": "Rigo" }`. Sirve para programar y también para posponer.
 

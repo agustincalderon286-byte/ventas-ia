@@ -395,6 +395,7 @@ export function registerMetalworksCrmApiRoutes(app, dependencies) {
       ...body,
       lead: body?.lead ? { ...body.lead, shortId: String(body.lead.id || "").slice(-6) } : body?.lead,
       assets: Array.isArray(body?.assets) ? body.assets.map(rewriteAssetUrl) : [],
+      ...(body?.lead?.id ? { callsUrl: `${V1}/leads/${body.lead.id}/calls` } : {}),
     };
   }
 

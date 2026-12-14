@@ -2101,7 +2101,7 @@ function renderPhoneThreadItem(kind, item) {
     const answered = item.status === "completed" && !silent;
     const duration = formatCallDuration(item.duration);
     const ringing = ["calling", "connecting"].includes(item.status);
-    const receptionist = { answered: " · la atendió la recepcionista", transferred: " · pasó a la recepcionista",
+    const receptionist = { answered: " · la atendió Sofía", transferred: " · pasó a la recepcionista",
       unanswered: " · la recepcionista no contestó" }[item.receptionist] || "";
     const label = outbound
       ? answered ? `Llamada a cliente${item.staffName ? ` · ${item.staffName}` : ""}`
