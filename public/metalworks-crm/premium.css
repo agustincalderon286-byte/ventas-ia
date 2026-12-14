@@ -509,3 +509,26 @@ body.crm-app-page[data-crm-skin] .crm-panel-head > .crm-chip {
   body[data-crm-mobile-layout] .crm-agenda-panel > .crm-panel-head h2 { font-size: 21px; line-height: 1.15; }
   body[data-crm-mobile-layout] .crm-agenda-panel > .crm-panel-head > .crm-chip { grid-area: 2 / 2; }
 }
+
+[data-mobile-status]:not([hidden]) {
+  position: fixed;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 86px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1001;
+  max-width: 92vw;
+  width: max-content;
+  text-align: center;
+  border-radius: 18px;
+  background: #132f4a;
+  color: white;
+  font: 500 14px/1.35 system-ui;
+  padding: 8px 15px;
+  pointer-events: none;
+  box-shadow: 0 4px 16px #0003;
+}
+[data-passkey-form][hidden], [data-retry-media][hidden], [data-cancel-media][hidden] { display: none !important; }
+[data-passkey-form] input { font-size: 16px; }
+@media (max-width: 1080px) {
+  html:has(.crm-app-page) { overscroll-behavior-y: contain; }
+}

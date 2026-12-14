@@ -63,6 +63,7 @@
             <button type="submit" class="crm-primary-button">
               Entrar al CRM
             </button>
+            <button type="button" class="crm-secondary-button" data-passkey-login hidden>Entrar con Face ID o llave</button>
             <p class="crm-form-result" data-crm-login-feedback role="status"></p>
           </form>
           <a href="/metalworks-crm/recuperar/">Olvidé mi contraseña</a>
@@ -102,5 +103,7 @@
 
     <script src="/coach/password-visibility.js?v=20261117-signup1"></script>
     <script src="/metalworks-crm/login.js?v=recovery-1"></script>
+    <script defer src="/metalworks-crm/webauthn.js"></script>
+    <script defer src="/metalworks-crm/access.js?v=20261214-1"></script>
   </body>
 </html>

@@ -1,3 +1,4 @@
+import { registerMobileAccess, registerSmsStream } from "./metalworks-crm/mobile-access.js";
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import http2 from "node:http2";
@@ -9851,6 +9852,7 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     },
   };
   const customerSms = registerMetalworksCustomerSms(app, {
+    onIncoming: registerSmsStream(app, getAuth),
     ...customerLineDependencies,
     assets: MetalworksLeadAsset,
     appendActivity,
@@ -12848,6 +12850,7 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     }
 
     if (!auth.email) {
+      if (req.query?.lead) return res.redirect("/metalworks-crm/login/?next=" + encodeURIComponent(req.originalUrl));
       return res.redirect("/metalworks-crm/login/");
     }
 
@@ -12946,6 +12949,7 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
 
       res.json({
         authenticated: true,
+        sessionExpires: auth.session.expiresAt,
         configured: metalworksCrmConfigured(),
         email: auth.email,
         allowedEmail: auth.email,
@@ -13315,6 +13319,20 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     }
   });
 
+  const confirmStaffPassword = async (req, email, password) => {
+    const throttle = getCrmLoginThrottle(req, email);
+    if (throttle.blocked) return { blocked: true, retryAfterSeconds: throttle.retryAfterSeconds };
+    const credentials = password ? await verifyMetalworksCrmPassword(email, password) : null;
+    if (!credentials) {
+      const failed = recordCrmLoginFailure(req, email);
+      return failed.blocked ? { blocked: true, retryAfterSeconds: failed.retryAfterSeconds } : null;
+    }
+    return credentials;
+  };
+  registerMobileAccess(app, {
+    mongoose, getAuth, getAllowedEmails, metalworksCrmConfigured, getManagedCredentials,
+    createSession, verifyPassword: confirmStaffPassword, parseCookies,
+  });
   registerMetalworksCrmAccessRoutes(app, {
     normalizeEmail,
     getAllowedEmails,
@@ -14185,16 +14203,7 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     getMetalworksAgendaBucket,
     buildMetalworksClientDocumentSnapshot,
     // Creating a key asks for the password again, with the same lockout as signing in.
-    verifyPasswordForApiKey: async (req, email, password) => {
-      const throttle = getCrmLoginThrottle(req, email);
-      if (throttle.blocked) return { blocked: true, retryAfterSeconds: throttle.retryAfterSeconds };
-      const credentials = password ? await verifyMetalworksCrmPassword(email, password) : null;
-      if (!credentials) {
-        const failed = recordCrmLoginFailure(req, email);
-        return failed.blocked ? { blocked: true, retryAfterSeconds: failed.retryAfterSeconds } : null;
-      }
-      return credentials;
-    },
+    verifyPasswordForApiKey: confirmStaffPassword,
     statusOptions: METALWORKS_CRM_STATUS_OPTIONS,
     closedStatuses: METALWORKS_CLOSED_LEAD_STATUSES,
     timeZone: METALWORKS_CALLBACK_TIME_ZONE,

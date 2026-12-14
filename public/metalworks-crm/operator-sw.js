@@ -1,11 +1,16 @@
-const CACHE_NAME = "cmwf-operator-shell-v10";
+const CACHE_NAME = "cmwf-operator-shell-v11";
 const SHELL_URLS = [
   "/metalworks-crm/",
   "/metalworks-crm/operator/",
-  "/metalworks-crm/app.js",
-  "/metalworks-crm/theme.js?v=20261213-chicago",
-  "/metalworks-crm/luna.css?v=20261213-chicago",
-  "/metalworks-crm/styles.css",
+  "/metalworks-crm/app.js?v=20261214-mobile2",
+  "/metalworks-crm/mobile-tools.js?v=20261214-1",
+  "/metalworks-crm/api-keys.js?v=20261210.2",
+  "/metalworks-crm/premium.css?v=20261214-mobile2",
+  "/metalworks-crm/access.js?v=20261214-1",
+  "/metalworks-crm/webauthn.js",
+  "/metalworks-crm/theme.js?v=20261213-linea2",
+  "/metalworks-crm/luna.css?v=20261213-linea2",
+  "/metalworks-crm/styles.css?v=20261213-linea2",
   "/metalworks-crm/crm.webmanifest",
   "/metalworks-crm/crm-icon.svg",
   "/metalworks-crm/crm-icon-180.png",
@@ -19,7 +24,10 @@ const SHELL_URLS = [
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_URLS)).catch(() => null),
+    caches.open(CACHE_NAME).then(cache => Promise.allSettled(SHELL_URLS.map(async url => {
+      const response = await fetch(url, { cache: "reload" });
+      if (response.ok && !response.redirected) await cache.put(url, response);
+    }))),
   );
   self.skipWaiting();
 });
@@ -73,6 +81,7 @@ self.addEventListener("fetch", (event) => {
   }
 
   if (
+    SHELL_URLS.includes(requestUrl.pathname + requestUrl.search) ||
     requestUrl.pathname === "/metalworks-crm/app.js" ||
     requestUrl.pathname === "/metalworks-crm/theme.js" ||
     requestUrl.pathname === "/metalworks-crm/luna.css" ||
@@ -149,18 +158,16 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const targetUrl =
-    String(event.notification?.data?.url || "/metalworks-crm/operator/").trim() ||
-    "/metalworks-crm/operator/";
+  const targetUrl = crmTarget(event.notification.data);
 
   event.waitUntil(
     Promise.all([
       "clearAppBadge" in self.navigator ? self.navigator.clearAppBadge().catch(() => null) : null,
-      clients.matchAll({ type: "window", includeUncontrolled: true }).then((clientList) => {
+      clients.matchAll({ type: "window", includeUncontrolled: true }).then(async (clientList) => {
         for (const client of clientList) {
-          if ("focus" in client && client.url.includes("/metalworks-crm/")) {
-            client.navigate(targetUrl).catch(() => null);
-            return client.focus();
+          if ("focus" in client && /^\/metalworks-crm\/(operator\/)?$/.test(new URL(client.url).pathname)) {
+            const opened = await client.navigate(targetUrl).catch(() => null);
+            if (opened) return opened.focus();
           }
         }
 
@@ -172,4 +179,27 @@ self.addEventListener("notificationclick", (event) => {
       }),
     ]),
   );
+});
+
+function crmTarget(data = {}) {
+  const lead = String(data?.leadId || "");
+  if (/^[0-9a-f]{24}$/i.test(lead)) {
+    const view = data.alertType === "customer_sms" ? "sms" : "contact";
+    return "/metalworks-crm/?lead=" + lead + "&open=" + view;
+  }
+  try {
+    const url = new URL(data.url, self.location.origin);
+    if (url.origin === self.location.origin && url.pathname.startsWith("/metalworks-crm/")) {
+      return url.pathname + url.search;
+    }
+  } catch {}
+  return "/metalworks-crm/";
+}
+
+self.addEventListener("message", event => {
+  if (event.data === "clear-crm") {
+    event.waitUntil(caches.open(CACHE_NAME).then(cache => Promise.all([
+      cache.delete("/metalworks-crm/"), cache.delete("/metalworks-crm/operator/"),
+    ])));
+  }
 });
