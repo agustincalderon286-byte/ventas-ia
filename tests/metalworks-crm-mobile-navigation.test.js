@@ -77,3 +77,53 @@ test("refreshing a visible conversation leaves the reading position intact and p
   syncPhoneThreadPolling();
   assert.equal(stops, 1);
 });
+
+test("applicants and leads share the phone row and tabs without sharing click targets or unread flags", () => {
+  const { phoneListRow } = browserFunctions(["phoneListRow", "contactTone", "getContactDisplayName",
+    "getContactInitials", "escapeHtml", "escapeAttribute"], { formatThreadListTime: () => "Hoy" });
+  const person = { id: "123", fullName: "Prueba Uno", status: "new" };
+  const settings = { preview: "<test>", meta: "Nuevo", isActive: true };
+  const applicant = phoneListRow(person, { ...settings, candidate: true });
+  const lead = phoneListRow(person, settings);
+  assert.equal(applicant.replace("data-applicant-id", "data-lead-id"), lead);
+  assert.match(applicant, /crm-thread-avatar.*>PU</);
+  assert.match(applicant, /&lt;test&gt;/);
+  assert.doesNotMatch(applicant, /data-lead-id|is-unread/);
+  const html = readFileSync(new URL("../private/metalworks-crm.html", import.meta.url), "utf8");
+  const tabs = selector => Array.from(html.matchAll(new RegExp('data-crm-' + selector + '="([^"]+)"', "g")), m => m[1]);
+  assert.deepEqual(tabs("applicant-detail-tab"), tabs("detail-tab"));
+  assert.deepEqual(tabs("applicant-quick"), tabs("contact-quick"));
+});
+
+test("late applicant responses cannot overwrite a different applicant or a lead", async () => {
+  const waiting = [], results = [];
+  const state = { view: "applicants", selectedApplicantId: "A" };
+  const { loadApplicantDetail } = browserFunctions(["loadApplicantDetail"], {
+    state, applicantDetailRequest: 0, apiRequest: () => new Promise(resolve => waiting.push(resolve)),
+    renderApplicantDetail: detail => results.push(detail.applicant.id),
+  });
+  const first = loadApplicantDetail("A");
+  state.selectedApplicantId = "B";
+  const second = loadApplicantDetail("B");
+  waiting[1]({ applicant: { id: "B" } });
+  waiting[0]({ applicant: { id: "A" } });
+  await Promise.all([first, second]);
+  const third = loadApplicantDetail("B");
+  state.view = "leads";
+  waiting[2]({ applicant: { id: "B" } });
+  await third;
+  assert.deepEqual(results, ["B"]);
+});
+
+test("the hiring transcript displays both sides and escapes candidate text", () => {
+  const thread = { innerHTML: "", scrollHeight: 400, scrollTop: 34, clientHeight: 150 };
+  const { renderApplicantMessages } = browserFunctions(["renderApplicantMessages", "escapeHtml", "getContactDisplayName"], {
+    applicantConversationThread: thread, applicantConversationSummary: {},
+  });
+  renderApplicantMessages({ applicant: { fullName: "Prueba", conversationHistory: [
+    { role: "user", content: "<hola>" }, { role: "assistant", content: "Entrevista" },
+  ] } });
+  assert.match(thread.innerHTML, /is-in.*\n.*&lt;hola&gt;/);
+  assert.match(thread.innerHTML, /is-out.*\n.*Entrevista/);
+  assert.equal(thread.scrollTop, 34);
+});

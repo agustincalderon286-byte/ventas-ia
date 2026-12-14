@@ -491,7 +491,12 @@ body.crm-app-page[data-crm-skin] .crm-panel-head > .crm-chip {
   body[data-crm-mobile-layout] .crm-leads-panel .crm-panel-head-actions { gap: 5px; flex: 0 1 auto; max-width: 58%; }
   body[data-crm-mobile-layout] .crm-leads-panel .crm-panel-head > div:first-child { flex: 1 1 42%; overflow-wrap: anywhere; }
   body.crm-app-page[data-crm-mobile-layout] .crm-view-toggle .crm-tab-button { min-width: 0; padding-inline: 6px; font-size: 13px; }
-  body[data-crm-mobile-layout] .crm-view-toggle { width: 100%; max-width: 192px; }
+  body[data-crm-mobile-layout] .crm-view-toggle {
+    width: min(168px, 100%);
+    max-width: 192px;
+    flex-wrap: nowrap;
+  }
+  body[data-crm-mobile-layout] .crm-view-toggle .crm-tab-button { flex: 1 1 auto; }
   body[data-crm-mobile-layout] .crm-leads-panel .crm-panel-head p { margin: 4px 0 0; font-size: 13px; }
   body[data-crm-mobile-layout] .crm-detail-tabs + .crm-phone-contact { padding-inline: 3px; }
 }
@@ -531,4 +536,17 @@ body.crm-app-page[data-crm-skin] .crm-panel-head > .crm-chip {
 [data-passkey-form] input { font-size: 16px; }
 @media (max-width: 1080px) {
   html:has(.crm-app-page) { overscroll-behavior-y: contain; }
+}
+
+[data-crm-applicant-detail-wrap] :is(.crm-phone-contact-hero, .crm-phone-chat-line, .crm-phone-row-value) {
+  overflow-wrap: anywhere;
+}
+[data-crm-applicant-detail-wrap] :is(.crm-phone-groups, .crm-phone-row, .crm-phone-chat, .crm-bubble-row) {
+  min-width: 0;
+}
+[data-crm-applicant-sms] { margin-top: 8px; }
+
+@media (max-width: 365px) {
+  body.crm-app-page[data-crm-mobile-layout] .crm-leads-panel .crm-panel-head h2 { font-size: 18px; }
+  body.crm-app-page[data-crm-mobile-layout] .crm-view-toggle .crm-tab-button { padding-inline: 4px; font-size: 12px; }
 }
