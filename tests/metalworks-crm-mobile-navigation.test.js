@@ -1,0 +1,79 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+
+const source = readFileSync(new URL("../public/metalworks-crm/app.js", import.meta.url), "utf8");
+
+// Exercise the browser functions with controlled response ordering, without a live CRM.
+function browserFunctions(names, env) {
+  const functions = names.map(name => {
+    const start = source.search(new RegExp("^(?:async )?function " + name + "[(]", "m"));
+    assert.notEqual(start, -1);
+    return source.slice(start, source.indexOf("\n}", start) + 2);
+  });
+  return runInNewContext(functions.join("\n") + "\n({" + names.join(",") + "})", env);
+}
+
+test("a slow customer response cannot replace a more recent selection, even after switching back", async () => {
+  const waiting = [];
+  const draws = [];
+  const state = { selectedLeadId: "A", view: "leads" };
+  const { loadLeadDetail } = browserFunctions(["loadLeadDetail"], {
+    state, detailRequest: 0, apiRequest: () => new Promise(resolve => waiting.push(resolve)),
+    renderLeadDetail: value => draws.push(value),
+  });
+  const first = loadLeadDetail("A");
+  state.selectedLeadId = "B";
+  const second = loadLeadDetail("B");
+  state.selectedLeadId = "A";
+  const last = loadLeadDetail("A");
+  waiting[2]("current A");
+  waiting[0]("old A");
+  waiting[1]("old B");
+  await Promise.all([first, second, last]);
+  assert.deepEqual(draws, ["current A"]);
+});
+
+test("a late search response cannot replace the latest list or its local copy", async () => {
+  const waiting = [];
+  const state = { filters: { search: "first" } };
+  const saved = [], shown = [];
+  const { loadDashboard } = browserFunctions(["loadDashboard", "buildQueryString"], {
+    state, URLSearchParams, dashboardRequest: 0, CRM_DASHBOARD_CACHE_KEY: "test",
+    apiRequest: () => new Promise(resolve => waiting.push(resolve)),
+    setCacheEntry: (_, data) => saved.push(data),
+    renderDashboardSnapshot: data => shown.push(data),
+  });
+  const first = loadDashboard();
+  state.filters.search = "second";
+  const second = loadDashboard();
+  waiting[1]("second");
+  waiting[0]("first");
+  await Promise.all([first, second]);
+  assert.deepEqual(shown, ["second"]);
+  assert.deepEqual(saved, shown);
+});
+
+test("refreshing a visible conversation leaves the reading position intact and polling stops offscreen", () => {
+  const state = { view: "leads", detailTab: "contact", mobilePane: "workspace", leadDetail: { lead: { id: "A" } } };
+  const thread = { scrollHeight: 1200, scrollTop: 0 };
+  let refreshes = 0, stops = 0;
+  const { setDetailTab, syncPhoneThreadPolling } = browserFunctions(
+    ["setDetailTab", "syncPhoneThreadPolling", "phoneThreadVisible"], {
+      state, isMobileCrmLayout: () => true, resolveMobilePane: () => state.mobilePane,
+      detailTabButtons: [], detailViews: [], fitConversation() {}, customerSmsHistory: thread,
+      phoneThreadTimer: 0, CRM_PHONE_THREAD_POLL_MS: 10000,
+      markPhoneThreadSeen() {}, refreshPhoneThread() { refreshes++; },
+      window: { scrollTo() {}, setInterval: () => 1, clearInterval() { stops++; } },
+    });
+  setDetailTab("conversation");
+  assert.equal(thread.scrollTop, 1200);
+  thread.scrollTop = 219;
+  setDetailTab("conversation");
+  assert.equal(thread.scrollTop, 219);
+  assert.equal(refreshes, 1);
+  state.mobilePane = "inbox";
+  syncPhoneThreadPolling();
+  assert.equal(stops, 1);
+});
