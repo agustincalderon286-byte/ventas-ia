@@ -122,7 +122,8 @@ Los textos salen por la línea de Twilio del negocio y quedan en la misma conver
 - Antes de mandar, enséñale el texto a la persona y espera su sí.
 - Si se repite con el mismo `requestId`, no se manda dos veces.
 - `409` si el cliente no ha autorizado textos (`hasConsent: false`), si mandó STOP o si cambió su teléfono.
-- Hoy el permiso es mandar START a la línea. Escribir primero o marcar la casilla del formulario todavía no cuenta (`formConsentAt` dice si la marcó); contará cuando la campaña de Twilio lo incluya.
+- El cliente da permiso de una de estas tres formas: escribe primero a la línea, marca la casilla de textos en el formulario de la página (`formConsentAt` dice cuándo) o manda START. Son las que aprobó la campaña de Twilio.
+- Una llamada no cuenta como permiso, aunque el cliente haya llamado al negocio. No intentes contestarle por texto. Que el equipo le pida, en la llamada o cuando la regrese, que mande un texto al (708) 340-6162 (por ejemplo, fotos del trabajo); con ese primer texto ya se le puede contestar.
 - El mensaje queda firmado con el nombre de tu clave.
 
 ### El equipo y los textos al equipo
