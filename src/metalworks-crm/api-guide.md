@@ -141,6 +141,23 @@ El equipo son **Agustín Calderón**, **Rigoberto Calderón** (Rigo) y **Daniel 
 - El texto siempre queda en la conversación de esa persona. Con `leadId`, además queda anotado en el historial de ese lead.
 - Nunca se usa para escribirle a clientes.
 
+### Candidatos: personas que buscan trabajo
+Quien llama o escribe porque **busca trabajo** (por ejemplo, un soldador que vio el anuncio de Facebook) no es un cliente: guárdalo como candidato, no como lead. Los candidatos salen en el CRM en Leads → **Candidatos** y nunca cuentan como ventas.
+
+`GET /applicants?q=texto&status=new` — candidatos, del más reciente al más viejo. `q` busca por nombre o por los últimos dígitos del teléfono. Estados: `new` (nuevo), `interview_requested` (entrevista pedida), `interview_scheduled` (entrevista agendada) y `archived`. Sin `status` no salen los archivados.
+
+`GET /applicants/{id}` — el candidato y su historial (`timeline`).
+
+`POST /applicants` — `{ "fullName": "Juan Pérez", "phone": "312 555 0100", "positionApplied": "Soldador", "yearsExperience": "5 años", "experienceSummary": "MIG y TIG, rejas y escaleras", "hasTools": "sí", "hasTransportation": "sí", "location": "Cicero", "summary": "Llamó por el anuncio de Facebook.", "notes": "Rigo habló con él el 14 de diciembre." }`.
+- Hace falta teléfono o correo. Todo lo demás es opcional; no inventes lo que la persona no te dijo.
+- Si la llamada ya creó un lead tipo «Caller +1...», manda también `"fromLeadId": "<id de ese lead>"`: el candidato toma su teléfono y ese lead queda archivado, con una nota que dice a dónde pasó.
+- `409 possible_duplicate` si ya hay un candidato con ese teléfono o correo: agrégale una nota a ese en vez de crear otro.
+- Manda un `Idempotency-Key` distinto por candidato.
+
+`PATCH /applicants/{id}` — cambia datos, `status`, `nextAction` o `nextActionAt` (por ejemplo, la entrevista: `{ "status": "interview_scheduled", "nextAction": "Entrevista con Rigo", "nextActionAt": "2026-12-16T10:00" }`).
+
+`POST /applicants/{id}/notes` — `{ "text": "..." }`, con `Idempotency-Key`.
+
 ### Estimados y facturas
 Todo documento lleva los datos de la compañía (los pone el CRM) y todos los datos del cliente que el lead tenga: nombre, teléfono, correo y dirección del trabajo. Antes de mandar, guarda en el lead cualquier dato del cliente que la persona te haya dado; nunca lo inventes. Solo hacen falta un correo o un celular de Estados Unidos, el tipo de trabajo, la descripción y el total; lo que falte aparece en `missing`.
 

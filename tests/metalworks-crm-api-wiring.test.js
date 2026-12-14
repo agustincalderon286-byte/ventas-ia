@@ -74,6 +74,11 @@ test("the CRM registers the API and keeps keys away from the screen routes", asy
     ["get", "/api/metalworks-crm/v1/agenda"],
     ["get", "/api/metalworks-crm/v1/metrics"],
     ["get", "/api/metalworks-crm/v1/guide"],
+    ["get", "/api/metalworks-crm/v1/applicants"],
+    ["get", "/api/metalworks-crm/v1/applicants/:applicantId"],
+    ["post", "/api/metalworks-crm/v1/applicants"],
+    ["patch", "/api/metalworks-crm/v1/applicants/:applicantId"],
+    ["post", "/api/metalworks-crm/v1/applicants/:applicantId/notes"],
     ["post", "/api/metalworks-crm/api-keys"],
   ]) {
     assert.ok(find(method, path), `${method.toUpperCase()} ${path} is registered`);

@@ -30,6 +30,7 @@ import {
   requestUsesBearerToken,
 } from "./metalworks-crm/api-keys.js";
 import { registerMetalworksCrmApiRoutes } from "./metalworks-crm/api-routes.js";
+import { registerMetalworksApplicantApiRoutes } from "./metalworks-crm/api-applicants.js";
 import { getMasterContextRevisionModel, registerMasterContextRoutes } from "./metalworks-crm/master-context.js";
 import { createMetalworksMediaStore, getMediaKind } from "./metalworks-crm/media.js";
 import { registerMetalworksCrmEntryRedirects } from "./metalworks-crm/origin.js";
@@ -14184,6 +14185,24 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     mediaStore: metalworksMediaStore,
     mergeAssistantUniqueValues,
     textTeamMember: customerSms?.sendToTeam || null,
+  });
+
+  registerMetalworksApplicantApiRoutes(app, {
+    requireAuth,
+    mongoose,
+    MetalworksApplicant,
+    MetalworksLead,
+    MetalworksLeadActivity,
+    cleanApplicant,
+    cleanActivity,
+    appendActivity,
+    cleanText,
+    normalizePhone,
+    normalizeEmail,
+    normalizeYesNo: normalizeApplicantYesNo,
+    parseCrmDatetimeInput,
+    statusOptions: METALWORKS_APPLICANT_STATUS_OPTIONS,
+    closedLeadStatuses: METALWORKS_CLOSED_LEAD_STATUSES,
   });
 
   app.post("/api/public/metalworks/leads", async (req, res) => {
