@@ -2094,14 +2094,20 @@ function renderPhoneBubbleMedia(media = []) {
 function renderPhoneThreadItem(kind, item) {
   const time = formatPhoneTime(item.createdAt);
   if (kind === "call") {
-    const answered = item.status === "completed";
-    const duration = formatCallDuration(item.duration);
     const outbound = item.direction === "outbound";
+    // A voicemail or call screening can pick up the forwarded call; then nobody really talked.
+    const silent = !outbound && item.status === "completed" && !item.transcript &&
+      item.summary === "No se detectó conversación en el audio.";
+    const answered = item.status === "completed" && !silent;
+    const duration = formatCallDuration(item.duration);
     const ringing = ["calling", "connecting"].includes(item.status);
+    const receptionist = { answered: " · la atendió la recepcionista", transferred: " · pasó a la recepcionista",
+      unanswered: " · la recepcionista no contestó" }[item.receptionist] || "";
     const label = outbound
       ? answered ? `Llamada a cliente${item.staffName ? ` · ${item.staffName}` : ""}`
         : ringing ? "Llamando…" : "Llamada a cliente sin contestar"
-      : answered ? "Llamada contestada" : "Llamada sin conectar";
+      : silent ? "Llamada sin conversación (¿buzón?)"
+        : answered ? "Llamada contestada" : ringing ? "Llamada entrando…" : `Llamada perdida${receptionist}`;
     const title = `${label}${duration ? ` · ${duration}` : ""}`;
     const summary = item.summary || (item.processingFailed ? "La transcripción quedó pendiente de revisión."
       : item.recording ? "Preparando el resumen de la llamada…" : "");

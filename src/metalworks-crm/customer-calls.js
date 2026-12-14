@@ -62,7 +62,16 @@ function readConfig(env) {
   const apiKey = env.OPENAI_API_KEY?.trim();
   if (!usPhone(phone) || !usPhone(forward) || new Set([phone, forward, env.CMWF_MESSAGES_PHONE?.trim()]).size !== 3 ||
       !accountPattern.test(account || "") || !token || !apiKey) return null;
-  return { phone, forward, account, apiKey, token, basic: `Basic ${Buffer.from(`${account}:${token}`).toString("base64")}` };
+  // Optional: where a call goes when nobody answers the forward phone (the virtual receptionist).
+  const candidate = env.CMWF_CUSTOMER_CALL_FALLBACK_TO?.trim();
+  const fallback = usPhone(candidate) && ![phone, forward, env.CMWF_MESSAGES_PHONE?.trim()].includes(candidate) ? candidate : "";
+  // Give up on the forward phone before its own voicemail or call screening can pick up.
+  const ring = Number.parseInt(env.CMWF_CUSTOMER_CALL_RING_SECONDS, 10);
+  const ringSeconds = Number.isFinite(ring) ? Math.min(30, Math.max(8, ring)) : 15;
+  return {
+    phone, forward, fallback, ringSeconds, account, apiKey, token,
+    basic: `Basic ${Buffer.from(`${account}:${token}`).toString("base64")}`,
+  };
 }
 
 function getCallModel(mongoose) {
@@ -73,7 +82,7 @@ function getCallModel(mongoose) {
     recordingRequestedAt: Date, queuedAt: Date, retryAt: Date, attempts: Number, workerId: String,
     transcript: String, summary: String, processedAt: Date, processingFailed: Boolean,
     direction: String, staffKey: String, staffName: String, staffPhone: String, startedBy: String,
-    staffAnsweredAt: Date,
+    staffAnsweredAt: Date, receptionist: String,
   }, { versionKey: false });
   schema.index({ leadId: 1, createdAt: -1 });
   schema.index({ recordingStatus: 1, retryAt: 1 });
@@ -132,7 +141,7 @@ export function registerMetalworksCustomerCalls(app, {
     await calls.updateOne({ _id: sid }, {
       $setOnInsert: { createdAt: now, noticeCompletedAt: now, notice, phone, callStatus: "connecting" },
     }, { upsert: true });
-    return xml(res, `<Dial action="${link("ended")}" method="POST"><Number url="${link(`staff/${sid}`)}" method="POST">${config.forward}</Number></Dial>`);
+    return xml(res, `<Dial timeout="${config.ringSeconds}" action="${link("ended")}" method="POST"><Number url="${link(`staff/${sid}`)}" method="POST">${config.forward}</Number></Dial>`);
   }
 
   // Finish calls that began before the deployment with the notice they received.
@@ -306,10 +315,44 @@ export function registerMetalworksCustomerCalls(app, {
     const providerStatus = req.body.DialCallStatus;
     const statuses = new Set(["completed", "busy", "no-answer", "failed", "canceled"]);
     const status = statuses.has(providerStatus) ? providerStatus : "completed";
-    await attachCall(req.body.CallSid, status, Number(req.body.DialCallDuration) || 0);
-    const message = status === "completed" ? "" : play("unavailable");
-    return xml(res, message);
+    const id = req.body.CallSid;
+    await attachCall(id, status, Number(req.body.DialCallDuration) || 0);
+    if (status === "completed") return xml(res, "");
+    // Nobody picked up in time. The caller is still on the line unless they hung up (canceled),
+    // so pass them to the receptionist when there is one, and always leave a missed call to return.
+    const toReceptionist = Boolean(config.fallback) && status !== "canceled";
+    if (toReceptionist) await calls.updateOne({ _id: id }, { $set: { receptionist: "transferred" } });
+    await noteMissedCall(id, toReceptionist);
+    return xml(res, toReceptionist
+      ? `<Dial timeout="40" action="${link("receptionist-ended")}" method="POST"><Number>${config.fallback}</Number></Dial>`
+      : play("unavailable"));
   });
+
+  app.post(`${root}/receptionist-ended`, async (req, res) => {
+    if (!incoming(req)) return res.sendStatus(403);
+    const answered = req.body.DialCallStatus === "completed";
+    await calls.updateOne({ _id: req.body.CallSid, receptionist: "transferred" }, {
+      $set: { receptionist: answered ? "answered" : "unanswered" },
+    });
+    return xml(res, answered ? "" : play("unavailable"));
+  });
+
+  async function noteMissedCall(id, toReceptionist) {
+    try {
+      const call = await calls.findById(id).select("leadId").lean();
+      if (!call?.leadId) return;
+      await appendActivity({
+        leadId: call.leadId, activityType: "customer_call", externalEventKey: `twilio:customer-call-missed:${id}`,
+        title: "Llamada perdida",
+        body: toReceptionist
+          ? "Nadie contestó en el celular; la llamada pasó a la recepcionista virtual. Hay que regresarla."
+          : "Nadie contestó. Hay que regresar la llamada.",
+      });
+    } catch {
+      // The caller must still get an answer from Twilio even if the note cannot be saved.
+      console.warn("[metalworks-customer-calls] Missed call note was not saved");
+    }
+  }
 
   app.post(`${root}/recording`, async (req, res) => {
     if (!signed(req) || !callPattern.test(req.body.CallSid || "") || !recordingPattern.test(req.body.RecordingSid || "")) return res.sendStatus(403);
@@ -434,7 +477,7 @@ export function registerMetalworksCustomerCalls(app, {
       id: item._id, createdAt: item.createdAt, duration: item.duration, status: item.callStatus,
       direction: item.direction === "outbound" ? "outbound" : "inbound", staffName: item.staffName || "",
       recording: item.recordingStatus === "completed", summary: item.summary, transcript: item.transcript,
-      processingFailed: item.processingFailed,
+      processingFailed: item.processingFailed, receptionist: item.receptionist || "",
     })) });
   });
 

@@ -99,3 +99,102 @@ test("calls in progress retain the previous notice text", async () => {
   assert.match(connect.xml, /<Dial/);
   assert.match(testCall.writes[0].$setOnInsert.notice, /recorded and transcribed/);
 });
+
+function missedSetup({ fallback = "+13125550105", ring } = {}) {
+  const routes = new Map();
+  const activities = [];
+  const created = [];
+  let state = { phone: sender, noticeCompletedAt: new Date() };
+  class Schema { static Types = { ObjectId: "ObjectId" }; index() {} }
+  const lean = async () => state;
+  const model = {
+    updateOne: async (filter, update) => {
+      if (filter.receptionist && state.receptionist !== filter.receptionist) return;
+      state = { ...state, ...update.$set };
+    },
+    findById: () => ({ select: () => ({ lean }), session: () => ({ lean }) }),
+  };
+  registerMetalworksCustomerCalls({
+    post: (r, handler) => routes.set(r, handler),
+    get: (r, handler) => routes.set(r, handler),
+  }, {
+    mongoose: {
+      Schema, models: { MetalworksCustomerCall: model },
+      connection: { transaction: async (work) => work("session") },
+    },
+    leads: {
+      create: async ([lead]) => { created.push(lead); return [{ _id: "lead-1" }]; },
+      updateOne: async () => {},
+    },
+    findOpenLead: async () => null,
+    appendActivity: async (activity) => { activities.push(activity); },
+    validate: (req) => req.signed === true,
+    requireAuth: () => true,
+    env: {
+      NODE_ENV: "test", CMWF_CUSTOMER_SMS_PHONE: business, CMWF_CUSTOMER_CALL_FORWARD_TO: staff,
+      CMWF_MESSAGES_PHONE: internal, CMWF_MESSAGES_TWILIO_ACCOUNT_SID: account,
+      CMWF_MESSAGES_TWILIO_AUTH_TOKEN: "dummy-auth-token", OPENAI_API_KEY: "dummy-api-key",
+      ...(fallback ? { CMWF_CUSTOMER_CALL_FALLBACK_TO: fallback } : {}),
+      ...(ring ? { CMWF_CUSTOMER_CALL_RING_SECONDS: ring } : {}),
+    },
+    fetchImpl: async () => ({ ok: true }),
+  });
+  async function call(route, body = {}) {
+    const response = {
+      status: 200, type() { return this; }, send(value) { this.xml = value; return this; },
+      sendStatus(code) { this.status = code; return this; },
+    };
+    await routes.get(route)({ params: {}, signed: true, body: { AccountSid: account, To: business, From: sender, CallSid: callId, ...body } }, response);
+    return response;
+  }
+  return { call, activities, created, state: () => state };
+}
+
+test("the forward phone rings briefly so its own voicemail cannot take the call", async () => {
+  assert.match((await missedSetup().call(hook + "/connect/short")).xml, /<Dial timeout="15" /);
+  assert.match((await missedSetup({ ring: "22" }).call(hook + "/connect/short")).xml, /<Dial timeout="22" /);
+  assert.match((await missedSetup({ ring: "90" }).call(hook + "/connect/short")).xml, /<Dial timeout="30" /);
+});
+
+test("an unanswered call goes to the receptionist with no keypress and stays as a missed call", async () => {
+  const testCall = missedSetup();
+  const ended = await testCall.call(hook + "/ended", { DialCallStatus: "no-answer" });
+  assert.match(ended.xml, /^<Response><Dial timeout="40" action="[^"]*\/receptionist-ended" method="POST"><Number>\+13125550105<\/Number><\/Dial><\/Response>$/);
+  assert.doesNotMatch(ended.xml, /Gather|Record|unavailable/);
+  assert.equal(testCall.state().receptionist, "transferred");
+  assert.equal(testCall.state().callStatus, "no-answer");
+  assert.equal(testCall.created.length, 1);
+  assert.equal(testCall.activities.length, 1);
+  assert.equal(testCall.activities[0].title, "Llamada perdida");
+  assert.match(testCall.activities[0].body, /recepcionista virtual/);
+  assert.equal(testCall.activities[0].externalEventKey, `twilio:customer-call-missed:${callId}`);
+
+  const done = await testCall.call(hook + "/receptionist-ended", { DialCallStatus: "completed" });
+  assert.equal(done.xml, "<Response></Response>");
+  assert.equal(testCall.state().receptionist, "answered");
+});
+
+test("without a receptionist, or when the caller hangs up, the call is still marked missed", async () => {
+  const alone = missedSetup({ fallback: "" });
+  const ended = await alone.call(hook + "/ended", { DialCallStatus: "no-answer" });
+  assert.match(ended.xml, /unavailable\.wav/);
+  assert.doesNotMatch(ended.xml, /<Dial/);
+  assert.equal(alone.state().receptionist, undefined);
+  assert.equal(alone.activities[0].body, "Nadie contestó. Hay que regresar la llamada.");
+
+  const gone = missedSetup();
+  const canceled = await gone.call(hook + "/ended", { DialCallStatus: "canceled" });
+  assert.doesNotMatch(canceled.xml, /<Dial/);
+  assert.equal(gone.activities[0].title, "Llamada perdida");
+
+  const answered = missedSetup();
+  assert.equal((await answered.call(hook + "/ended", { DialCallStatus: "completed" })).xml, "<Response></Response>");
+  assert.equal(answered.activities.length, 0);
+});
+
+test("the receptionist number cannot be the business, forward or assistant line", async () => {
+  for (const fallback of [business, staff, internal, "+1555"]) {
+    const testCall = missedSetup({ fallback });
+    assert.doesNotMatch((await testCall.call(hook + "/ended", { DialCallStatus: "no-answer" })).xml, /<Dial/);
+  }
+});
