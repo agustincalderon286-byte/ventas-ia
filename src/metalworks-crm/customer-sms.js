@@ -92,7 +92,7 @@ ${campaignAllowsMore
 
 export function registerMetalworksCustomerSms(app, {
   mongoose, leads, requireAuth, validate, findOpenLead, env = process.env, fetchImpl = fetch,
-  assets = null, appendActivity = null, staffName = () => "", notifyTeam = null, notifyQuietMs = 90000,
+  assets = null, appendActivity = null, staffName = () => "", notifyTeam = null, onIncoming = null, notifyQuietMs = 90000,
 }) {
   // A customer who sends several texts or photos in a row produces one alert, not five.
   const lastAlertByPhone = new Map();
@@ -149,6 +149,7 @@ export function registerMetalworksCustomerSms(app, {
           leadId = created?._id || null;
         }
       });
+      if (leadId || command === "stop") onIncoming?.();
       if (leadId && command !== "stop" && notifyTeam) {
         const lastAlert = lastAlertByPhone.get(phone) || 0;
         if (now.getTime() - lastAlert >= notifyQuietMs) {

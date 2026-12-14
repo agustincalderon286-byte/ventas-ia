@@ -1086,6 +1086,9 @@ export function registerMetalworksCrmApiRoutes(app, dependencies) {
     const auth = await requireAuth(req, res);
     if (!auth) return;
 
+    if (req.headers?.["x-crm-staff"] && req.headers["x-crm-staff"] !== encodeURIComponent(auth.email)) {
+      return apiError(res, 403, "staff_changed", "La sesión ha cambiado.");
+    }
     const contentType = String(req.headers?.["content-type"] || "").split(";")[0].trim().toLowerCase();
     const isJson = contentType === "application/json";
     let type = null;

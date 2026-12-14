@@ -237,12 +237,14 @@ test("STOP and START are added to the consent history, and the public page match
 
 test("a customer's text alerts the team once per burst, never for STOP, and marks the lead", async () => {
   const alerts = [];
-  const { invoke, writes } = setup({ deps: { notifyTeam: async (alert) => { alerts.push(alert); } } });
+  let updates = 0;
+  const { invoke, writes } = setup({ deps: { onIncoming: () => updates++, notifyTeam: async (alert) => { alerts.push(alert); } } });
   const text = (sid, Body) => ({ AccountSid: account, To: number, From: recipient, MessageSid: sid, Body });
   await invoke("post " + webhook, { body: text("SM" + "a".repeat(32), "Hola, le mando fotos"), signatureValid: true });
   await invoke("post " + webhook, { body: text("SM" + "b".repeat(32), "Y otra cosa"), signatureValid: true });
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(alerts.length, 1);
+  assert.equal(updates, 2);
   assert.equal(alerts[0].leadId, "lead");
   assert.equal(alerts[0].text, "Hola, le mando fotos");
   assert.ok(writes.some((entry) => Array.isArray(entry) && entry[1]?.$set?.lastCustomerSmsAt instanceof Date));

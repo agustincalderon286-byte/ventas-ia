@@ -150,6 +150,7 @@ const CRM_CACHED_LEAD_DATA_KEYS = [
 const CRM_SERVICE_WORKER_READY_TIMEOUT_MS = 4000;
 
 function clearCachedCrmLeadData() {
+  void mobileTools.clean();
   CRM_CACHED_LEAD_DATA_KEYS.forEach((key) => writeStoredJson(key, null));
 }
 
@@ -174,6 +175,7 @@ function syncSelectedLeadUrl(leadId = "") {
       url.searchParams.delete("lead");
     }
 
+    url.searchParams.delete("open");
     const nextUrl = `${url.pathname}${url.search}${url.hash}`;
     window.history.replaceState({}, "", nextUrl);
   } catch {}
@@ -242,12 +244,15 @@ function buildResourceQrImageUrl(pathOrUrl = "") {
 async function apiRequest(url, options = {}) {
   const method = String(options.method || "GET").toUpperCase();
   const retryDelays =
-    Array.isArray(options.retryDelays) && options.retryDelays.length
+    navigator.onLine === false ? [] : Array.isArray(options.retryDelays) && options.retryDelays.length
       ? options.retryDelays
       : method === "GET"
         ? GET_RETRY_DELAYS_MS
         : [];
 
+  if (method !== "GET" && (navigator.onLine === false || mobileTools.offline())) {
+    throw createApiError("Sin conexión. No se envió nada. Vuelve a intentarlo cuando tengas señal.", 0, false);
+  }
   const config = {
     method,
     credentials: "same-origin",
@@ -261,6 +266,7 @@ async function apiRequest(url, options = {}) {
   if (method === "GET" && /\/(?:leads|dashboard)(?:[/?]|$)/.test(url) && typeof AbortSignal !== "undefined" && AbortSignal.timeout) {
     config.signal = AbortSignal.timeout(15000);
   }
+  if (url.endsWith("/me") && window.AbortSignal?.timeout) config.signal = AbortSignal.timeout(6500);
   if (options.body) {
     config.body = JSON.stringify(options.body);
   }
@@ -363,6 +369,7 @@ function normalizeCrmMobilePane(value = "") {
 // even when the current filters hide it from the visible list.
 const CRM_DEEP_LINKED_LEAD_ID = readSelectedLeadFromQuery();
 
+const notificationView = CRM_DEEP_LINKED_LEAD_ID && new URLSearchParams(location.search).get("open");
 const state = {
   me: null,
   dashboard: null,
@@ -376,14 +383,14 @@ const state = {
   },
   leadDetail: null,
   applicantDetail: null,
-  view: normalizeCrmView(readStoredJson(CRM_SELECTED_VIEW_STORAGE_KEY, "leads") || "leads"),
-  mobilePane: normalizeCrmMobilePane(
+  view: notificationView ? "leads" : normalizeCrmView(readStoredJson(CRM_SELECTED_VIEW_STORAGE_KEY, "leads") || "leads"),
+  mobilePane: notificationView ? "workspace" : normalizeCrmMobilePane(
     readStoredJson(CRM_MOBILE_PANE_STORAGE_KEY, "inbox") || "inbox",
   ),
   selectedLeadId:
     readSelectedLeadFromQuery() || String(readStoredJson(CRM_SELECTED_LEAD_STORAGE_KEY, "") || ""),
   selectedApplicantId: String(readStoredJson(CRM_SELECTED_APPLICANT_STORAGE_KEY, "") || ""),
-  detailTab: "contact",
+  detailTab: notificationView === "sms" ? "conversation" : "contact",
   applicantDetailTab: "profile",
   filters: {
     search: "",
@@ -402,7 +409,6 @@ const state = {
   pushSubscription: null,
   pushBusy: false,
   liveChatReplyBusy: false,
-  manualPhotoUploadBusy: false,
   manualLeadBusy: false,
   searchTimer: null,
   bindingsReady: false,
@@ -1876,15 +1882,6 @@ async function prepareCrmPhotoFilesForUpload(selectedFiles = []) {
   throw new Error("These photos are still too large. Try fewer photos or crop them before uploading.");
 }
 
-function readFileAsDataUrl(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ""));
-    reader.onerror = () => reject(new Error("I could not read one of these photos."));
-    reader.readAsDataURL(file);
-  });
-}
-
 function buildLeadLocationQuery(lead = null) {
   const values = [lead?.addressLine, lead?.city, lead?.zipCode, lead?.location]
     .map((value) => String(value || "").trim())
@@ -2430,7 +2427,7 @@ async function refreshCustomerSms() {
   if (!customerSmsPanel || !lead?.id) return;
   if (customerSmsThread?.leadId !== lead.id) resetCustomerSms(lead.id);
   const thread = customerSmsThread;
-  if (thread.loading) return;
+  if (thread.loading || mobileTools.offline()) return;
   thread.loading = true;
   try {
     const data = await apiRequest(`/api/metalworks-crm/leads/${encodeURIComponent(lead.id)}/customer-sms`);
@@ -2441,6 +2438,7 @@ async function refreshCustomerSms() {
       return refreshCustomerSms();
     }
     thread.recipient = data.recipient || "";
+    mobileTools.restoreSms(thread);
     thread.messages = Array.isArray(data.messages) ? data.messages : [];
     const canWrite = Boolean(data.enabled && data.canSend && data.hasConsent && !data.optedOut);
     customerSmsForm.hidden = !canWrite;
@@ -2462,10 +2460,15 @@ async function refreshCustomerSms() {
     renderPhoneThread();
   } catch (error) {
     if (thread !== customerSmsThread) return;
+    if (isUnauthorizedError(error)) return redirectToCrmLogin();
     setCustomerSmsNotice(error.message);
     customerSmsForm.hidden = true;
   } finally {
     thread.loading = false;
+    if (thread.pending && thread === customerSmsThread) {
+      thread.pending = false;
+      void refreshCustomerSms();
+    }
   }
 }
 
@@ -2502,6 +2505,7 @@ async function sendCustomerSms(event) {
   const message = customerSmsInput.value.trim();
   if (!thread?.recipient || thread.sending || customerSmsForm.hidden || !message) return;
   thread.requestId ||= crypto.randomUUID();
+  mobileTools.rememberSms(thread);
   thread.sending = true;
   customerSmsButton.disabled = true;
   customerSmsInput.readOnly = true;
@@ -2510,6 +2514,7 @@ async function sendCustomerSms(event) {
     const result = await apiRequest(`/api/metalworks-crm/leads/${encodeURIComponent(thread.leadId)}/customer-sms`, {
       method: "POST", body: { message, recipient: thread.recipient, requestId: thread.requestId },
     });
+    if (mobileTools.read(thread.leadId, "sms").requestId === thread.requestId) mobileTools.remove(thread.leadId, "sms");
     if (thread !== customerSmsThread) return;
     customerSmsForm.reset();
     resizeCustomerSmsInput();
@@ -3587,6 +3592,7 @@ function openManualLeadPanel() {
   }
 
   manualLeadPanel.hidden = false;
+  mobileTools.restore(manualLeadForm, "new", "manual");
   syncSourceGroupSelect(manualLeadSourceInput, manualLeadSourceInput?.value || "manual", {
     defaultValue: "manual",
   });
@@ -3606,6 +3612,7 @@ function closeManualLeadPanel({ resetForm = true } = {}) {
   manualLeadPanel.hidden = true;
 
   if (resetForm) {
+    mobileTools.remove("new", "manual");
     manualLeadForm?.reset();
     syncSourceGroupSelect(manualLeadSourceInput, "manual", { defaultValue: "manual" });
   }
@@ -3969,8 +3976,13 @@ async function openLeadWorkspace(leadId = "") {
   document.querySelectorAll(".crm-thread-row[data-lead-id]").forEach(row => {
     row.classList.toggle("is-active", row.dataset.leadId === safeLeadId);
   });
+  const cached = !current && readCachedLeadDetail(safeLeadId);
+  if (cached?.data) {
+    if (mobile) state.detailTab = "contact";
+    renderLeadDetail(cached.data, true);
+  }
   if (mobile) {
-    if (!current) {
+    if (!current && !cached?.data) {
       // Never expose actions for the previous customer while the new data is in flight.
       renderLeadDetail(null);
       setOpeningLead(true);
@@ -3978,8 +3990,9 @@ async function openLeadWorkspace(leadId = "") {
     openMobileWorkspacePane();
   }
   try {
+    if (cached?.data) scrollDetailIntoView();
     await loadLeadDetail(safeLeadId);
-    if (state.selectedLeadId === safeLeadId) scrollDetailIntoView();
+    if (!cached?.data && state.selectedLeadId === safeLeadId) scrollDetailIntoView();
   } catch (error) {
     if (state.selectedLeadId !== safeLeadId) return;
     if (mobile && !current && resolveMobilePane() === "workspace") {
@@ -4459,11 +4472,11 @@ function renderLeadAssets(assets = [], smsMediaUrls = []) {
 }
 
 function syncManualPhotoUploadUi(lead = null) {
-  const enabled = Boolean(lead?.id) && !state.manualPhotoUploadBusy;
+  const enabled = Boolean(lead?.id);
 
   if (photoUploadTrigger) {
     photoUploadTrigger.disabled = !enabled;
-    photoUploadTrigger.textContent = state.manualPhotoUploadBusy ? "Uploading..." : "Add Photos";
+    photoUploadTrigger.textContent = "Agregar fotos o videos";
   }
 
   if (photoUploadInput) {
@@ -4902,7 +4915,7 @@ function renderApplicantDetail(detail = null) {
   applyMobilePaneLayout();
 }
 
-function renderLeadDetail(detail = null) {
+function renderLeadDetail(detail = null, fromCache = false) {
   setOpeningLead(false);
   const previousLeadId = state.leadDetail?.lead?.id || "";
   if ((detail?.lead?.id || "") !== previousLeadId) {
@@ -4911,7 +4924,9 @@ function renderLeadDetail(detail = null) {
       phoneThreadTimer = 0;
     }
     resetCustomerSms(detail?.lead?.id || "");
-    if (documentDictation) documentDictation.value = "";
+    if (documentDictation) documentDictation.value = mobileTools.read(detail?.lead?.id, "dictation").text || "";
+    liveChatForm?.reset();
+    mobileTools.restore(liveChatForm, detail?.lead?.id, "web");
     setDocumentFeedback("");
   }
   // Keep unsaved edits when a background refresh re-renders the same lead.
@@ -4939,7 +4954,8 @@ function renderLeadDetail(detail = null) {
     syncDetailQuickActions(null);
     syncLiveChatComposer(null);
     renderContactCard(null);
-    setDetailTab("contact");
+    const awaitingMessage = !previousLeadId && notificationView === "sms" && state.selectedLeadId === CRM_DEEP_LINKED_LEAD_ID;
+    setDetailTab(awaitingMessage ? "conversation" : "contact");
     applyMobilePaneLayout();
     return;
   }
@@ -4948,7 +4964,7 @@ function renderLeadDetail(detail = null) {
   const isLiveChatThread = Boolean(lead.supportsLiveChatReply);
   const sourceText = getLeadSourceLabel(lead);
   const appointmentDurationLabel = formatAppointmentDuration(lead.appointmentDurationMinutes || 0);
-  persistLeadDetail(detail);
+  if (!fromCache) persistLeadDetail(detail);
   detailWrap.hidden = false;
   applicantDetailWrap.hidden = true;
   detailEmpty.hidden = true;
@@ -5156,10 +5172,13 @@ function renderLeadDetail(detail = null) {
       detailForm.elements.textThreadImport.value = "";
     }
     detailForm.elements.note.value = "";
+    if (mobileTools.restore(detailForm, lead.id, "fields") && previousLeadId !== lead.id) {
+      mobileTools.notify("Borrador recuperado. Revisa los cambios antes de guardar.");
+    }
   }
 
   syncEstimateTotalFromForm();
-  setPhotoUploadFeedback("", "");
+  mobileTools.showQueue();
   syncDetailQuickActions(lead);
   syncLiveChatComposer(lead);
   renderLeadAssets(detail.assets || [], getSearchKingsSmsMediaUrls(detail));
@@ -5249,6 +5268,9 @@ async function saveLeadChanges(
     setDetailFeedback("Guardando...", "muted");
   }
 
+  const savingId = state.selectedLeadId;
+  if (savingId !== state.leadDetail?.lead?.id) throw Error("Espera a que se abra la ficha.");
+  const savedDraft = mobileTools.read(savingId, "fields");
   const body = {
     ...buildLeadPayloadFromForm(),
     ...overrides,
@@ -5262,6 +5284,11 @@ async function saveLeadChanges(
     },
   );
 
+  const remaining = Object.entries(mobileTools.read(savingId, "fields")).filter(([name, value]) =>
+    JSON.stringify(value) !== JSON.stringify(savedDraft[name]));
+  if (!remaining.length) mobileTools.remove(savingId, "fields");
+  else mobileTools.keep(savingId, "fields", Object.fromEntries(remaining));
+  if (state.selectedLeadId !== savingId || state.view !== "leads") return detail;
   state.leadFormDirty = false;
   renderLeadDetail(detail);
 
@@ -5298,7 +5325,7 @@ async function renderLeadSnapshot(dashboard, { fromCache = false } = {}) {
       const cachedDetail = readCachedLeadDetail(state.selectedLeadId);
 
       if (cachedDetail?.data) {
-        renderLeadDetail(cachedDetail.data);
+        renderLeadDetail(cachedDetail.data, true);
       } else {
         renderLeadDetail(null);
       }
@@ -5476,7 +5503,7 @@ async function renderDashboardSnapshot(dashboard, { fromCache = false, savedAt =
   if (state.dashboard !== dashboard) return;
   if (fromCache) {
     setSystemStatus(
-      state.me ? `Mostrando datos guardados ${formatCacheAge(savedAt)}. No se pudo actualizar.` : "",
+      state.me && mobileTools.offline() ? `Mostrando datos guardados ${formatCacheAge(savedAt)}. No se pudo actualizar.` : "",
       "warning",
     );
   } else if (query || state.dashboard) {
@@ -5512,17 +5539,19 @@ async function loadDashboard() {
   try {
     const dashboard = await apiRequest(url);
     if (request !== dashboardRequest || query !== buildQueryString(state.filters)) return state.dashboard;
+    if (state.me?.authenticated) mobileTools.renew(state.me);
     setCacheEntry(CRM_DASHBOARD_CACHE_KEY, dashboard);
     await renderDashboardSnapshot(dashboard);
     return dashboard;
   } catch (error) {
     if (request !== dashboardRequest) return state.dashboard;
-    if (isUnauthorizedError(error)) {
+    if (isUnauthorizedError(error) || error?.status === 403) {
       redirectToCrmLogin();
       throw error;
     }
 
     if (renderCachedDashboard()) {
+      mobileTools.notify("Sin conexión al CRM. Mostrando la copia reciente.");
       return state.dashboard;
     }
 
@@ -5539,6 +5568,7 @@ async function loadLeadDetail(leadId) {
   }
 
   try {
+    if (typeof navigator !== "undefined" && (navigator.onLine === false || mobileTools.offline())) throw Error("Sin conexión. Esta ficha no se ha guardado todavía.");
     const detail = await apiRequest(`/api/metalworks-crm/leads/${encodeURIComponent(leadId)}`);
     if (stale()) return;
     renderLeadDetail(detail);
@@ -5550,10 +5580,17 @@ async function loadLeadDetail(leadId) {
       throw error;
     }
 
+    if ([403, 404].includes(error.status)) {
+      const cache = getLeadDetailCache();
+      delete cache[leadId];
+      writeStoredJson(CRM_LEAD_DETAIL_CACHE_KEY, cache);
+      renderLeadDetail(null);
+      throw error;
+    }
     const cachedDetail = readCachedLeadDetail(leadId);
 
     if (cachedDetail?.data) {
-      renderLeadDetail(cachedDetail.data);
+      if (state.leadDetail?.lead?.id !== leadId) renderLeadDetail(cachedDetail.data, true);
       setSystemStatus(
         `Sin conexión. Mostrando datos del cliente guardados ${formatCacheAge(cachedDetail.savedAt)}.`,
         "warning",
@@ -5614,7 +5651,7 @@ function handleManualLeadToggle() {
     return;
   }
 
-  closeManualLeadPanel();
+  closeManualLeadPanel({ resetForm: false });
 }
 
 function handleManualLeadCancel() {
@@ -5707,6 +5744,10 @@ async function handleDeleteLead() {
       method: "DELETE",
     });
 
+    const cache = getLeadDetailCache();
+    delete cache[lead.id];
+    writeStoredJson(CRM_LEAD_DETAIL_CACHE_KEY, cache);
+    for (const type of ["sms", "web", "fields", "dictation"]) mobileTools.remove(lead.id, type);
     rememberSelectedLead("");
     renderLeadDetail(null);
     await loadDashboard();
@@ -5792,7 +5833,10 @@ async function prepareClientDocument() {
       input.value = String(value);
       input.dispatchEvent(new Event("change", { bubbles: true }));
     }
-    if (documentDictation.value.trim() === transcript) documentDictation.value = "";
+    if (documentDictation.value.trim() === transcript) {
+      documentDictation.value = "";
+      mobileTools.remove(leadId, "dictation");
+    }
     if (result.missing?.length) warnings.push("Falta: " + result.missing.join(", ") + ".");
     warnings.push(...(result.issues || []));
     setDocumentFeedback([...new Set(warnings)].join(" ") || "Borrador completo. Revisa los datos del cliente y confirma el envío.");
@@ -5902,7 +5946,7 @@ async function handleSendEstimate() {
 }
 
 function handlePhotoUploadTrigger() {
-  if (!state.selectedLeadId || !photoUploadInput || state.manualPhotoUploadBusy) {
+  if (!state.selectedLeadId || !photoUploadInput) {
     return;
   }
 
@@ -5921,50 +5965,16 @@ async function handleManualPhotoUpload(event) {
   }
 
   if (selectedFiles.length > MAX_CRM_PHOTO_FILES) {
-    setPhotoUploadFeedback(`Upload up to ${MAX_CRM_PHOTO_FILES} photos at a time.`, "error");
+    setPhotoUploadFeedback(`Selecciona hasta ${MAX_CRM_PHOTO_FILES} archivos a la vez.`, "error");
     return;
   }
 
-  state.manualPhotoUploadBusy = true;
-  syncManualPhotoUploadUi(state.leadDetail?.lead || null);
-  setPhotoUploadFeedback("Preparing photos...", "muted");
-
+  const leadId = state.selectedLeadId;
+  if (leadId !== state.leadDetail?.lead?.id) return;
   try {
-    const preparedFiles = await prepareCrmPhotoFilesForUpload(selectedFiles);
-    const filePayloads = await Promise.all(
-      preparedFiles.map(async (file) => ({
-        fileName: file.name || "project-photo.jpg",
-        mimeType: file.type || "image/jpeg",
-        dataUrl: await readFileAsDataUrl(file),
-      })),
-    );
-
-    setPhotoUploadFeedback("Uploading photos...", "muted");
-
-    const result = await apiRequest(
-      `/api/metalworks-crm/leads/${encodeURIComponent(state.selectedLeadId)}/assets`,
-      {
-        method: "POST",
-        body: {
-          files: filePayloads,
-        },
-      },
-    );
-
-    renderLeadDetail(result);
-    const uploadedCount = Number(result.uploadedCount || 0) || 0;
-    setPhotoUploadFeedback(
-      uploadedCount
-        ? `${uploadedCount} photo${uploadedCount === 1 ? "" : "s"} saved to this lead.`
-        : "Those photos were already saved on this lead.",
-      uploadedCount ? "success" : "muted",
-    );
-    await refreshDashboardSafely();
+    await mobileTools.enqueue(leadId, selectedFiles);
   } catch (error) {
-    setPhotoUploadFeedback(error.message || "I could not save those photos.", "error");
-  } finally {
-    state.manualPhotoUploadBusy = false;
-    syncManualPhotoUploadUi(state.leadDetail?.lead || null);
+    mobileTools.notify(error.name === "QuotaExceededError" ? "Sin espacio en el dispositivo. Selecciona menos archivos." : error.message, 6000);
   }
 }
 
@@ -6005,8 +6015,11 @@ async function handleSendLiveChatReply(event) {
       },
     );
 
+    if (mobileTools.read(lead.id, "web").message?.trim() === message) mobileTools.remove(lead.id, "web");
+    if (lead.id !== state.selectedLeadId) return;
     renderLeadDetail(result);
     liveChatForm.reset();
+    mobileTools.restore(liveChatForm, lead.id, "web");
     setDetailTab("conversation");
     setLiveChatFeedback("Respuesta enviada al hilo del cliente.", "success");
     await refreshDashboardSafely();
@@ -6045,10 +6058,14 @@ async function setCrmView(view = "leads") {
 }
 
 async function handleLogout() {
+  if (!mobileTools.allowExit()) return;
+  try {
+    await apiRequest("/api/metalworks-crm/logout", { method: "POST" });
+  } catch (error) {
+    mobileTools.notify(error.message, 6000);
+    return;
+  }
   clearCachedCrmLeadData();
-  await apiRequest("/api/metalworks-crm/logout", {
-    method: "POST",
-  });
   window.location.href = CRM_LOGIN_PATH;
 }
 
@@ -6127,6 +6144,7 @@ function bindDetailActions() {
   customerSmsInput?.addEventListener("keydown", handleCustomerSmsKeydown);
   customerSmsInput?.addEventListener("input", () => {
     if (customerSmsThread) customerSmsThread.requestId = "";
+    mobileTools.rememberSms(customerSmsThread);
     resizeCustomerSmsInput();
   });
   bindContactCard();
@@ -6188,6 +6206,7 @@ function markLeadFormDirty(event) {
   // Any user edit in the lead form pauses re-rendering its fields until save or lead switch.
   if (event?.target && state.leadDetail?.lead?.id) {
     state.leadFormDirty = true;
+    mobileTools.remember(state.leadDetail.lead.id, "fields", event.target);
   }
 }
 
@@ -6514,13 +6533,28 @@ async function init() {
   await clearCrmBadge();
   applyCachedTheme();
   applyMobilePaneLayout();
-  renderCachedDashboard();
-
   let me;
 
   try {
     me = await apiRequest("/api/metalworks-crm/me");
   } catch (error) {
+    const last = mobileTools.localUser();
+    if (last && (!error.status || TRANSIENT_STATUS_CODES.has(error.status))) {
+      state.me = last;
+      mobileTools.start(last, true);
+      if (!renderCachedDashboard()) mobileTools.notify("Sin conexión. No hay fichas recientes en este dispositivo.", 0);
+      if (navigator.onLine) {
+        const retry = setInterval(async () => {
+          try {
+            await apiRequest("/api/metalworks-crm/me");
+            clearInterval(retry);
+            location.reload();
+          } catch {}
+        }, 15000);
+      }
+      return;
+    }
+    window.addEventListener("online", () => location.reload(), { once: true });
     handleCrmError(error, {
       fallbackMessage: state.dashboard
         ? "La conexion del CRM esta inestable. Mostrando el ultimo snapshot mientras vuelve."
@@ -6536,6 +6570,8 @@ async function init() {
   }
 
   state.me = me;
+  mobileTools.start(me, false);
+  renderCachedDashboard();
   applyProfileTheme(me.profile || {}, me.email || "");
   persistThemeProfile(me.profile || {}, me.email || "");
   renderResourceHub(me.resourceSections || []);

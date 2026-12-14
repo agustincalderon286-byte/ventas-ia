@@ -13,7 +13,7 @@
     <link rel="icon" href="/metalworks-crm/crm-icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/metalworks-crm/crm-icon-180.png" />
     <link rel="stylesheet" href="/metalworks-crm/styles.css?v=20261213-linea2" />
-    <link rel="stylesheet" href="/metalworks-crm/premium.css?v=20261214-mobile1" />
+    <link rel="stylesheet" href="/metalworks-crm/premium.css?v=20261214-mobile2" />
     <link rel="stylesheet" href="/metalworks-crm/luna.css?v=20261213-linea2" />
   </head>
   <body class="crm-app-page" data-crm-skin="executive-steel">
@@ -396,22 +396,24 @@
                 <div class="crm-upload-panel crm-photo-upload-panel">
                   <div class="crm-upload-panel-head">
                     <div>
-                      <strong>Subir fotos</strong>
-                      <p>Desde el teléfono o la computadora. Se guardan en este lead.</p>
+                      <strong>Subir fotos y videos</strong>
+                      <p>Videos de hasta 100 MB. Puedes seguir trabajando mientras se suben.</p>
                     </div>
                   </div>
                   <div class="crm-photo-actions">
                     <button type="button" class="crm-secondary-button" data-crm-photo-upload-trigger>
-                      Agregar fotos
+                      Agregar fotos o videos
                     </button>
                     <input
                       type="file"
-                      accept="image/*"
+                      accept="image/*,video/mp4,video/quicktime,video/webm,video/3gpp,video/x-m4v"
                       multiple
                       data-crm-photo-upload-input
                       hidden
                     />
-                    <p class="crm-form-result crm-photo-upload-feedback" data-crm-photo-upload-feedback></p>
+                    <p class="crm-form-result crm-photo-upload-feedback" data-crm-photo-upload-feedback role="status"></p>
+                    <button type="button" class="crm-card-action" data-retry-media hidden>Reintentar pendientes</button>
+                    <button type="button" class="crm-card-action" data-cancel-media hidden>Cancelar pendientes</button>
                   </div>
                 </div>
                 <div class="crm-photo-grid" data-crm-photo-grid></div>
@@ -1066,13 +1068,25 @@ Customer: 60632..."
         <div class="crm-note-list" data-crm-api-key-list></div>
         <p class="crm-form-result" data-crm-api-key-feedback></p>
       </section>
+      <form class="crm-panel crm-prospector-admin-form" data-passkey-form hidden>
+        <h2>Face ID o llave de acceso</h2>
+        <p>Confirma tu contraseña una vez para registrar una llave en tu dispositivo. Podrás seguir usando tu contraseña.</p>
+        <label>Contraseña actual <input type="password" name="password" required autocomplete="current-password" /></label>
+        <button class="crm-secondary-button" type="submit" value="register">Activar Face ID o llave</button>
+        <button class="crm-card-action" type="submit" value="revoke">Quitar mis llaves del CRM</button>
+        <output role="status"></output>
+      </form>
 
         </div>
       </details>
     </div>
 
+    <div data-mobile-status role="status" hidden></div>
     <script src="/metalworks-crm/theme.js?v=20261213-linea2"></script>
-    <script src="/metalworks-crm/app.js?v=20261214-mobile1"></script>
+    <script defer src="/metalworks-crm/webauthn.js"></script>
+    <script defer src="/metalworks-crm/access.js?v=20261214-1"></script>
+    <script src="/metalworks-crm/mobile-tools.js?v=20261214-1"></script>
+    <script src="/metalworks-crm/app.js?v=20261214-mobile2"></script>
     <script src="/metalworks-crm/api-keys.js?v=20261210.2"></script>
   </body>
 </html>
