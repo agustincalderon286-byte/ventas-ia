@@ -268,3 +268,84 @@
     margin-bottom: 16px;
   }
 }
+
+.desk-nav,.desk-search{display:none}
+@media (min-width: 1081px) {
+  body.crm-app-page[data-crm-skin][data-crm-desktop-pane] {
+    .crm-shell {padding:0 12px 10px;max-width:2000px;gap:0}
+    .crm-header {display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 8px;padding:6px 4px;min-height:52px;z-index:10}
+    .crm-header-brand {min-width:0;flex:0 1 265px}
+    .crm-header .crm-eyebrow,.crm-mobile-shell,.crm-push-feedback[data-tone="muted"] {display:none}
+    .crm-header h1 {font-size:16px;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .crm-header .crm-subtitle {flex-wrap:nowrap;font-size:11px;margin:1px 0 0;display:flex;gap:5px;align-items:center}
+    .crm-header .crm-subtitle [data-crm-updated-at] {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:115px}
+    .crm-header .crm-subtitle:has(.crm-gcal-status:not([hidden])) [data-crm-updated-at] {display:none}
+    .crm-gcal-status {padding:0 4px;font-size:10px;white-space:nowrap}
+    .crm-header-actions {gap:6px;align-items:center;flex-wrap:nowrap}
+    .crm-header-actions > :is(.crm-secondary-button,.crm-user-chip),.crm-header-menu summary {padding:6px 10px;min-height:34px;font-size:13px}
+    .crm-header-menu-list {max-height:calc(100dvh - 64px);overflow-y:auto}
+    .desk-nav {display:flex;gap:4px;margin-right:auto}
+    .desk-nav :is(a,button),.desk-search button {background:transparent;color:var(--crm-ink);cursor:pointer;white-space:nowrap;
+      font:600 14px/1.2 -apple-system,sans-serif;text-decoration:none;padding:10px 12px;border:0;border-radius:8px}
+    .desk-nav :where(a,button):hover,.desk-search button {background:var(--crm-phone-group)}
+    &[data-crm-desktop-pane="inbox"][data-desk-view="leads"] [data-desk-view="leads"],
+    &[data-crm-desktop-pane="inbox"][data-desk-view="applicants"] [data-desk-view="applicants"],
+    &[data-crm-desktop-pane="more"] [data-desk-pane="more"],&[data-crm-desktop-pane="agenda"] [data-desk-pane="agenda"],
+    .desk-search button[aria-expanded="true"]{background:#195fc9;color:#fff}
+    .crm-main-grid {grid-template-columns:clamp(345px,29vw,460px) minmax(0,1fr);gap:12px;min-height:345px}
+    .crm-toolbar:not(.desk-filters-open){display:none}
+    .crm-toolbar.desk-filters-open {margin-bottom:8px}
+    .crm-leads-panel {padding:0 6px 12px}
+    .crm-leads-panel .crm-panel-head {top:0;margin:0 -6px 0;padding:9px;display:flex;gap:6px}
+    .crm-leads-panel .crm-panel-head > div:first-child,.crm-leads-panel [data-crm-view-toggle],.desk-search label>span {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+    .crm-leads-panel [data-crm-view-toggle]{display:none}
+    .desk-search {display:flex;flex:1;order:-1;gap:4px;min-width:0}
+    .desk-search label {flex:1;min-width:0;display:block;margin:0}
+    .desk-search input {width:100%;min-height:36px;height:36px;padding:6px 10px;font-size:14px;border-radius:9px}
+    .desk-search button,.crm-leads-panel [data-crm-new-lead-toggle] {font-size:13px;min-height:36px;padding:6px 9px;border-radius:9px}
+    .crm-leads-panel [data-crm-new-lead-toggle] {background:#195fc9;color:white}
+    .crm-thread-row {grid-template-columns:9px 36px minmax(0,1fr);gap:7px;padding:7px 8px 7px 2px}
+    .crm-thread-avatar {height:36px;width:36px;font-size:14px}
+    .crm-thread-body {gap:1px}
+    .crm-thread-name {font-size:15px;line-height:18px}
+    .crm-thread-time,.crm-thread-meta {font-size:12px;line-height:15px}
+    .crm-thread-preview {font-size:13px;line-height:16px;-webkit-line-clamp:1}
+    .crm-detail-panel {padding:10px 14px}
+    :is([data-crm-detail-wrap],[data-crm-applicant-detail-wrap]):not([hidden]) {max-width:none;padding:0;gap:10px}
+    .crm-phone-tabs {margin:0 0 10px}
+    .crm-phone-contact:not([hidden]) {display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,42%);gap:10px;align-items:center}
+    .crm-phone-contact > * {grid-column:1/-1;min-width:0}
+    .crm-phone-contact-hero {grid-column:1;grid-row:1;display:grid;grid-template-columns:48px 1fr;gap:2px 10px;align-items:center;text-align:left;padding:0}
+    .crm-phone-avatar {grid-row:span 2;height:46px;width:46px;margin:0;font-size:18px}
+    .crm-phone-contact-hero h3 {font-size:20px}
+    .crm-phone-contact-hero p {margin:0;font-size:13px;overflow-wrap:anywhere}
+    .crm-phone-quick {grid-column:2;grid-row:1;margin:0;gap:5px}
+    .crm-phone-quick-action {padding:7px 2px;font-size:13px}
+    .crm-phone-quick-action span {font-size:16px}
+    .crm-phone-contact-top {margin:0;min-height:0}
+    .crm-phone-groups {display:grid;gap:10px;margin:0}
+    .crm-phone-groups .crm-phone-group {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin:0}
+    .crm-phone-row {padding:8px 12px}
+    .crm-phone-row:last-child:nth-child(odd) {grid-column:1/-1}
+    .crm-phone-row-value {font-size:15px}
+    [data-contact-field="nextAction"] {background:rgba(39,126,255,.10);border-left:3px solid #2672cf}
+    .crm-agenda-panel .crm-panel-head p,.crm-agenda-panel > .crm-panel-head > :first-child p {display:none}
+    .crm-agenda-panel .crm-panel-head {padding-bottom:0;min-height:0}
+    .crm-agenda-list {margin:0;padding-top:0}
+    .crm-agenda-panel .crm-panel-head h2 {font-size:20px;margin:0}
+    .crm-agenda-panel {gap:0}
+    .crm-agenda-section-heading h3 {margin:0}
+    .crm-agenda-card .crm-agenda-card-head {min-width:0;gap:8px}
+    .crm-agenda-card-head > div {min-width:0;overflow-wrap:anywhere}
+    .crm-phone-thread {height:clamp(155px,calc(100dvh - 305px),800px)}
+    .crm-agenda-panel {padding:12px}
+    .crm-agenda-panel .crm-panel-head {margin-bottom:10px}
+    .crm-agenda-panel .crm-eyebrow {display:none}
+    .crm-agenda-list {display:grid;grid-template-columns:1fr;gap:6px}
+    .crm-agenda-card[data-crm-agenda-lead-id] {display:grid;grid-template-columns:minmax(220px,1fr) 1.5fr 235px;align-items:center;padding:10px 14px;gap:14px}
+    .crm-agenda-card[data-crm-agenda-lead-id] .crm-lead-card-summary {display:none}
+    .crm-agenda-card .crm-card-actions {margin:auto 0}
+    .crm-agenda-section-heading {margin:0;padding:8px 12px}
+  }
+  body[data-crm-desktop-pane="inbox"] .crm-shell {overflow:auto;height:100dvh}
+}

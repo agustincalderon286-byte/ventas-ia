@@ -1504,6 +1504,7 @@ function applyMobilePaneLayout() {
     delete document.body.dataset.crmMobilePane;
     delete document.body.dataset.crmMobileLayout;
     document.body.dataset.crmDesktopPane = desktopPane;
+    document.body.dataset.deskView = state.view;
     mobilePaneTargets.forEach((element) => {
       element.classList.remove("crm-mobile-pane-hidden");
       element.classList.toggle(
@@ -1526,6 +1527,7 @@ function applyMobilePaneLayout() {
     return;
   }
 
+  delete document.body.dataset.deskView;
   delete document.body.dataset.crmDesktopPane;
   mobilePaneTargets.forEach((element) => element.classList.remove("crm-desktop-pane-hidden"));
   mainGrid?.classList.remove("crm-desktop-pane-hidden");
@@ -4589,7 +4591,7 @@ function renderContactCard(lead = null, assets = []) {
       .map(({ field, value }) => {
         const href = field.href?.(lead) || "";
         const shown = escapeHtml(value).replace(/\n/g, "<br>");
-        return `<div class="crm-phone-row">
+        return `<div class="crm-phone-row" data-contact-field="${field.key}">
           <span class="crm-phone-row-label">${escapeHtml(field.label)}</span>
           ${href
             ? `<a class="crm-phone-row-value is-link" href="${escapeAttribute(href)}"${field.external ? ' target="_blank" rel="noreferrer"' : ""}>${shown}</a>`
@@ -6520,7 +6522,46 @@ function bindAppShell() {
       await setCrmView(nextView);
     });
   });
+  bindDeskLayout();
   state.bindingsReady = true;
+}
+
+function bindDeskLayout() {
+  const toolbar=document.querySelector(".crm-toolbar");
+  const search=toolbar?.querySelector(".crm-search");
+  const slot=document.querySelector(".desk-search");
+  const filterButton=document.querySelector("[data-desk-filters]");
+  const detail=document.querySelector(".crm-detail-panel");
+  const list=document.querySelector(".crm-leads-panel");
+  const wide=matchMedia("(min-width: 1081px)");
+  const moveSearch=()=>{
+    if (wide.matches) slot.prepend(search);
+    else toolbar.prepend(search);
+  };
+  moveSearch();
+  wide.addEventListener("change",moveSearch);
+  filterButton.onclick=()=>{
+    const open=toolbar.classList.toggle("desk-filters-open");
+    filterButton.setAttribute("aria-expanded",String(open));
+  };
+  toolbar.addEventListener("change",()=>{
+    filterButton.textContent=toolbar.querySelector("select option:checked:not([value=''])") ? "Filtros •" : "Filtros";
+  });
+  document.querySelectorAll(".desk-nav button").forEach(button=>{
+    button.onclick=async()=>{
+      rememberMobilePane(button.dataset.deskPane || "inbox");
+      applyMobilePaneLayout();
+      if(button.dataset.deskView && state.view!==button.dataset.deskView) {
+        await setCrmView(button.dataset.deskView);
+        list.scrollTop=0;
+      }
+      detail.scrollTop=0;
+      window.scrollTo(0,0);
+    };
+  });
+  list.addEventListener("click",e=>{
+    if(wide.matches && e.target.closest(".crm-thread-row")) detail.scrollTop=0;
+  });
 }
 
 async function init() {

@@ -128,7 +128,7 @@ function buildEdit(input, lead, labelStatus, normalizePhone) {
 }
 
 export function createMetalworksMessageAssistant({
-  store, parseIntent, key, labelStatus, normalizePhone, activeActor,
+  store, parseIntent, key, labelStatus, normalizePhone, activeActor, nextTrip,
   formatDate = () => "", sourceLabel = () => "", readOnly = false,
   now = () => new Date(),
 }) {
@@ -154,6 +154,10 @@ export function createMetalworksMessageAssistant({
     }
     if (!readOnly && !voice && /^s[ií][.!]?$/i.test(message.trim())) {
       return "Para guardar un cambio, responde CONFIRMAR seguido del código que aparece en la propuesta.";
+    }
+    if (nextTrip && !readOnly) {
+      const answer = await nextTrip(foldSpeech(message),owner,now());
+      if (answer) return who() ? answer : null;
     }
     const { selected, listed } = voice ? await store.voiceContext(stateId, now())
       : { selected: await store.selection(stateId, now()), listed: [] };

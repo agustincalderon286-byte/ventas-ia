@@ -1,3 +1,4 @@
+import { fieldTools, streetOf } from "./metalworks-crm/field-map.js";
 import { registerMobileAccess, registerSmsStream } from "./metalworks-crm/mobile-access.js";
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
@@ -1713,20 +1714,6 @@ function normalizeJobMapPlaceKey(value = "") {
   return cleanText(value || "", 120).toLowerCase().replace(/[^a-z0-9]+/g, "");
 }
 
-function getStableJobMapJitter(seed = "") {
-  const text = String(seed || "");
-  let hash = 0;
-
-  for (let index = 0; index < text.length; index += 1) {
-    hash = (hash * 31 + text.charCodeAt(index)) % 9973;
-  }
-
-  return {
-    lat: (((hash % 17) - 8) / 8) * 0.004,
-    lng: ((((Math.floor(hash / 17) % 17) - 8) / 8) * 0.006),
-  };
-}
-
 function extractJobMapZipCode(value = "") {
   const match = String(value || "").match(/\b(60\d{3})\b/);
   return match ? match[1] : "";
@@ -1830,25 +1817,13 @@ function resolveMetalworksJobMapPoint(lead = null) {
     return null;
   }
 
-  const jitter = getStableJobMapJitter(String(lead?._id || lead?.id || query));
-
-  return {
-    lat: Math.max(
-      METALWORKS_JOB_MAP_BOUNDS.south,
-      Math.min(METALWORKS_JOB_MAP_BOUNDS.north, point[0] + jitter.lat),
-    ),
-    lng: Math.max(
-      METALWORKS_JOB_MAP_BOUNDS.west,
-      Math.min(METALWORKS_JOB_MAP_BOUNDS.east, point[1] + jitter.lng),
-    ),
-    source,
-    query,
-  };
+  return { lat:point[0], lng:point[1], source, query:streetOf(lead)?.query || query };
 }
 
 export function getMetalworksJobMapWindow(range = "week", now = new Date()) {
   const safeRange = cleanText(range || "week", 24).toLowerCase();
 
+  if (safeRange === "clients") return {range:"clients",start:null,end:null};
   if (safeRange === "all") {
     return { range: "all", start: null, end: null };
   }
@@ -1865,13 +1840,13 @@ export function getMetalworksJobMapWindow(range = "week", now = new Date()) {
   };
 }
 
-function buildMetalworksJobMapSnapshot(leads = [], range = "week", now = new Date()) {
+export function buildMetalworksJobMapSnapshot(leads = [], range = "week", now = new Date()) {
   const window = getMetalworksJobMapWindow(range, now);
   const items = (Array.isArray(leads) ? leads : [])
     .map((lead) => {
       const schedule = getLeadJobMapSchedule(lead);
 
-      if (!schedule) {
+      if (!schedule && window.range !== "clients") {
         return null;
       }
 
@@ -1901,9 +1876,10 @@ function buildMetalworksJobMapSnapshot(leads = [], range = "week", now = new Dat
         appointmentStatus: clean.appointmentStatus,
         appointmentStatusLabel: clean.appointmentStatusLabel,
         appointmentAssignedTo: clean.appointmentAssignedTo,
-        startsAt: schedule.startsAt.toISOString(),
-        endsAt: schedule.endsAt ? schedule.endsAt.toISOString() : "",
-        scheduleMode: schedule.mode,
+        routeAddress: streetOf(lead)?.query || "",
+        startsAt: schedule?.startsAt.toISOString() || "",
+        endsAt: schedule?.endsAt ? schedule.endsAt.toISOString() : "",
+        scheduleMode: schedule?.mode || "none",
         phoneDisplay: clean.phoneDisplay || clean.phone,
         email: clean.email,
         address,
@@ -9839,7 +9815,16 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     onPasswordChanged: (email, ip) => clearCrmLoginFailures({ ip }, email),
   });
 
+  const visibleCustomer = lead => !["lost","archived"].includes(normalizeStatus(lead.status)) &&
+    !isColdAtlasCommercialOutreachLead(lead);
+  const field = fieldTools({
+    leads: MetalworksLead,
+    eligible: lead => visibleCustomer(lead) || shouldIncludeLeadOnJobMap(lead),
+    visit: lead => shouldIncludeLeadOnJobMap(lead) && ["job","estimate_visit"].includes(inferLeadAppointmentType(lead)),
+  });
+  field.register(app,requireAuth);
   const messageAssistant = registerMetalworksMessaging(app, {
+    nextTrip: field.nextTrip,
     mongoose,
     validate: validateMessageWebhook,
     getAllowedEmails,
@@ -12911,6 +12896,7 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
       }
 
       try {
+        res.set("Permissions-Policy", "camera=(), microphone=(), geolocation=(self), payment=()");
         await sendMetalworksCrmShell(
           res,
           path.join(privateDir, "metalworks-job-map.html"),
@@ -13686,6 +13672,13 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     }
 
     try {
+      res.set("Cache-Control","private, no-store");
+      if (req.query?.range === "clients") {
+        const rows = await MetalworksLead.find({status:{$nin:["lost","archived"]}})
+          .sort({updatedAt:-1}).limit(601).lean();
+        const snapshot = buildMetalworksJobMapSnapshot(rows.slice(0,600).filter(visibleCustomer),"clients");
+        return res.json({...snapshot,limited:rows.length>600});
+      }
       const leadDocs = await MetalworksLead.find({
         $or: [
           { nextActionAt: { $exists: true, $ne: null } },

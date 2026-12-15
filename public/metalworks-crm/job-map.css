@@ -599,3 +599,71 @@ body.is-job-map-fullscreen-fallback {
     font-size: 0.72rem;
   }
 }
+
+/* Field planning and the large-screen view */
+#vector {position:absolute;inset:0;z-index:2}
+.field-button,#trip select,.field-bar input,.field-bar select {
+  min-width:0;min-height:36px;padding:6px 10px;font:inherit;font-size:14px;font-weight:550;
+  color:var(--map-ink);border:1px solid var(--map-line);border-radius:9px;background:white;cursor:pointer
+}
+.field-button:hover,.field-button[aria-pressed=true]{background:#153b66;color:white}
+.field-button:disabled{opacity:.65}
+.field-bar{display:flex;gap:6px;padding:10px 10px 0}
+.field-bar input{flex:1;cursor:text;font-weight:400}
+.field-bar button{font-size:12px}
+#field-status:not(:empty){font-size:13px;padding:10px 13px 0;color:#325375}
+#overview{position:absolute;z-index:5;left:55px;top:12px;box-shadow:var(--map-shadow)}
+.city-pin {display:grid;place-items:center;border:2px solid white;box-shadow:0 2px 6px #0e274c55;min-width:31px;height:31px;
+  color:white;cursor:pointer;font:bold 14px -apple-system,sans-serif;border-radius:30px}
+.city-pin.approx{border-style:dashed}
+.city-pin.here{outline:6px solid #096be633}
+.city-pin.active,.city-pin:focus-visible{outline:4px solid #0b274f;z-index:5}
+.pin-list{display:grid;gap:6px;max-height:175px;overflow:auto}
+.pin-list button,.trip-link{font:inherit;font-weight:600;color:#005fc5;background:transparent;border:none;cursor:pointer;text-align:left;padding:2px}
+#trip{border:none;max-width:min(95vw,510px);border-radius:18px;padding:24px;box-shadow:var(--map-shadow);color:var(--map-ink)}
+#trip::backdrop{background:var(--map-bg)}
+#trip select{max-width:100%}
+#trip #calculate{background:#155fc6;color:white}
+#eta{padding:16px;border-radius:12px;background:#eef5ff;font-weight:600}
+.crm-job-map-legend{bottom:28px;pointer-events:none}
+.crm-job-map-card-actions{flex-wrap:wrap;display:flex;gap:8px 14px;align-items:center}
+.crm-job-map-card:not(.is-selected):has(.crm-job-map-card-index:not(:empty)) .crm-job-map-card-body p:not(:first-child){display:none}
+.crm-job-map-card:not(.is-selected) .crm-job-map-card-actions {display:none}
+.crm-job-map-card:not(.is-selected) .crm-job-map-card-main{cursor:pointer}
+.crm-job-map-card-actions .trip-link{font-size:14px}
+.crm-job-map-card:not(.is-selected) .crm-job-map-card-body{cursor:pointer}
+.crm-job-map-popup {max-height: min(42vh,270px);overflow:auto}
+@media(min-width:901px) {
+ .tv .crm-job-map-layout{grid-template-columns:minmax(0,1fr) clamp(350px,26vw,540px)}
+ .tv :is(.crm-job-map-card-title strong,.crm-job-map-card-body p,.crm-job-map-day h2,.crm-job-map-card-title time,.crm-job-map-legend,.crm-job-map-card-index,.crm-job-map-summary){font-size:clamp(17px,1.2vw,28px)}
+ .tv .city-pin,.tv .crm-job-map-card-index{min-width:42px;height:42px;font-size:19px}
+ .tv .crm-job-map-card{grid-template-columns:48px minmax(0,1fr)}
+ .tv .crm-job-map-card-title{flex-wrap:wrap}
+ .tv .crm-job-map-card-title strong{white-space:normal}
+ .tv .crm-job-map-card{padding-block:18px}
+ .tv .field-button,.tv .crm-job-map-range button{font-size:17px}
+}
+@media(max-width:1080px){
+ .crm-job-map-bar {gap:6px;flex-wrap:wrap}
+ .crm-job-map-bar h1{font-size:16px}
+ .crm-job-map-range button{font-size:13px;padding:0 7px}
+ #tv{display:none}
+}
+@media(max-width:600px){
+ .crm-job-map-shell{padding-inline:6px;gap:6px}
+ .crm-job-map-bar h1{display:none}
+ .crm-job-map-range button{padding:0 4px;font-size:12px;flex:1 1 auto}
+ .crm-job-map-stage{height:clamp(326px,51dvh,580px)}
+ .field-bar input{font-size:16px}
+ .field-button,.crm-job-map-fullscreen-button{padding:5px 8px;min-height:40px}
+ .crm-job-map-legend{bottom:30px;padding:5px 7px;gap:4px 7px;font-size:11px}
+ .crm-job-map-card-actions :is(a,button){padding-block:9px}
+}
+body:not(.clients) .crm-job-map-legend [data-kind="client"]{display:none}
+.crm-job-map-legend [data-kind="client"]::before{background:#7543bb}
+.crm-job-map-card.is-selected .crm-job-map-card-body p {white-space:normal;overflow-wrap:anywhere}
+.maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib {margin-bottom:2px}
+@media(max-width:600px){
+ .crm-job-map-legend{bottom:48px}
+ .city-pin.here{outline:9px solid #226dfa77}
+}
