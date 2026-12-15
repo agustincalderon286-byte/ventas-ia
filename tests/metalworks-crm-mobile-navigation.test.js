@@ -144,3 +144,23 @@ test("a candidate moved from Leads still shows its calls with the recording and 
   renderApplicantMessages({ applicant: { id: "C2", fullName: "Otro", conversationHistory: [] } });
   assert.equal(drawn.length, 1, "another candidate never shows these calls");
 });
+
+test("on a computer, opening a customer from Agenda or Más returns to the Leads screen", () => {
+  const state = { mobilePane: "agenda" };
+  let layouts = 0;
+  const { openMobileWorkspacePane, desktopPaneFor } = browserFunctions(["openMobileWorkspacePane", "desktopPaneFor"], {
+    state, isMobileCrmLayout: () => false, resolveMobilePane: () => state.mobilePane,
+    normalizeCrmMobilePane: value => ["workspace", "agenda", "more"].includes(value) ? value : "inbox",
+    rememberMobilePane: pane => { state.mobilePane = pane; }, applyMobilePaneLayout: () => { layouts++; },
+  });
+  openMobileWorkspacePane();
+  assert.equal(desktopPaneFor(state.mobilePane), "inbox");
+  assert.equal(layouts, 1);
+  openMobileWorkspacePane();
+  assert.equal(layouts, 1, "already on Leads: nothing moves");
+  state.mobilePane = "more";
+  openMobileWorkspacePane();
+  assert.equal(state.mobilePane, "workspace");
+  const css = readFileSync(new URL("../public/metalworks-crm/desktop.css", import.meta.url), "utf8");
+  assert.match(css, /^@media \(min-width: 1081px\)/m, "the computer layout never reaches phones");
+});

@@ -1,0 +1,270 @@
+/*
+  Computer layout: three screens (Leads, Agenda, Más) instead of one long page.
+  Leads is the work screen: the list and the open customer side by side, each with its own scroll.
+  Phones keep their own layout; nothing here applies at 1080px or less.
+*/
+@media (min-width: 1081px) {
+  body[data-crm-desktop-pane] .crm-desktop-pane-hidden {
+    display: none !important;
+  }
+
+  /* Section tabs, in one slim row under the header. */
+  body.crm-app-page[data-crm-skin][data-crm-desktop-pane] .crm-mobile-shell {
+    display: flex;
+    align-items: center;
+    margin: 0 0 14px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  body.crm-app-page[data-crm-skin][data-crm-desktop-pane] .crm-mobile-shell-copy,
+  body.crm-app-page[data-crm-skin][data-crm-desktop-pane] .crm-mobile-shell .crm-mobile-shell-tabs .crm-tab-button[data-crm-mobile-pane-button="workspace"] {
+    display: none;
+  }
+
+  body.crm-app-page[data-crm-skin][data-crm-desktop-pane] .crm-mobile-shell .crm-mobile-shell-tabs {
+    display: inline-flex;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 12px;
+    background: var(--crm-phone-group, rgba(120, 120, 128, 0.1));
+  }
+
+  body.crm-app-page[data-crm-skin][data-crm-desktop-pane] .crm-mobile-shell .crm-mobile-shell-tabs .crm-tab-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 34px;
+    padding: 0 18px;
+    border: 0;
+    border-radius: 9px;
+    background: transparent;
+    box-shadow: none;
+    color: var(--crm-ink);
+    font-size: 0.92rem;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  body.crm-app-page[data-crm-skin][data-crm-desktop-pane] .crm-mobile-shell .crm-mobile-shell-tabs .crm-tab-button.is-active {
+    background: var(--crm-panel, #fff);
+    box-shadow: 0 1px 4px rgba(16, 20, 23, 0.14);
+  }
+
+  body[data-crm-desktop-pane] .crm-tab-icon {
+    opacity: 0.55;
+  }
+
+  body[data-crm-desktop-pane] .crm-push-feedback:empty {
+    display: none;
+  }
+
+  /* Leads: a full-height screen with no page scroll. */
+  body[data-crm-desktop-pane="inbox"] .crm-shell {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    padding-bottom: 16px;
+    overflow: hidden;
+  }
+
+  body[data-crm-desktop-pane="inbox"] .crm-shell > * {
+    flex: none;
+  }
+
+  body[data-crm-desktop-pane="inbox"] .crm-header {
+    position: static;
+  }
+
+  body[data-crm-desktop-pane="inbox"] .crm-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0 0 12px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  body[data-crm-desktop-pane="inbox"] .crm-toolbar > label {
+    display: block;
+    flex: 0 1 190px;
+    min-width: 0;
+  }
+
+  body[data-crm-desktop-pane="inbox"] .crm-toolbar > .crm-search {
+    flex: 1 1 340px;
+    max-width: 460px;
+  }
+
+  body[data-crm-desktop-pane="inbox"] .crm-toolbar > label:not(.crm-search) {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  body[data-crm-desktop-pane="inbox"] .crm-toolbar > label > span {
+    flex: none;
+    margin: 0;
+    color: var(--crm-muted);
+    font-size: 0.82rem;
+    font-weight: 700;
+  }
+
+  body[data-crm-desktop-pane="inbox"] .crm-toolbar > .crm-search > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  body[data-crm-desktop-pane="inbox"] .crm-toolbar :is(input, select) {
+    width: 100%;
+    min-height: 38px;
+    padding-block: 6px;
+    border-radius: 10px;
+  }
+
+  body[data-crm-desktop-pane="inbox"] .crm-toolbar .crm-secondary-button {
+    flex: none;
+    min-height: 38px;
+    margin-left: auto;
+    padding: 0 14px;
+  }
+
+  body[data-crm-desktop-pane="inbox"] .crm-main-grid {
+    flex: 1 1 auto;
+    min-height: 0;
+    grid-template-columns: minmax(330px, 400px) minmax(0, 1fr);
+    gap: 16px;
+    margin: 0;
+  }
+
+  body[data-crm-desktop-pane="inbox"] :is(.crm-leads-panel, .crm-detail-panel) {
+    position: relative;
+    top: auto;
+    align-self: stretch;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  body[data-crm-desktop-pane="inbox"] .crm-leads-panel {
+    padding: 16px 12px;
+  }
+
+  body[data-crm-desktop-pane="inbox"] .crm-leads-panel .crm-panel-head {
+    position: sticky;
+    top: -16px;
+    z-index: 2;
+    margin: -16px -12px 8px;
+    padding: 16px 12px 10px;
+    background: inherit;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px;
+  }
+
+  body[data-crm-desktop-pane="inbox"] .crm-leads-panel .crm-panel-head h2 {
+    margin: 0;
+    font-size: 1.3rem;
+    white-space: nowrap;
+  }
+
+  body[data-crm-desktop-pane="inbox"] .crm-leads-panel .crm-panel-head p {
+    margin: 2px 0 0;
+  }
+
+  body[data-crm-desktop-pane="inbox"] .crm-leads-panel .crm-panel-head-actions {
+    display: contents;
+  }
+
+  body[data-crm-desktop-pane="inbox"] .crm-leads-panel [data-crm-view-toggle] {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: 100%;
+  }
+
+  /* The open customer fills its column instead of sitting inside a drawn phone. */
+  body[data-crm-desktop-pane="inbox"] :is([data-crm-detail-wrap], [data-crm-applicant-detail-wrap]):not([hidden]) {
+    max-width: 760px;
+    margin: 0 auto;
+    padding: 4px 8px 12px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  /* Texts: the thread fits the screen so the box to write stays in view. */
+  body[data-crm-desktop-pane="inbox"] .crm-phone-thread {
+    height: clamp(240px, calc(100dvh - 480px), 640px);
+  }
+
+  /* Agenda: compact cards in columns, actions in one row. */
+  body[data-crm-desktop-pane="agenda"] .crm-agenda-list {
+    grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
+    gap: 12px;
+  }
+
+  body[data-crm-desktop-pane="agenda"] .crm-agenda-section-heading {
+    grid-column: 1 / -1;
+  }
+
+  body[data-crm-desktop-pane="agenda"] .crm-agenda-card {
+    gap: 10px;
+    padding: 16px;
+  }
+
+  body[data-crm-desktop-pane="agenda"] .crm-agenda-card-head :is(h3, p) {
+    margin: 0;
+  }
+
+  body[data-crm-desktop-pane="agenda"] .crm-agenda-card-head h3 {
+    font-size: 1.05rem;
+  }
+
+  body[data-crm-desktop-pane="agenda"] .crm-agenda-card .crm-micro-list {
+    gap: 5px;
+    margin: 0;
+  }
+
+  body[data-crm-desktop-pane="agenda"] .crm-agenda-card .crm-chip {
+    min-height: 24px;
+    padding: 2px 9px;
+    font-size: 0.78rem;
+    line-height: 1.3;
+  }
+
+  body[data-crm-desktop-pane="agenda"] .crm-agenda-card .crm-lead-card-summary {
+    margin: 0;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
+
+  body[data-crm-desktop-pane="agenda"] .crm-agenda-card .crm-card-actions {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: auto;
+  }
+
+  body[data-crm-desktop-pane="agenda"] .crm-agenda-card .crm-card-action {
+    min-height: 34px;
+    padding: 0 8px;
+  }
+
+  /* Más: the numbers first, then activity and team tools. */
+  body[data-crm-desktop-pane="more"] .crm-summary-grid {
+    margin-bottom: 16px;
+  }
+}

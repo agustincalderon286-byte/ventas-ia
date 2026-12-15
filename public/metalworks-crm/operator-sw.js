@@ -1,8 +1,8 @@
-const CACHE_NAME = "cmwf-operator-shell-v14";
+const CACHE_NAME = "cmwf-operator-shell-v15";
 const SHELL_URLS = [
   "/metalworks-crm/",
   "/metalworks-crm/operator/",
-  "/metalworks-crm/app.js?v=20261214-candidatos",
+  "/metalworks-crm/app.js?v=20261215-escritorio",
   "/metalworks-crm/mobile-tools.js?v=20261214-1",
   "/metalworks-crm/api-keys.js?v=20261210.2",
   "/metalworks-crm/premium.css?v=20261214-mobile3",
@@ -10,6 +10,7 @@ const SHELL_URLS = [
   "/metalworks-crm/webauthn.js",
   "/metalworks-crm/theme.js?v=20261213-linea2",
   "/metalworks-crm/luna.css?v=20261213-linea2",
+  "/metalworks-crm/desktop.css?v=20261215-1",
   "/metalworks-crm/styles.css?v=20261214-mobile3",
   "/metalworks-crm/crm.webmanifest",
   "/metalworks-crm/crm-icon.svg",
@@ -85,6 +86,7 @@ self.addEventListener("fetch", (event) => {
     requestUrl.pathname === "/metalworks-crm/app.js" ||
     requestUrl.pathname === "/metalworks-crm/theme.js" ||
     requestUrl.pathname === "/metalworks-crm/luna.css" ||
+    requestUrl.pathname === "/metalworks-crm/desktop.css" ||
     requestUrl.pathname === "/metalworks-crm/styles.css" ||
     requestUrl.pathname === "/metalworks-crm/crm.webmanifest" ||
     requestUrl.pathname === "/metalworks-crm/operator-mobile.css" ||

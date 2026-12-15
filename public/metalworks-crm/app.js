@@ -1496,24 +1496,39 @@ function applyMobilePaneLayout() {
   const mobileLayout = isMobileCrmLayout();
 
   if (!mobileLayout) {
+    // On a computer the list and the customer share one screen, so "workspace" is part of Leads.
+    const desktopPane = desktopPaneFor(resolveMobilePane());
     lastMobilePane = "";
     fitConversation();
     syncPhoneThreadPolling();
     delete document.body.dataset.crmMobilePane;
     delete document.body.dataset.crmMobileLayout;
+    document.body.dataset.crmDesktopPane = desktopPane;
     mobilePaneTargets.forEach((element) => {
       element.classList.remove("crm-mobile-pane-hidden");
+      element.classList.toggle(
+        "crm-desktop-pane-hidden",
+        desktopPaneFor(element.dataset.crmMobilePaneTarget) !== desktopPane,
+      );
     });
     mainGrid?.classList.remove("crm-mobile-main-hidden");
+    mainGrid?.classList.toggle("crm-desktop-pane-hidden", desktopPane !== "inbox");
     if (mobileBackButton) {
       mobileBackButton.hidden = true;
     }
+    if (toolsDrawer && desktopPane === "more") {
+      toolsDrawer.open = true;
+    }
     setMobileCollapsibleDefaults({ reset: true });
-    syncMobilePaneButtons(resolveMobilePane());
-    syncMobileShellCopy(resolveMobilePane());
-    syncMobileSecondaryActions(resolveMobilePane());
+    syncMobilePaneButtons(desktopPane);
+    syncMobileShellCopy(desktopPane);
+    syncMobileSecondaryActions(desktopPane);
     return;
   }
+
+  delete document.body.dataset.crmDesktopPane;
+  mobilePaneTargets.forEach((element) => element.classList.remove("crm-desktop-pane-hidden"));
+  mainGrid?.classList.remove("crm-desktop-pane-hidden");
 
   const activePane = resolveMobilePane();
 
@@ -1561,8 +1576,14 @@ function applyMobilePaneLayout() {
   }
 }
 
+function desktopPaneFor(pane = "") {
+  const safePane = normalizeCrmMobilePane(pane);
+  return safePane === "workspace" ? "inbox" : safePane;
+}
+
 function openMobileWorkspacePane() {
-  if (!isMobileCrmLayout()) {
+  // On a computer, opening a customer from Agenda or Más brings back the Leads screen.
+  if (!isMobileCrmLayout() && desktopPaneFor(resolveMobilePane()) === "inbox") {
     return;
   }
 
