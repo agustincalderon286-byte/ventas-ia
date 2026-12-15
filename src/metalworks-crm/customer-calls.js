@@ -38,6 +38,34 @@ export const CALL_STAFF = Object.freeze({
   daniel: { name: "Daniel", fullName: "Daniel Calderón", phone: "+13128487671" },
 });
 
+// Words for the phone alert the team gets about a call to the business line.
+export function buildCustomerCallPushCopy({
+  fullName = "", phone = "", kind = "", created = false, duration = 0, staffName = "", summary = "",
+} = {}) {
+  const name = String(fullName || "").trim();
+  const digits = String(phone || "").replace(/\D/g, "").slice(-10);
+  const sender = name && !/^Caller \+?\d+$/i.test(name) && name !== "Cliente sin identificador"
+    ? name.slice(0, 60)
+    : digits.length === 10 ? `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}` : "número privado";
+  const fresh = created ? "Lead nuevo. " : "";
+  if (kind === "receptionist-summary") {
+    const text = String(summary || "").replace(/\s+/g, " ").trim();
+    return {
+      title: `Sofía habló con ${sender}`,
+      body: text ? (text.length > 120 ? `${text.slice(0, 119)}…` : text) : "Ya está su resumen y la transcripción.",
+    };
+  }
+  if (kind === "answered") {
+    const seconds = Math.max(0, Math.round(Number(duration) || 0));
+    const length = seconds < 60 ? `${seconds} s` : `${Math.round(seconds / 60)} min`;
+    return { title: `Llamada de ${sender}`, body: `${fresh}Contestó ${staffName || "el celular"} (${length}).` };
+  }
+  return {
+    title: `Llamada perdida de ${sender}`,
+    body: `${fresh}${kind === "receptionist" ? "Nadie contestó y pasó a Sofía." : "Nadie contestó."} Hay que regresarla.`,
+  };
+}
+
 export function normalizeCustomerPhone(value) {
   let digits = String(value || "").replace(/\D/g, "");
   if (digits.length === 11 && digits.startsWith("1")) digits = digits.slice(1);
@@ -113,14 +141,23 @@ async function splitRecording(audio) {
 
 export function registerMetalworksCustomerCalls(app, {
   mongoose, leads, appendActivity, requireAuth, validate, findOpenLead, requestSummary, extractResponseText,
-  env = process.env, fetchImpl = fetch,
+  notifyTeam, env = process.env, fetchImpl = fetch,
 }) {
   const config = readConfig(env);
   const calls = getCallModel(mongoose);
+  // Every phone and browser with CRM alerts on hears about each call to the business line.
+  // The alert never holds up Twilio's answer, and a failed alert never breaks the call.
+  function alertTeam(leadId, alert) {
+    if (!leadId || typeof notifyTeam !== "function") return;
+    Promise.resolve().then(() => notifyTeam({ leadId: String(leadId), ...alert })).catch(() => {
+      console.warn("[metalworks-customer-calls] Call alert was not sent");
+    });
+  }
   registerSofiaTranscriptWebhook(app, {
     calls, appendActivity, normalizePhone: normalizeCustomerPhone,
     receptionistPhone: config?.fallback,
     token: env.CMWF_SOFIA_TRANSCRIPT_TOKEN?.trim(),
+    onTranscript: ({ leadId, summary }) => alertTeam(leadId, { kind: "receptionist-summary", summary }),
   });
   const twilioUrl = config && `https://api.twilio.com/2010-04-01/Accounts/${config.account}`;
   const link = (name) => `${origin}${root}/${name}`;
@@ -299,8 +336,9 @@ export function registerMetalworksCustomerCalls(app, {
   async function attachCall(id, status, duration) {
     return mongoose.connection.transaction(async (session) => {
       const call = await calls.findById(id).session(session).lean();
-      if (!call) return;
+      if (!call) return {};
       let leadId = call.leadId;
+      let created = false;
       const now = new Date();
       if (!leadId && (call.phone || status === "completed")) {
         const existing = call.phone && await findOpenLead(call.phone, now, session);
@@ -315,9 +353,11 @@ export function registerMetalworksCustomerCalls(app, {
             status: "new", details: "Llamada al teléfono del negocio.", lastContactAt: now, updatedAt: now,
           }], { session });
           leadId = lead._id;
+          created = true;
         }
       }
       await calls.updateOne({ _id: id }, { $set: { callStatus: status, duration, ...(leadId ? { leadId } : {}) } }, { session });
+      return { leadId, created };
     });
   }
 
@@ -327,8 +367,12 @@ export function registerMetalworksCustomerCalls(app, {
     const statuses = new Set(["completed", "busy", "no-answer", "failed", "canceled"]);
     const status = statuses.has(providerStatus) ? providerStatus : "completed";
     const id = req.body.CallSid;
-    await attachCall(id, status, Number(req.body.DialCallDuration) || 0);
-    if (status === "completed") return xml(res, "");
+    const duration = Number(req.body.DialCallDuration) || 0;
+    const { leadId, created } = await attachCall(id, status, duration) || {};
+    if (status === "completed") {
+      alertTeam(leadId, { kind: "answered", created, duration, staffName: staffByPhone.get(config.forward)?.name });
+      return xml(res, "");
+    }
     // Nobody picked up in time. The caller is still on the line unless they hung up (canceled),
     // so pass them to the receptionist when there is one, and always leave a missed call to return.
     const toReceptionist = Boolean(config.fallback) && status !== "canceled";
@@ -336,6 +380,7 @@ export function registerMetalworksCustomerCalls(app, {
       $set: { receptionist: "transferred", receptionistRoutedAt: new Date() },
     });
     await noteMissedCall(id, toReceptionist);
+    alertTeam(leadId, { kind: toReceptionist ? "receptionist" : "missed", created });
     return xml(res, toReceptionist
       ? `<Dial timeout="40" action="${link("receptionist-ended")}" method="POST"><Number>${config.fallback}</Number></Dial>`
       : play("unavailable"));

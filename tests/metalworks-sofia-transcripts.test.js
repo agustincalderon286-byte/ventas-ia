@@ -39,6 +39,7 @@ function syntheticCall(overrides = {}) {
 
 function setup(records = [syntheticCall()]) {
   const activities = new Map();
+  const alerts = [];
   let endpoint;
   const calls = {
     findOne(query) {
@@ -66,9 +67,10 @@ function setup(records = [syntheticCall()]) {
     calls, token, normalizePhone: normalizeCustomerPhone, receptionistPhone: receptionist,
     clock: () => now,
     appendActivity: async (activity) => activities.set(activity.externalEventKey, activity),
+    onTranscript: (alert) => alerts.push(alert),
   });
   return {
-    activities, records,
+    activities, alerts, records,
     async send(body = recap, key = token) {
       const response = reply();
       await endpoint({ body, get: () => key }, response);
@@ -88,6 +90,7 @@ test("Sofia's recap enriches the already linked call once and preserves the miss
   assert.equal(sut.records[0].receptionistDuration, 120);
   assert.equal(sut.records[0].callStatus, "no-answer");
   assert.equal(sut.activities.size, 1);
+  assert.deepEqual(sut.alerts, [{ leadId, callId, summary: recap.summary }]);
 });
 
 test("a recap for another number or without the dedicated key never changes a call", async () => {

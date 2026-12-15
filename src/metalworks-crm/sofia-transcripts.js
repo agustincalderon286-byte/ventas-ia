@@ -69,7 +69,7 @@ function matchCall(candidates, recap) {
 }
 
 export function registerSofiaTranscriptWebhook(app, {
-  calls, appendActivity, normalizePhone, receptionistPhone, token, clock = Date.now,
+  calls, appendActivity, normalizePhone, receptionistPhone, token, clock = Date.now, onTranscript,
 }) {
   const secret = typeof token === "string" && token.length >= 32 ? hash(token) : null;
 
@@ -119,6 +119,8 @@ export function registerSofiaTranscriptWebhook(app, {
         body: recap.summary || "La transcripción completa está en la conversación del lead.",
         meta: { provider: "highlevel", callId: call._id, transcriptAvailable: true },
       });
+      // Alert the team once, when Sofia's summary first arrives; a repeated recap stays quiet.
+      if (!duplicate) onTranscript?.({ leadId: String(call.leadId), callId: call._id, summary: recap.summary });
       return res.json({ ok: true, duplicate, leadId: String(call.leadId), callId: call._id });
     } catch {
       console.warn("[metalworks-customer-calls] Could not save Sofia's transcript");

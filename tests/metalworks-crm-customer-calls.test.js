@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { registerMetalworksCustomerCalls } from "../src/metalworks-crm/customer-calls.js";
+import { buildCustomerCallPushCopy, registerMetalworksCustomerCalls } from "../src/metalworks-crm/customer-calls.js";
 
 const hook = "/webhooks/metalworks-crm/customer-calls";
 const sender = "+13125550101";
@@ -100,9 +100,10 @@ test("calls in progress retain the previous notice text", async () => {
   assert.match(testCall.writes[0].$setOnInsert.notice, /recorded and transcribed/);
 });
 
-function missedSetup({ fallback = "+13125550105", ring } = {}) {
+function missedSetup({ fallback = "+13125550105", ring, notifyTeam } = {}) {
   const routes = new Map();
   const activities = [];
+  const alerts = [];
   const created = [];
   let state = { phone: sender, noticeCompletedAt: new Date() };
   class Schema { static Types = { ObjectId: "ObjectId" }; index() {} }
@@ -128,6 +129,7 @@ function missedSetup({ fallback = "+13125550105", ring } = {}) {
     },
     findOpenLead: async () => null,
     appendActivity: async (activity) => { activities.push(activity); },
+    notifyTeam: notifyTeam || (async (alert) => { alerts.push(alert); }),
     validate: (req) => req.signed === true,
     requireAuth: () => true,
     env: {
@@ -147,7 +149,7 @@ function missedSetup({ fallback = "+13125550105", ring } = {}) {
     await routes.get(route)({ params: {}, signed: true, body: { AccountSid: account, To: business, From: sender, CallSid: callId, ...body } }, response);
     return response;
   }
-  return { call, activities, created, state: () => state };
+  return { call, activities, alerts, created, state: () => state };
 }
 
 test("the forward phone rings briefly so its own voicemail cannot take the call", async () => {
@@ -197,4 +199,47 @@ test("the receptionist number cannot be the business, forward or assistant line"
     const testCall = missedSetup({ fallback });
     assert.doesNotMatch((await testCall.call(hook + "/ended", { DialCallStatus: "no-answer" })).xml, /<Dial/);
   }
+});
+
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+test("every call to the business line alerts the team's phones, answered or missed", async () => {
+  const toSofia = missedSetup();
+  await toSofia.call(hook + "/ended", { DialCallStatus: "no-answer" });
+  await settle();
+  assert.deepEqual(toSofia.alerts, [{ leadId: "lead-1", kind: "receptionist", created: true }]);
+
+  const answered = missedSetup();
+  await answered.call(hook + "/ended", { DialCallStatus: "completed", DialCallDuration: "95" });
+  await settle();
+  assert.equal(answered.alerts.length, 1);
+  assert.equal(answered.alerts[0].kind, "answered");
+  assert.equal(answered.alerts[0].duration, 95);
+
+  const hungUp = missedSetup();
+  await hungUp.call(hook + "/ended", { DialCallStatus: "canceled" });
+  await settle();
+  assert.equal(hungUp.alerts[0].kind, "missed");
+});
+
+test("a failed alert never changes what Twilio hears", async () => {
+  const broken = missedSetup({ notifyTeam: async () => { throw new Error("push down"); } });
+  const ended = await broken.call(hook + "/ended", { DialCallStatus: "no-answer" });
+  await settle();
+  assert.match(ended.xml, /<Dial timeout="40"/);
+  assert.equal(broken.state().receptionist, "transferred");
+});
+
+test("call alerts say who called and what happened, in Spanish", () => {
+  assert.deepEqual(buildCustomerCallPushCopy({
+    fullName: "Caller +13125550101", phone: "+13125550101", kind: "receptionist", created: true,
+  }), { title: "Llamada perdida de (312) 555-0101", body: "Lead nuevo. Nadie contestó y pasó a Sofía. Hay que regresarla." });
+  assert.deepEqual(buildCustomerCallPushCopy({
+    fullName: "María López", kind: "answered", duration: 95, staffName: "Rigoberto",
+  }), { title: "Llamada de María López", body: "Contestó Rigoberto (2 min)." });
+  assert.equal(buildCustomerCallPushCopy({ kind: "answered", duration: 10 }).body, "Contestó el celular (10 s).");
+  assert.equal(buildCustomerCallPushCopy({ kind: "missed" }).title, "Llamada perdida de número privado");
+  const sofia = buildCustomerCallPushCopy({ phone: "3125550101", kind: "receptionist-summary", summary: "x".repeat(200) });
+  assert.equal(sofia.title, "Sofía habló con (312) 555-0101");
+  assert.equal(sofia.body.length, 120);
 });

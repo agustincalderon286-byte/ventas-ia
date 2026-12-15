@@ -14,7 +14,7 @@ import { registerMetalworksCrmLeadRoutes } from "./metalworks-crm/lead-routes.js
 import { registerMetalworksCrmLeadOperationRoutes } from "./metalworks-crm/lead-operation-routes.js";
 import { registerMetalworksMessaging } from "./metalworks-crm/messaging.js";
 import { registerMetalworksCustomerSms } from "./metalworks-crm/customer-sms.js";
-import { registerMetalworksCustomerCalls } from "./metalworks-crm/customer-calls.js";
+import { buildCustomerCallPushCopy, registerMetalworksCustomerCalls } from "./metalworks-crm/customer-calls.js";
 import { CHICAGO_DOCUMENT_EMAIL, documentTextPhone } from "./metalworks-crm/client-document.js";
 import { chicagoDocumentKey, createChicagoDocumentDelivery } from "./metalworks-crm/client-document-mail.js";
 import { registerMetalworksEstimateApproval } from "./metalworks-crm/estimate-approval.js";
@@ -3314,6 +3314,12 @@ function buildMetalworksPushCopy({
       title: `Texto de ${sender}`,
       body: message || (lead?.customerSmsHasMedia ? "Mandó una foto." : "Te mandó un mensaje de texto."),
     };
+  }
+
+  if (alertType === "customer_call") {
+    return buildCustomerCallPushCopy({
+      fullName: lead?.fullName, phone: lead?.phoneDisplay || lead?.phone, ...lead?.customerCallAlert,
+    });
   }
 
   if (alertType === "assistant_photo_uploaded") {
@@ -9870,6 +9876,12 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
   registerMetalworksCustomerCalls(app, {
     ...customerLineDependencies,
     appendActivity, requestSummary: requestMetalworksResponse, extractResponseText: extractAssistantResponseText,
+    // Every phone and browser with CRM alerts on hears about each call to the business line.
+    notifyTeam: async ({ leadId, ...customerCallAlert }) => {
+      const lead = await MetalworksLead.findById(leadId).lean();
+      if (!lead) return;
+      await sendMetalworksPushAlert({ lead: { ...lead, customerCallAlert }, alertType: "customer_call" });
+    },
   });
 
   app.get(METALWORKS_RECOVERY_PATH, (_req, res) => {

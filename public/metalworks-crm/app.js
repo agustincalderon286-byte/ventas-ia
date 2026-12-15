@@ -2172,10 +2172,11 @@ function renderPhoneThreadItem(kind, item) {
   const time = formatPhoneTime(item.createdAt);
   if (kind === "call") {
     const outbound = item.direction === "outbound";
-    // A voicemail or call screening can pick up the forwarded call; then nobody really talked.
+    // The phone did pick up, but the recording caught no talk: a short cut-off call or a voicemail.
+    // It still counts as answered, so it never reads as a call nobody took.
     const silent = !outbound && item.status === "completed" && !item.transcript &&
       item.summary === "No se detectó conversación en el audio.";
-    const answered = item.status === "completed" && !silent;
+    const answered = item.status === "completed";
     const duration = formatCallDuration(item.duration);
     const ringing = ["calling", "connecting"].includes(item.status);
     const receptionist = { answered: " · la atendió Sofía", transferred: " · pasó a la recepcionista",
@@ -2183,10 +2184,10 @@ function renderPhoneThreadItem(kind, item) {
     const label = outbound
       ? answered ? `Llamada a cliente${item.staffName ? ` · ${item.staffName}` : ""}`
         : ringing ? "Llamando…" : "Llamada a cliente sin contestar"
-      : silent ? "Llamada sin conversación (¿buzón?)"
+      : silent ? "Llamada contestada, pero corta"
         : answered ? "Llamada contestada" : ringing ? "Llamada entrando…" : `Llamada perdida${receptionist}`;
     const title = `${label}${duration ? ` · ${duration}` : ""}`;
-    const summary = item.summary || (item.processingFailed ? "La transcripción quedó pendiente de revisión."
+    const summary = silent ? "La grabación no alcanzó a captar conversación." : item.summary || (item.processingFailed ? "La transcripción quedó pendiente de revisión."
       : item.recording ? "Preparando el resumen de la llamada…" : "");
     const audioUrl = `/api/metalworks-crm/leads/${encodeURIComponent(state.leadDetail?.lead?.id || "")}/customer-calls/${encodeURIComponent(item.id)}/audio`;
     return `<article data-call-key="${escapeAttribute(item.id)}" class="crm-phone-call${answered ? "" : " is-missed"}">
