@@ -100,7 +100,7 @@ test("late applicant responses cannot overwrite a different applicant or a lead"
   const state = { view: "applicants", selectedApplicantId: "A" };
   const { loadApplicantDetail } = browserFunctions(["loadApplicantDetail"], {
     state, applicantDetailRequest: 0, apiRequest: () => new Promise(resolve => waiting.push(resolve)),
-    renderApplicantDetail: detail => results.push(detail.applicant.id),
+    renderApplicantDetail: detail => results.push(detail.applicant.id), refreshApplicantCalls() {},
   });
   const first = loadApplicantDetail("A");
   state.selectedApplicantId = "B";
@@ -119,6 +119,7 @@ test("the hiring transcript displays both sides and escapes candidate text", () 
   const thread = { innerHTML: "", scrollHeight: 400, scrollTop: 34, clientHeight: 150 };
   const { renderApplicantMessages } = browserFunctions(["renderApplicantMessages", "escapeHtml", "getContactDisplayName"], {
     applicantConversationThread: thread, applicantConversationSummary: {},
+    applicantCallsCache: { applicantId: "", leadId: "", calls: [] },
   });
   renderApplicantMessages({ applicant: { fullName: "Prueba", conversationHistory: [
     { role: "user", content: "<hola>" }, { role: "assistant", content: "Entrevista" },
@@ -126,4 +127,20 @@ test("the hiring transcript displays both sides and escapes candidate text", () 
   assert.match(thread.innerHTML, /is-in.*\n.*&lt;hola&gt;/);
   assert.match(thread.innerHTML, /is-out.*\n.*Entrevista/);
   assert.equal(thread.scrollTop, 34);
+});
+
+test("a candidate moved from Leads still shows its calls with the recording and transcript", () => {
+  const thread = { innerHTML: "", scrollHeight: 400, scrollTop: 0, clientHeight: 150 };
+  const drawn = [];
+  const { renderApplicantMessages } = browserFunctions(["renderApplicantMessages", "escapeHtml", "getContactDisplayName"], {
+    applicantConversationThread: thread, applicantConversationSummary: {},
+    applicantCallsCache: { applicantId: "C1", leadId: "L1", calls: [{ id: "CA1", createdAt: "2026-12-14T18:31:01Z" }] },
+    formatPhoneDay: () => "Hoy", formatPhoneTime: () => "6:31",
+    renderPhoneThreadItem: (kind, call, leadId) => { drawn.push([kind, call.id, leadId]); return "<article>llamada</article>"; },
+  });
+  renderApplicantMessages({ applicant: { id: "C1", fullName: "Soldador", conversationHistory: [] } });
+  assert.deepEqual(drawn, [["call", "CA1", "L1"]]);
+  assert.match(thread.innerHTML, /<article>llamada<\/article>/);
+  renderApplicantMessages({ applicant: { id: "C2", fullName: "Otro", conversationHistory: [] } });
+  assert.equal(drawn.length, 1, "another candidate never shows these calls");
 });

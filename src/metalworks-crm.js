@@ -14,7 +14,9 @@ import { registerMetalworksCrmLeadRoutes } from "./metalworks-crm/lead-routes.js
 import { registerMetalworksCrmLeadOperationRoutes } from "./metalworks-crm/lead-operation-routes.js";
 import { registerMetalworksMessaging } from "./metalworks-crm/messaging.js";
 import { registerMetalworksCustomerSms } from "./metalworks-crm/customer-sms.js";
-import { buildCustomerCallPushCopy, registerMetalworksCustomerCalls } from "./metalworks-crm/customer-calls.js";
+import {
+  buildCustomerCallPushCopy, findApplicantLeadId, registerMetalworksCustomerCalls,
+} from "./metalworks-crm/customer-calls.js";
 import { CHICAGO_DOCUMENT_EMAIL, documentTextPhone } from "./metalworks-crm/client-document.js";
 import { chicagoDocumentKey, createChicagoDocumentDelivery } from "./metalworks-crm/client-document-mail.js";
 import { registerMetalworksEstimateApproval } from "./metalworks-crm/estimate-approval.js";
@@ -9173,6 +9175,8 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     alertSentAt: Date,
     privateNotes: String,
     detailsSummary: String,
+    // The customer lead this candidate was moved from; its calls and recordings stay under it.
+    fromLeadId: { type: mongoose.Schema.Types.ObjectId, default: null },
     sourceType: { type: String, default: "assistant_chat_job", index: true },
     sourceChannel: String,
     sourceLabel: String,
@@ -13765,10 +13769,15 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
       if (!applicantDoc) {
         return respondError(res, 404, "No encontre ese candidato.");
       }
+      // A candidate moved from a lead keeps that lead's calls, recordings and transcripts.
+      const leadId = await findApplicantLeadId({
+        mongoose, activities: MetalworksLeadActivity, applicant: applicantDoc,
+      }).catch(() => "");
 
       res.json({
         applicant: cleanApplicant(applicantDoc, { includeConversation: true }),
         activity: activityDocs.map(cleanActivity).filter(Boolean),
+        leadId,
       });
     } catch (error) {
       console.error("Error loading Metal Works applicant detail:", error.message);
@@ -14188,6 +14197,9 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     parseCrmDatetimeInput,
     statusOptions: METALWORKS_APPLICANT_STATUS_OPTIONS,
     closedLeadStatuses: METALWORKS_CLOSED_LEAD_STATUSES,
+    findApplicantLeadId: (applicant) => findApplicantLeadId({
+      mongoose, activities: MetalworksLeadActivity, applicant,
+    }),
   });
   registerMetalworksCrmApiRoutes(app, {
     requireAuth,

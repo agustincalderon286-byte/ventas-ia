@@ -2168,7 +2168,7 @@ function renderPhoneBubbleMedia(media = []) {
     : "";
 }
 
-function renderPhoneThreadItem(kind, item) {
+function renderPhoneThreadItem(kind, item, leadId = state.leadDetail?.lead?.id || "") {
   const time = formatPhoneTime(item.createdAt);
   if (kind === "call") {
     const outbound = item.direction === "outbound";
@@ -2189,7 +2189,7 @@ function renderPhoneThreadItem(kind, item) {
     const title = `${label}${duration ? ` · ${duration}` : ""}`;
     const summary = silent ? "La grabación no alcanzó a captar conversación." : item.summary || (item.processingFailed ? "La transcripción quedó pendiente de revisión."
       : item.recording ? "Preparando el resumen de la llamada…" : "");
-    const audioUrl = `/api/metalworks-crm/leads/${encodeURIComponent(state.leadDetail?.lead?.id || "")}/customer-calls/${encodeURIComponent(item.id)}/audio`;
+    const audioUrl = `/api/metalworks-crm/leads/${encodeURIComponent(leadId)}/customer-calls/${encodeURIComponent(item.id)}/audio`;
     return `<article data-call-key="${escapeAttribute(item.id)}" class="crm-phone-call${answered ? "" : " is-missed"}">
       <p class="crm-phone-call-title"><span aria-hidden="true">${answered ? "📞" : "☎️"}</span> ${escapeHtml(title)} <small>${escapeHtml(time)}</small></p>
       ${summary ? `<p>${escapeHtml(summary)}</p>` : ""}
@@ -4776,19 +4776,44 @@ function setApplicantDetailTab(tab = "contact") {
   if (changed && tab === "conversation") applicantConversationThread.scrollTop = applicantConversationThread.scrollHeight;
 }
 
+// Calls a candidate made before being moved from Leads stay under that lead, with their
+// recordings and transcripts; the candidate's conversation shows them too.
+let applicantCallsCache = { applicantId: "", leadId: "", calls: [] };
+
+async function refreshApplicantCalls(detail) {
+  const applicantId = detail?.applicant?.id || "";
+  const leadId = String(detail?.leadId || "");
+  if (!applicantId || !/^[0-9a-f]{24}$/i.test(leadId)) return;
+  try {
+    const { calls } = await apiRequest(`/api/metalworks-crm/leads/${encodeURIComponent(leadId)}/customer-calls`);
+    if (state.applicantDetail?.applicant?.id !== applicantId) return;
+    applicantCallsCache = { applicantId, leadId, calls: Array.isArray(calls) ? calls : [] };
+    renderApplicantMessages(state.applicantDetail);
+  } catch {
+    // The conversation keeps what it already shows; opening the candidate again retries.
+  }
+}
+
 function renderApplicantMessages(detail) {
   const person = detail.applicant;
   const messages = (person.conversationHistory || []).filter(item => item?.content);
+  const calls = applicantCallsCache.applicantId === person.id ? applicantCallsCache.calls : [];
   const summary = detail.loading ? "Cargando conversación…" : detail.failed ? "No se pudo actualizar la conversación."
-    : messages.length ? "Conversación con el asistente de contratación" : "Sin conversación guardada";
+    : messages.length ? "Conversación con el asistente de contratación"
+      : calls.length ? "Llamadas al teléfono del negocio" : "Sin conversación guardada";
   applicantConversationSummary.textContent = getContactDisplayName(person) + " · " + summary;
   const thread = applicantConversationThread;
   const nearEnd = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 80;
   let day = "";
-  const html = messages.map(message => {
-    const next = message.createdAt ? formatPhoneDay(message.createdAt) : "";
+  const entries = [
+    ...messages.map(message => ({ at: message.createdAt, message })),
+    ...calls.map(call => ({ at: call.createdAt, call })),
+  ].sort((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0));
+  const html = entries.map(({ message, call, at }) => {
+    const next = at ? formatPhoneDay(at) : "";
     const divider = next && next !== day ? `<p class="crm-phone-day">${escapeHtml(next)}</p>` : "";
     day = next;
+    if (call) return divider + renderPhoneThreadItem("call", call, applicantCallsCache.leadId);
     const outgoing = message.role === "assistant";
     const time = message.createdAt ? formatPhoneTime(message.createdAt) : "";
     const meta = [outgoing ? "Asistente" : "Candidato", time].filter(Boolean).join(" · ");
@@ -5537,6 +5562,7 @@ async function loadApplicantDetail(applicantId) {
     const detail = await apiRequest(`/api/metalworks-crm/applicants/${encodeURIComponent(applicantId)}`);
     if (stale() || detail.applicant?.id !== applicantId) return;
     renderApplicantDetail(detail);
+    void refreshApplicantCalls(detail);
     return detail;
   } catch (error) {
     if (stale()) return;

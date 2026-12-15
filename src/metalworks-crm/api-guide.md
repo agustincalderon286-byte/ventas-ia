@@ -153,7 +153,7 @@ Quien llama o escribe porque **busca trabajo** (por ejemplo, un soldador que vio
 
 `GET /applicants?q=texto&status=new` — candidatos, del más reciente al más viejo. `q` busca por nombre o por los últimos dígitos del teléfono. Estados: `new` (nuevo), `interview_requested` (entrevista pedida), `interview_scheduled` (entrevista agendada) y `archived`. Sin `status` no salen los archivados.
 
-`GET /applicants/{id}` — el candidato y su historial (`timeline`).
+`GET /applicants/{id}` — el candidato y su historial (`timeline`). Si llamó al teléfono del negocio antes de pasar a Candidatos, trae `leadId` y `callsUrl`: sus llamadas, con resumen y transcripción, siguen en ese lead y se leen igual que las de un cliente (ver «Llamadas»).
 
 `POST /applicants` — `{ "fullName": "Juan Pérez", "phone": "312 555 0100", "positionApplied": "Soldador", "yearsExperience": "5 años", "experienceSummary": "MIG y TIG, rejas y escaleras", "hasTools": "sí", "hasTransportation": "sí", "location": "Cicero", "summary": "Llamó por el anuncio de Facebook.", "notes": "Rigo habló con él el 14 de diciembre." }`.
 - Hace falta teléfono o correo. Todo lo demás es opcional; no inventes lo que la persona no te dijo.

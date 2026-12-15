@@ -11,7 +11,7 @@ function query(result) {
   return chain;
 }
 
-function setup() {
+function setup({ findApplicantLeadId } = {}) {
   const routes = [];
   const app = {};
   for (const method of ["get", "post", "patch"]) {
@@ -82,6 +82,7 @@ function setup() {
     statusOptions: ["new", "interview_requested", "interview_scheduled", "archived"],
     closedLeadStatuses: ["won", "lost", "archived"],
     now: () => new Date("2026-12-14T18:00:00Z"),
+    ...(findApplicantLeadId ? { findApplicantLeadId } : {}),
   });
 
   async function call(method, path, { body = {}, params = {}, query: q = {}, headers = {} } = {}) {
@@ -206,4 +207,19 @@ test("the list hides archived candidates and finds them by the last digits of th
 
   await call("get", "/applicants", { query: { q: "juan.", status: "archived" } });
   assert.deepEqual(finds.at(-1), { status: "archived", fullName: { $regex: "juan\\.", $options: "i" } });
+});
+
+test("a candidate moved from a lead keeps the way to that lead's calls and transcripts", async () => {
+  const { call, applicants } = setup({ findApplicantLeadId: async (doc) => (doc.fromLeadId ? String(doc.fromLeadId) : "") });
+  const created = await call("post", "/applicants", { body: { fullName: "Welder Test", fromLeadId: LEAD_ID } });
+  assert.equal(String(applicants[0].fromLeadId), LEAD_ID);
+  const detail = await call("get", "/applicants/:applicantId", { params: { applicantId: created.body.applicant.id } });
+  assert.equal(detail.body.applicant.leadId, LEAD_ID);
+  assert.equal(detail.body.applicant.callsUrl, `/api/metalworks-crm/v1/leads/${LEAD_ID}/calls`);
+
+  const plain = setup();
+  const alone = await plain.call("post", "/applicants", { body: { fullName: "Walk In", phone: "3125550188" } });
+  assert.equal(plain.applicants[0].fromLeadId, undefined);
+  const aloneDetail = await plain.call("get", "/applicants/:applicantId", { params: { applicantId: alone.body.applicant.id } });
+  assert.equal(aloneDetail.body.applicant.callsUrl, undefined);
 });

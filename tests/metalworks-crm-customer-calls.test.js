@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildCustomerCallPushCopy, registerMetalworksCustomerCalls } from "../src/metalworks-crm/customer-calls.js";
+import { buildCustomerCallPushCopy, findApplicantLeadId, registerMetalworksCustomerCalls } from "../src/metalworks-crm/customer-calls.js";
 
 const hook = "/webhooks/metalworks-crm/customer-calls";
 const sender = "+13125550101";
@@ -242,4 +242,22 @@ test("call alerts say who called and what happened, in Spanish", () => {
   const sofia = buildCustomerCallPushCopy({ phone: "3125550101", kind: "receptionist-summary", summary: "x".repeat(200) });
   assert.equal(sofia.title, "Sofía habló con (312) 555-0101");
   assert.equal(sofia.body.length, 120);
+});
+
+test("a candidate's calls are found under the lead it was moved from, even for older candidates", async () => {
+  const leadA = "a".repeat(24);
+  const leadB = "b".repeat(24);
+  const chain = (value) => ({ select: () => ({ lean: async () => value }), sort: () => chain(value), lean: async () => value });
+  const callQueries = [];
+  const mongoose = {
+    Types: { ObjectId: { isValid: (value) => /^[0-9a-f]{24}$/i.test(String(value)) } },
+    models: { MetalworksCustomerCall: { findOne: (filter) => { callQueries.push(filter); return chain({ leadId: leadB }); } } },
+  };
+  const noActivity = { findOne: () => chain(null) };
+  assert.equal(await findApplicantLeadId({ mongoose, activities: noActivity, applicant: { _id: "x", fromLeadId: leadA } }), leadA);
+  const moved = { findOne: () => chain({ meta: { fromLeadId: leadA } }) };
+  assert.equal(await findApplicantLeadId({ mongoose, activities: moved, applicant: { _id: "x" } }), leadA);
+  assert.equal(await findApplicantLeadId({ mongoose, activities: noActivity, applicant: { _id: "x", phone: "3125550101" } }), leadB);
+  assert.equal(callQueries[0].phone, "+13125550101");
+  assert.equal(await findApplicantLeadId({ mongoose, activities: noActivity, applicant: { _id: "x", email: "a@b.co" } }), "");
 });

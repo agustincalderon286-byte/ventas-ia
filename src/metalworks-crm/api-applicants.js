@@ -42,6 +42,7 @@ export function registerMetalworksApplicantApiRoutes(app, dependencies) {
     parseCrmDatetimeInput,
     statusOptions,
     closedLeadStatuses,
+    findApplicantLeadId = async () => "",
     now = () => new Date(),
   } = dependencies;
 
@@ -173,11 +174,18 @@ export function registerMetalworksApplicantApiRoutes(app, dependencies) {
     try {
       const doc = await loadApplicantOr404(req, res);
       if (!doc) return;
-      const activity = await MetalworksLeadActivity.find({ applicantId: doc._id }).sort({ createdAt: -1 }).limit(50).lean();
+      const [activity, leadId] = await Promise.all([
+        MetalworksLeadActivity.find({ applicantId: doc._id }).sort({ createdAt: -1 }).limit(50).lean(),
+        findApplicantLeadId(doc).catch(() => ""),
+      ]);
       res.json({
         ok: true,
         as_of: now().toISOString(),
-        applicant: summarize(doc.toObject ? doc.toObject() : doc),
+        // Calls from before the move stay under the original lead: read them at callsUrl.
+        applicant: {
+          ...summarize(doc.toObject ? doc.toObject() : doc),
+          ...(leadId ? { leadId, callsUrl: `${V1}/leads/${leadId}/calls` } : {}),
+        },
         timeline: activity.map(cleanActivity).filter(Boolean),
       });
     } catch (error) {
@@ -242,6 +250,7 @@ export function registerMetalworksApplicantApiRoutes(app, dependencies) {
         fullName: fields.fullName || fields.phoneDisplay || fields.email,
         status: fields.status || "new",
         detailsSummary: cleanText(body.summary || "", 1200),
+        ...(fromLead ? { fromLeadId: fromLead._id } : {}),
         sourceType: "assistant_api",
         sourceChannel: "api",
         sourceLabel: cleanText(body.source || "", 80) || "Asistente",

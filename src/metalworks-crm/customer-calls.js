@@ -123,6 +123,23 @@ function getCallModel(mongoose) {
   return mongoose.models.MetalworksCustomerCall || mongoose.model("MetalworksCustomerCall", schema);
 }
 
+// The lead a job seeker's calls stay under after the lead is moved to Candidatos: the lead it
+// was moved from, or, for candidates saved before that link existed, the lead their calls joined.
+export async function findApplicantLeadId({ mongoose, activities, applicant }) {
+  if (!applicant) return "";
+  if (applicant.fromLeadId) return String(applicant.fromLeadId);
+  const created = await activities.findOne({
+    applicantId: applicant._id, activityType: "job_applicant_created", "meta.fromLeadId": { $nin: [null, ""] },
+  }).select("meta").lean();
+  if (mongoose.Types.ObjectId.isValid(String(created?.meta?.fromLeadId || ""))) return String(created.meta.fromLeadId);
+  const phone = normalizeCustomerPhone(applicant.phoneDisplay || applicant.phone);
+  if (!phone) return "";
+  const model = mongoose.models.MetalworksCustomerCall || getCallModel(mongoose);
+  const call = await model.findOne({ phone, leadId: { $ne: null } })
+    .sort({ createdAt: -1 }).select("leadId").lean();
+  return call?.leadId ? String(call.leadId) : "";
+}
+
 async function splitRecording(audio) {
   if (audio.length <= splitLimit) return [audio];
   const dir = await mkdtemp(join(tmpdir(), "cmwf-call-"));
