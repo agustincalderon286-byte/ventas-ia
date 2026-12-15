@@ -1,0 +1,601 @@
+/* Mapa de trabajos: same clean look as the CRM, the map as big as the screen allows. */
+:root {
+  --map-bg: #f2f2f7;
+  --map-panel: #ffffff;
+  --map-ink: #1c1c1e;
+  --map-muted: #6e6e73;
+  --map-line: rgba(60, 60, 67, 0.14);
+  --map-group: rgba(120, 120, 128, 0.12);
+  --map-link: #0a84ff;
+  --map-visit: #0a84ff;
+  --map-job: #1f9d55;
+  --map-followup: #f08c00;
+  --map-base: #1c1c1e;
+  --map-shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 8px 24px rgba(0, 0, 0, 0.06);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body.crm-job-map-page {
+  margin: 0;
+  background: var(--map-bg);
+  color: var(--map-ink);
+  font: 15px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.crm-job-map-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  padding: max(12px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
+  gap: 12px;
+}
+
+/* One slim bar: back, title, dates, reload. */
+.crm-job-map-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+}
+
+.crm-job-map-bar h1 {
+  margin: 0;
+  font-size: 1.35rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.crm-job-map-back {
+  color: var(--map-link);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.crm-job-map-range {
+  display: inline-flex;
+  gap: 2px;
+  margin-left: auto;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--map-group);
+}
+
+.crm-job-map-range button,
+.crm-job-map-refresh {
+  min-height: 32px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--map-ink);
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.crm-job-map-range button {
+  padding: 0 14px;
+}
+
+.crm-job-map-range button.is-active {
+  background: var(--map-panel);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.14);
+}
+
+.crm-job-map-refresh {
+  width: 38px;
+  background: var(--map-group);
+  font-size: 1.1rem;
+}
+
+/* The map takes the rest of the screen; the list sits beside it. */
+.crm-job-map-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  gap: 12px;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.crm-job-map-stage,
+.crm-job-map-sidebar {
+  min-height: 0;
+  border-radius: 16px;
+  background: var(--map-panel);
+  box-shadow: var(--map-shadow);
+}
+
+.crm-job-map-stage {
+  overflow: hidden;
+}
+
+.crm-job-map-canvas {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 320px;
+  background: #e9eef2;
+}
+
+.crm-job-map-real {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+
+/* Softer streets so the pins stand out. */
+.crm-job-map-real .leaflet-tile-pane {
+  filter: grayscale(0.6) brightness(1.03) contrast(0.94);
+}
+
+.crm-job-map-canvas:not(.has-real-map) .crm-job-map-real,
+.crm-job-map-canvas.has-real-map .crm-job-map-fallback {
+  display: none;
+}
+
+/* Drawing used only if the street map cannot load. */
+.crm-job-map-fallback {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(160deg, #eef2ec, #e3e9e1);
+}
+
+.crm-job-map-lake {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 22%;
+  background: #cfe0ee;
+}
+
+.crm-job-map-label {
+  position: absolute;
+  color: var(--map-muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.crm-job-map-label-chicago { left: 70%; top: 44%; }
+.crm-job-map-label-evanston { left: 66%; top: 16%; }
+.crm-job-map-label-oakpark { left: 56%; top: 47%; }
+.crm-job-map-label-orland { left: 46%; top: 82%; }
+.crm-job-map-label-schaumburg { left: 26%; top: 26%; }
+
+.crm-job-map-pins {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.crm-job-map-pin {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin: -14px 0 0 -14px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: var(--pin-color, var(--map-visit));
+  color: #fff;
+  font: 700 0.78rem/1 inherit;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.crm-job-map-pin.is-selected {
+  transform: scale(1.25);
+}
+
+.crm-job-map-pin-base {
+  width: 40px;
+  border-radius: 10px;
+  margin-left: -20px;
+  background: var(--map-base);
+  font-size: 0.62rem;
+}
+
+.crm-job-map-fullscreen-button {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 500;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.94);
+  color: var(--map-ink);
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
+  cursor: pointer;
+}
+
+.crm-job-map-empty {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 450;
+  transform: translate(-50%, -50%);
+  padding: 10px 16px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.95);
+  color: var(--map-muted);
+  font-weight: 600;
+  box-shadow: var(--map-shadow);
+}
+
+.crm-job-map-legend {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  z-index: 450;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.16);
+  list-style: none;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.crm-job-map-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.crm-job-map-legend li::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--map-visit);
+}
+
+.crm-job-map-legend [data-kind="job"]::before { background: var(--map-job); }
+.crm-job-map-legend [data-kind="followup"]::before { background: var(--map-followup); }
+.crm-job-map-legend [data-kind="base"]::before { border-radius: 3px; background: var(--map-base); }
+
+/* Pins drawn on the street map. */
+.crm-job-map-leaflet-marker {
+  background: none;
+  border: 0;
+}
+
+.crm-job-map-leaflet-marker span {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 2px solid #fff;
+  border-radius: 50% 50% 50% 4px;
+  transform: rotate(-45deg);
+  background: var(--marker-color, var(--map-visit));
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.32);
+}
+
+.crm-job-map-leaflet-marker b {
+  transform: rotate(45deg);
+  color: #fff;
+  font: 700 0.8rem/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.crm-job-map-leaflet-marker.is-selected span {
+  width: 36px;
+  height: 36px;
+  margin: -6px 0 0 -3px;
+  box-shadow: 0 0 0 4px rgba(10, 132, 255, 0.28), 0 2px 6px rgba(0, 0, 0, 0.32);
+}
+
+.crm-job-map-leaflet-marker-base span {
+  width: 42px;
+  height: 30px;
+  border-radius: 8px;
+  transform: none;
+  background: var(--map-base);
+}
+
+.crm-job-map-leaflet-marker-base b {
+  transform: none;
+  font-size: 0.66rem;
+  letter-spacing: 0.04em;
+}
+
+.crm-job-map-popup {
+  display: grid;
+  gap: 3px;
+  min-width: 200px;
+  font: 14px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.crm-job-map-popup-kicker {
+  color: var(--map-muted);
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.crm-job-map-popup strong {
+  font-size: 1rem;
+}
+
+.crm-job-map-popup p {
+  margin: 0;
+  color: var(--map-muted);
+}
+
+.crm-job-map-popup div:last-child {
+  display: flex;
+  gap: 12px;
+  margin-top: 6px;
+}
+
+.crm-job-map-popup a {
+  color: var(--map-link);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.leaflet-popup-content-wrapper {
+  border-radius: 14px;
+}
+
+/* The list: grouped by day, each day with its route. */
+.crm-job-map-sidebar {
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.crm-job-map-summary {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin: 0;
+  padding: 14px 16px 10px;
+  border-bottom: 1px solid var(--map-line);
+  background: var(--map-panel);
+  color: var(--map-muted);
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.crm-job-map-summary.is-error {
+  color: #c4372c;
+}
+
+.crm-job-map-list {
+  display: grid;
+}
+
+.crm-job-map-day {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 14px 16px 6px;
+}
+
+.crm-job-map-day h2 {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.crm-job-map-day a {
+  color: var(--map-link);
+  font-size: 0.84rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.crm-job-map-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  gap: 2px 10px;
+  margin: 0 8px;
+  padding: 10px 8px;
+  border-radius: 12px;
+}
+
+.crm-job-map-card + .crm-job-map-card::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 48px;
+  right: 8px;
+  border-top: 1px solid var(--map-line);
+}
+
+.crm-job-map-card.is-selected {
+  background: rgba(10, 132, 255, 0.09);
+}
+
+.crm-job-map-card.is-selected::before,
+.crm-job-map-card.is-selected + .crm-job-map-card::before {
+  display: none;
+}
+
+.crm-job-map-card-main {
+  display: contents;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.crm-job-map-card-index {
+  grid-row: span 2;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--kind-color, var(--map-visit));
+  color: #fff;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.crm-job-map-card-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.crm-job-map-card-title strong {
+  overflow: hidden;
+  font-size: 0.98rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.crm-job-map-card-title time {
+  flex: none;
+  color: var(--map-muted);
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+.crm-job-map-card-body {
+  grid-column: 2;
+  display: grid;
+  gap: 1px;
+  color: var(--map-muted);
+  font-size: 0.86rem;
+}
+
+.crm-job-map-card-body p {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.crm-job-map-card-actions {
+  grid-column: 2;
+  display: flex;
+  gap: 14px;
+  margin-top: 4px;
+}
+
+.crm-job-map-card-actions a {
+  color: var(--map-link);
+  font-size: 0.86rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.crm-job-map-empty-copy {
+  margin: 0;
+  padding: 20px 16px;
+  color: var(--map-muted);
+}
+
+.crm-job-map-unmapped {
+  margin-top: 8px;
+  border-top: 8px solid var(--map-bg);
+}
+
+.crm-job-map-unmapped h2 {
+  margin: 0;
+  padding: 14px 16px 2px;
+  font-size: 0.95rem;
+}
+
+.crm-job-map-unmapped > p {
+  margin: 0;
+  padding: 0 16px 6px;
+  color: var(--map-muted);
+  font-size: 0.84rem;
+}
+
+/* Full screen without the browser's own full screen (iPhone). */
+body.is-job-map-fullscreen-fallback {
+  overflow: hidden;
+}
+
+.crm-job-map-stage.is-map-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  border-radius: 0;
+}
+
+.crm-job-map-stage:fullscreen {
+  border-radius: 0;
+}
+
+/* Phones and narrow windows: map on top, list below. */
+@media (max-width: 900px) {
+  .crm-job-map-shell {
+    height: auto;
+    min-height: 100dvh;
+    padding-inline: 12px;
+  }
+
+  .crm-job-map-bar {
+    flex-wrap: wrap;
+  }
+
+  .crm-job-map-bar h1 {
+    font-size: 1.15rem;
+  }
+
+  .crm-job-map-range {
+    order: 3;
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .crm-job-map-range button {
+    flex: 1;
+  }
+
+  .crm-job-map-refresh {
+    margin-left: auto;
+  }
+
+  .crm-job-map-layout {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .crm-job-map-stage {
+    height: 55dvh;
+    flex: none;
+  }
+
+  .crm-job-map-sidebar {
+    overflow: visible;
+  }
+
+  .crm-job-map-legend {
+    right: 12px;
+    gap: 4px 10px;
+    font-size: 0.72rem;
+  }
+}

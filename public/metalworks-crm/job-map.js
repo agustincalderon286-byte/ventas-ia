@@ -1,4 +1,7 @@
 (() => {
+  const TIME_ZONE = "America/Chicago";
+  const MAX_ROUTE_STOPS = 9;
+
   const state = {
     range: "week",
     data: null,
@@ -18,11 +21,18 @@
 
   const shopBase = {
     id: "cmw-shop-base",
-    label: "Base / Taller",
+    label: "Taller",
     name: "Chicago Metal Works & Fencing",
     address: "2059 Desplaines St, Blue Island, IL",
     lat: 41.6576,
     lng: -87.6804,
+  };
+
+  // Colors by what the visit is, so the legend on the map explains every pin.
+  const kinds = {
+    visit: { label: "Visita", color: "#0a84ff" },
+    job: { label: "Trabajo", color: "#1f9d55" },
+    followup: { label: "Seguimiento", color: "#f08c00" },
   };
 
   const $ = (selector) => document.querySelector(selector);
@@ -38,34 +48,43 @@
       .replace(/'/g, "&#39;");
   }
 
-  function formatDateTime(value = "", mode = "dateTime") {
-    if (!value) {
-      return "Sin fecha";
-    }
+  function toDate(value = "") {
+    const date = value ? new Date(value) : null;
+    return date && !Number.isNaN(date.getTime()) ? date : null;
+  }
 
-    const date = new Date(value);
+  function dayKey(value = "") {
+    const date = toDate(value);
+    return date ? new Intl.DateTimeFormat("en-CA", { timeZone: TIME_ZONE }).format(date) : "";
+  }
 
-    if (Number.isNaN(date.getTime())) {
-      return "Sin fecha";
-    }
+  function formatTime(value = "", mode = "dateTime") {
+    const date = toDate(value);
+    if (!date) return "Sin hora";
+    if (mode === "date") return "Todo el día";
+    return date.toLocaleTimeString("es-US", { timeZone: TIME_ZONE, hour: "numeric", minute: "2-digit" });
+  }
 
-    if (mode === "date") {
-      return date.toLocaleDateString("en-US", {
-        timeZone: "America/Chicago",
-        weekday: "short",
-        month: "short",
-        day: "numeric",
-      });
-    }
-
-    return date.toLocaleString("en-US", {
-      timeZone: "America/Chicago",
-      weekday: "short",
-      month: "short",
+  function formatDayLabel(key = "") {
+    if (!key) return "Sin fecha";
+    const today = dayKey(new Date().toISOString());
+    const tomorrow = dayKey(new Date(Date.now() + 864e5).toISOString());
+    if (key === today) return "Hoy";
+    if (key === tomorrow) return "Mañana";
+    // Noon keeps the date on the same day in Chicago whatever the browser's zone.
+    const label = new Date(`${key}T12:00:00Z`).toLocaleDateString("es-US", {
+      timeZone: "UTC",
+      weekday: "long",
       day: "numeric",
-      hour: "numeric",
-      minute: "2-digit",
+      month: "short",
     });
+    return label.charAt(0).toUpperCase() + label.slice(1);
+  }
+
+  function formatDateTime(value = "", mode = "dateTime") {
+    const key = dayKey(value);
+    if (!key) return "Sin fecha";
+    return `${formatDayLabel(key)} · ${formatTime(value, mode)}`;
   }
 
   function formatMoney(value = 0) {
@@ -82,9 +101,46 @@
     });
   }
 
+  function getAddress(item = {}) {
+    return item.address || item.location || [item.city, item.zipCode].filter(Boolean).join(" ");
+  }
+
   function buildMapsUrl(item = {}) {
-    const query = item.address || item.location || [item.city, item.zipCode].filter(Boolean).join(" ");
-    return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query || item.fullName || "Chicago")}`;
+    return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(getAddress(item) || item.fullName || "Chicago")}`;
+  }
+
+  function getItemKind(item = {}) {
+    const type = String(item.appointmentType || "").toLowerCase();
+    if (/job|install|work/.test(type)) return "job";
+    if (/follow|call/.test(type)) return "followup";
+    return "visit";
+  }
+
+  function getKindLabel(item = {}) {
+    return item.appointmentTypeLabel && getItemKind(item) !== "followup"
+      ? item.appointmentTypeLabel
+      : kinds[getItemKind(item)].label;
+  }
+
+  // Google Maps directions from the shop through one day's visits and jobs, in time order.
+  // Follow-ups are calls, so they stay out of the route.
+  function buildRouteUrl(items = []) {
+    const stops = items
+      .filter((item) => item.mapPoint && getItemKind(item) !== "followup")
+      .map((item) => item.mapPoint.query || getAddress(item))
+      .filter(Boolean)
+      .slice(0, MAX_ROUTE_STOPS + 1);
+
+    if (!stops.length) return "";
+
+    const params = new URLSearchParams({
+      api: "1",
+      origin: shopBase.address,
+      destination: stops[stops.length - 1],
+      travelmode: "driving",
+    });
+    if (stops.length > 1) params.set("waypoints", stops.slice(0, -1).join("|"));
+    return `https://www.google.com/maps/dir/?${params}`;
   }
 
   function getMappedItems() {
@@ -104,57 +160,33 @@
     return `left:${clampedX.toFixed(2)}%;top:${clampedY.toFixed(2)}%;`;
   }
 
-  function getItemAccent(item = {}) {
-    if (item.appointmentStatus === "confirmed") {
-      return "confirmed";
-    }
-
-    if (item.appointmentStatus === "en_route") {
-      return "en-route";
-    }
-
-    if (item.status === "won" || item.status === "booked") {
-      return "booked";
-    }
-
-    return "scheduled";
+  function getMarkerColor(item = {}) {
+    return kinds[getItemKind(item)].color;
   }
 
-  function getMarkerColor(item = {}) {
-    const accent = getItemAccent(item);
-    if (accent === "booked") {
-      return "#1f7a55";
-    }
-    if (accent === "confirmed") {
-      return "#266ab0";
-    }
-    if (accent === "en-route") {
-      return "#b67320";
-    }
-    return "#d64a31";
+  function buildDetailLine(item = {}) {
+    const money = formatMoney(item.estimateAmount);
+    return [item.appointmentAssignedTo ? `Va ${item.appointmentAssignedTo}` : "", money].filter(Boolean).join(" · ");
   }
 
   function buildPopupHtml(item = {}, index = 0) {
-    const money = formatMoney(item.estimateAmount);
-    const address = item.address || item.location || [item.city, item.zipCode].filter(Boolean).join(" ");
-    const mapsUrl = buildMapsUrl(item);
+    const address = getAddress(item);
     const crmUrl = `/metalworks-crm/?lead=${encodeURIComponent(item.id)}`;
     const calendarUrl = item.googleCalendarEventHtmlLink || "";
+    const detail = buildDetailLine(item);
 
     return `
       <div class="crm-job-map-popup">
-        <div class="crm-job-map-popup-kicker">Job ${index + 1}</div>
+        <div class="crm-job-map-popup-kicker">${index + 1} · ${escapeHtml(getKindLabel(item))}</div>
         <strong>${escapeHtml(item.fullName || "Lead sin nombre")}</strong>
         <span>${escapeHtml(formatDateTime(item.startsAt, item.scheduleMode))}</span>
         <p>${escapeHtml(item.projectType || "Trabajo")}</p>
-        <p>${escapeHtml(address || "Direccion pendiente")}</p>
-        <small>${escapeHtml(item.appointmentStatusLabel || item.statusLabel || "Agendado")}${
-          item.appointmentAssignedTo ? ` · ${escapeHtml(item.appointmentAssignedTo)}` : ""
-        }${money ? ` · ${escapeHtml(money)}` : ""}</small>
+        <p>${escapeHtml(address || "Dirección pendiente")}</p>
+        ${detail ? `<p>${escapeHtml(detail)}</p>` : ""}
         <div>
-          <a href="${escapeHtml(crmUrl)}">CRM</a>
-          <a href="${escapeHtml(mapsUrl)}" target="_blank" rel="noopener">Google Maps</a>
-          ${calendarUrl ? `<a href="${escapeHtml(calendarUrl)}" target="_blank" rel="noopener">Calendar</a>` : ""}
+          <a href="${escapeHtml(crmUrl)}">Abrir en CRM</a>
+          <a href="${escapeHtml(buildMapsUrl(item))}" target="_blank" rel="noopener">Google Maps</a>
+          ${calendarUrl ? `<a href="${escapeHtml(calendarUrl)}" target="_blank" rel="noopener">Calendario</a>` : ""}
         </div>
       </div>
     `;
@@ -167,7 +199,6 @@
       <div class="crm-job-map-popup">
         <div class="crm-job-map-popup-kicker">${escapeHtml(shopBase.label)}</div>
         <strong>${escapeHtml(shopBase.name)}</strong>
-        <span>Referencia fija para distancias</span>
         <p>${escapeHtml(shopBase.address)}</p>
         <div>
           <a href="${escapeHtml(mapsUrl)}" target="_blank" rel="noopener">Google Maps</a>
@@ -207,7 +238,18 @@
     return true;
   }
 
-  function renderLeafletMarkers() {
+  function buildMarkerIcon(item = {}, index = 0) {
+    const selected = item.id === state.selectedId;
+    return window.L.divIcon({
+      className: `crm-job-map-leaflet-marker${selected ? " is-selected" : ""}`,
+      html: `<span style="--marker-color:${escapeHtml(getMarkerColor(item))}"><b>${index + 1}</b></span>`,
+      iconSize: [30, 30],
+      iconAnchor: [15, 34],
+      popupAnchor: [0, -34],
+    });
+  }
+
+  function renderLeafletMarkers({ fit = true } = {}) {
     if (!ensureLeafletMap() || !state.leafletLayer) {
       return false;
     }
@@ -218,13 +260,13 @@
 
     const baseMarker = window.L.marker([shopBase.lat, shopBase.lng], {
       title: shopBase.label,
-      zIndexOffset: 1000,
+      zIndexOffset: -100,
       icon: window.L.divIcon({
         className: "crm-job-map-leaflet-marker crm-job-map-leaflet-marker-base",
         html: `<span><b>CMW</b></span>`,
-        iconSize: [46, 54],
-        iconAnchor: [23, 52],
-        popupAnchor: [0, -48],
+        iconSize: [42, 30],
+        iconAnchor: [21, 15],
+        popupAnchor: [0, -16],
       }),
     });
     baseMarker.bindPopup(buildBasePopupHtml(), {
@@ -237,32 +279,29 @@
     mappedItems.forEach((item, index) => {
       const point = item.mapPoint;
       const marker = window.L.marker([point.lat, point.lng], {
-        title: item.fullName || "Job",
-        icon: window.L.divIcon({
-          className: "crm-job-map-leaflet-marker",
-          html: `<span style="--marker-color:${escapeHtml(getMarkerColor(item))}"><b>${index + 1}</b></span>`,
-          iconSize: [34, 44],
-          iconAnchor: [17, 42],
-          popupAnchor: [0, -38],
-        }),
+        title: item.fullName || "Cita",
+        zIndexOffset: item.id === state.selectedId ? 1000 : 0,
+        icon: buildMarkerIcon(item, index),
       });
 
       marker.bindPopup(buildPopupHtml(item, index), {
         closeButton: true,
         maxWidth: 300,
       });
-      marker.on("click", () => selectItem(item.id));
+      marker.on("click", () => selectItem(item.id, { fromMap: true }));
       marker.addTo(state.leafletLayer);
       state.leafletMarkers.set(item.id, marker);
       latLngs.push([point.lat, point.lng]);
     });
 
+    if (!fit) {
+      return true;
+    }
+
     if (latLngs.length > 1) {
-      state.leafletMap.fitBounds(latLngs, { padding: [44, 44], maxZoom: 12 });
-    } else if (latLngs.length === 1) {
-      state.leafletMap.setView(latLngs[0], 12);
+      state.leafletMap.fitBounds(latLngs, { padding: [48, 48], maxZoom: 12 });
     } else {
-      state.leafletMap.setView([41.878, -87.73], 10);
+      state.leafletMap.setView(latLngs[0], 11);
     }
 
     return true;
@@ -271,27 +310,20 @@
   function renderStats() {
     const statsNode = $("[data-job-map-stats]");
     const stats = state.data?.stats || { total: 0, mapped: 0, unmapped: 0 };
-    const generatedAt = state.data?.generatedAt ? formatDateTime(state.data.generatedAt) : "";
+    const generatedAt = state.data?.generatedAt ? formatTime(state.data.generatedAt) : "";
 
     if (!statsNode) {
       return;
     }
 
-    statsNode.innerHTML = [
-      ["Total", stats.total || 0],
-      ["Con pin", stats.mapped || 0],
-      ["Sin pin", stats.unmapped || 0],
-      ["Actualizado", generatedAt || "Ahora"],
-    ]
-      .map(
-        ([label, value]) => `
-          <div class="crm-job-map-stat">
-            <span>${escapeHtml(label)}</span>
-            <strong>${escapeHtml(value)}</strong>
-          </div>
-        `,
-      )
-      .join("");
+    const total = Number(stats.total || 0);
+    const parts = [
+      total === 1 ? "1 cita" : `${total} citas`,
+      stats.unmapped ? `${stats.unmapped} sin dirección` : "",
+      generatedAt ? `actualizado ${generatedAt}` : "",
+    ].filter(Boolean);
+    statsNode.classList.remove("is-error");
+    statsNode.textContent = parts.join(" · ");
   }
 
   function resizeMapSoon() {
@@ -365,13 +397,17 @@
     resizeMapSoon();
   }
 
-  function renderPins() {
+  function renderPins({ fit = true } = {}) {
     const pinsNode = $("[data-job-map-pins]");
     const emptyNode = $("[data-job-map-empty]");
     const items = state.data?.items || [];
     const mappedItems = getMappedItems();
     const bounds = state.data?.bounds || boundsFallback;
-    const renderedLeaflet = renderLeafletMarkers();
+    const renderedLeaflet = renderLeafletMarkers({ fit });
+
+    if (emptyNode) {
+      emptyNode.hidden = items.length > 0;
+    }
 
     if (!pinsNode) {
       return;
@@ -379,85 +415,81 @@
 
     if (renderedLeaflet) {
       pinsNode.innerHTML = "";
-      if (emptyNode) {
-        emptyNode.hidden = items.length > 0;
-      }
       return;
     }
 
-    pinsNode.innerHTML = mappedItems
-      .map((item, index) => {
-        const accent = getItemAccent(item);
-        const isSelected = item.id === state.selectedId;
-        return `
+    pinsNode.innerHTML = `
+      <div
+        class="crm-job-map-pin crm-job-map-pin-base"
+        style="${getPointStyle({ lat: shopBase.lat, lng: shopBase.lng }, bounds)}"
+        aria-label="${escapeHtml(shopBase.label)} ${escapeHtml(shopBase.address)}"
+      >
+        <span>CMW</span>
+      </div>
+      ${mappedItems
+        .map((item, index) => `
           <button
-            class="crm-job-map-pin ${isSelected ? "is-selected" : ""}"
+            class="crm-job-map-pin ${item.id === state.selectedId ? "is-selected" : ""}"
             type="button"
-            style="${getPointStyle(item.mapPoint, bounds)}"
+            style="${getPointStyle(item.mapPoint, bounds)}--pin-color:${escapeHtml(getMarkerColor(item))};"
             data-job-map-select="${escapeHtml(item.id)}"
-            data-accent="${escapeHtml(accent)}"
-            aria-label="${escapeHtml(item.fullName || "Job")} ${escapeHtml(formatDateTime(item.startsAt, item.scheduleMode))}"
+            aria-label="${escapeHtml(item.fullName || "Cita")} ${escapeHtml(formatDateTime(item.startsAt, item.scheduleMode))}"
           >
             <span>${index + 1}</span>
           </button>
-        `;
-      })
-      .join("");
-
-    pinsNode.insertAdjacentHTML(
-      "afterbegin",
-      `
-        <div
-          class="crm-job-map-pin crm-job-map-pin-base"
-          style="${getPointStyle({ lat: shopBase.lat, lng: shopBase.lng }, bounds)}"
-          aria-label="${escapeHtml(shopBase.label)} ${escapeHtml(shopBase.address)}"
-        >
-          <span>CMW</span>
-        </div>
-      `,
-    );
-
-    if (emptyNode) {
-      emptyNode.hidden = items.length > 0;
-    }
+        `)
+        .join("")}
+    `;
   }
 
-  function renderItemCard(item = {}, index = 0, { compact = false } = {}) {
-    const accent = getItemAccent(item);
-    const money = formatMoney(item.estimateAmount);
-    const address = item.address || item.location || [item.city, item.zipCode].filter(Boolean).join(" ");
-    const selectedClass = item.id === state.selectedId ? "is-selected" : "";
-    const mapsUrl = buildMapsUrl(item);
+  function renderItemCard(item = {}, number = 0) {
+    const address = getAddress(item);
     const crmUrl = `/metalworks-crm/?lead=${encodeURIComponent(item.id)}`;
     const calendarUrl = item.googleCalendarEventHtmlLink || "";
+    const detail = buildDetailLine(item);
+    const kind = getItemKind(item);
 
     return `
-      <article class="crm-job-map-card ${selectedClass}" data-accent="${escapeHtml(accent)}">
+      <article class="crm-job-map-card ${item.id === state.selectedId ? "is-selected" : ""}" data-kind="${kind}">
         <button class="crm-job-map-card-main" type="button" data-job-map-select="${escapeHtml(item.id)}">
-          <span class="crm-job-map-card-index">${index + 1}</span>
-          <span>
+          <span class="crm-job-map-card-index" style="--kind-color:${kinds[kind].color}">${number || "·"}</span>
+          <span class="crm-job-map-card-title">
             <strong>${escapeHtml(item.fullName || "Lead sin nombre")}</strong>
-            <em>${escapeHtml(formatDateTime(item.startsAt, item.scheduleMode))}</em>
+            <time>${escapeHtml(formatTime(item.startsAt, item.scheduleMode))}</time>
           </span>
         </button>
         <div class="crm-job-map-card-body">
-          <p>${escapeHtml(item.projectType || "Trabajo")}</p>
-          <p>${escapeHtml(address || "Direccion pendiente")}</p>
-          ${
-            compact
-              ? ""
-              : `<p>${escapeHtml(item.appointmentStatusLabel || item.statusLabel || "Agendado")}${
-                  item.appointmentAssignedTo ? ` · ${escapeHtml(item.appointmentAssignedTo)}` : ""
-                }${money ? ` · ${escapeHtml(money)}` : ""}</p>`
-          }
+          <p>${escapeHtml(getKindLabel(item))} · ${escapeHtml(item.projectType || "Trabajo")}</p>
+          <p>${escapeHtml(address || "Dirección pendiente")}</p>
+          ${detail ? `<p>${escapeHtml(detail)}</p>` : ""}
         </div>
         <div class="crm-job-map-card-actions">
-          <a href="${escapeHtml(crmUrl)}">CRM</a>
-          <a href="${escapeHtml(mapsUrl)}" target="_blank" rel="noopener">Maps</a>
-          ${calendarUrl ? `<a href="${escapeHtml(calendarUrl)}" target="_blank" rel="noopener">Calendar</a>` : ""}
+          <a href="${escapeHtml(crmUrl)}">Abrir en CRM</a>
+          ${address ? `<a href="${escapeHtml(buildMapsUrl(item))}" target="_blank" rel="noopener">Google Maps</a>` : ""}
+          ${calendarUrl ? `<a href="${escapeHtml(calendarUrl)}" target="_blank" rel="noopener">Calendario</a>` : ""}
         </div>
       </article>
     `;
+  }
+
+  function renderDayGroups(items = [], numbers = new Map()) {
+    const days = new Map();
+    items.forEach((item) => {
+      const key = dayKey(item.startsAt);
+      if (!days.has(key)) days.set(key, []);
+      days.get(key).push(item);
+    });
+
+    return Array.from(days, ([key, dayItems]) => {
+      const routeUrl = buildRouteUrl(dayItems);
+      return `
+        <div class="crm-job-map-day">
+          <h2>${escapeHtml(formatDayLabel(key))}</h2>
+          ${routeUrl ? `<a href="${escapeHtml(routeUrl)}" target="_blank" rel="noopener">Ruta del día ›</a>` : ""}
+        </div>
+        ${dayItems.map((item) => renderItemCard(item, numbers.get(item.id))).join("")}
+      `;
+    }).join("");
   }
 
   function renderLists() {
@@ -467,11 +499,12 @@
     const items = state.data?.items || [];
     const mappedItems = items.filter((item) => item.mapPoint);
     const unmappedItems = items.filter((item) => !item.mapPoint);
+    const numbers = new Map(mappedItems.map((item, index) => [item.id, index + 1]));
 
     if (listNode) {
       listNode.innerHTML = mappedItems.length
-        ? mappedItems.map((item, index) => renderItemCard(item, index)).join("")
-        : `<p class="crm-empty-copy">No hay trabajos con pin en este rango.</p>`;
+        ? renderDayGroups(mappedItems, numbers)
+        : `<p class="crm-job-map-empty-copy">No hay citas con dirección en estas fechas.</p>`;
     }
 
     if (unmappedPanel) {
@@ -479,9 +512,7 @@
     }
 
     if (unmappedNode) {
-      unmappedNode.innerHTML = unmappedItems
-        .map((item, index) => renderItemCard(item, index, { compact: true }))
-        .join("");
+      unmappedNode.innerHTML = unmappedItems.map((item) => renderItemCard(item)).join("");
     }
   }
 
@@ -495,16 +526,19 @@
     loadJobMap();
   }
 
-  function selectItem(id = "") {
+  function selectItem(id = "", { fromMap = false } = {}) {
     state.selectedId = id;
-    renderPins();
+    renderPins({ fit: false });
     renderLists();
 
     const marker = state.leafletMarkers.get(id);
     if (marker && state.leafletMap) {
-      const latLng = marker.getLatLng();
-      state.leafletMap.panTo(latLng, { animate: true, duration: 0.35 });
+      state.leafletMap.panTo(marker.getLatLng(), { animate: true, duration: 0.35 });
       marker.openPopup();
+    }
+
+    if (fromMap) {
+      document.querySelector(`.crm-job-map-card.is-selected`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
     }
   }
 
@@ -512,7 +546,8 @@
     const statsNode = $("[data-job-map-stats]");
 
     if (statsNode) {
-      statsNode.innerHTML = `<div class="crm-job-map-loading">Cargando mapa...</div>`;
+      statsNode.classList.remove("is-error");
+      statsNode.textContent = "Cargando mapa…";
     }
 
     try {
@@ -532,21 +567,21 @@
       }
 
       state.data = data || {};
-      state.selectedId = state.data?.items?.find((item) => item.mapPoint)?.id || "";
+      // Numbers on the map follow the time of each visit.
+      state.data.items = [...(state.data.items || [])].sort(
+        (a, b) => (toDate(a.startsAt)?.getTime() ?? Infinity) - (toDate(b.startsAt)?.getTime() ?? Infinity),
+      );
+      state.selectedId = "";
       renderStats();
       renderPins();
       renderLists();
     } catch (error) {
       state.data = { items: [], stats: { total: 0, mapped: 0, unmapped: 0 } };
-      renderStats();
       renderPins();
       renderLists();
       if (statsNode) {
-        statsNode.innerHTML = `
-          <div class="crm-form-result crm-error">
-            ${escapeHtml(error?.message || "No pude cargar el mapa.")}
-          </div>
-        `;
+        statsNode.classList.add("is-error");
+        statsNode.textContent = error?.message || "No pude cargar el mapa.";
       }
     }
   }
