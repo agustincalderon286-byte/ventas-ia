@@ -15,7 +15,7 @@
     <link rel="stylesheet" href="/metalworks-crm/styles.css?v=20261214-mobile3" />
     <link rel="stylesheet" href="/metalworks-crm/premium.css?v=20261214-mobile3" />
     <link rel="stylesheet" href="/metalworks-crm/luna.css?v=20261213-linea2" />
-    <link rel="stylesheet" href="/metalworks-crm/desktop.css?v=20261215-1" />
+    <link rel="stylesheet" href="/metalworks-crm/desktop.css?v=20261215-field3" />
   </head>
   <body class="crm-app-page" data-crm-skin="executive-steel">
     <div class="crm-shell">
@@ -28,6 +28,13 @@
             <a class="crm-gcal-status" data-crm-gcal-status hidden></a>
           </p>
         </div>
+        <nav class="desk-nav" aria-label="Área de trabajo">
+          <button type="button" data-desk-view="leads">Leads</button>
+          <button type="button" data-desk-view="applicants">Candidatos</button>
+          <button type="button" data-desk-pane="agenda">Agenda</button>
+          <a href="/metalworks-crm/job-map/">Mapa</a>
+          <button type="button" data-desk-pane="more">Resumen</button>
+        </nav>
         <div class="crm-header-actions">
           <div class="crm-theme-badge" data-crm-theme-badge hidden></div>
           <div class="crm-user-chip" data-crm-user-chip></div>
@@ -174,6 +181,7 @@
               <button type="button" class="crm-secondary-button" data-crm-new-lead-toggle>
                 + Nuevo lead
               </button>
+              <div class="desk-search"><button type="button" data-desk-filters aria-expanded="false">Filtros</button></div>
               <div class="crm-view-toggle" data-crm-view-toggle>
                 <button
                   type="button"
@@ -1118,7 +1126,7 @@ Customer: 60632..."
     <script defer src="/metalworks-crm/webauthn.js"></script>
     <script defer src="/metalworks-crm/access.js?v=20261214-1"></script>
     <script src="/metalworks-crm/mobile-tools.js?v=20261214-1"></script>
-    <script src="/metalworks-crm/app.js?v=20261215-escritorio"></script>
+    <script src="/metalworks-crm/app.js?v=20261215-field3"></script>
     <script src="/metalworks-crm/api-keys.js?v=20261210.2"></script>
   </body>
 </html>

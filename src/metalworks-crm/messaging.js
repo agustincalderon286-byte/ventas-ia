@@ -69,7 +69,7 @@ async function sendMetalworksMessage(config, to, text, fetchImpl = fetch) {
 
 export function registerMetalworksMessaging(app, {
   mongoose, env = process.env, validate, getAllowedEmails, requireAuth, request, leads, activities,
-  normalizePhone, labelStatus, formatDate, sourceLabel, getTodayRange,
+  normalizePhone, labelStatus, formatDate, sourceLabel, getTodayRange, nextTrip,
 }) {
   const publishedPhone = read(env, "CMWF_MESSAGES_PHONE");
   if (e164.test(publishedPhone) && typeof app.get === "function") registerMetalworksSmsInfo(app, publishedPhone);
@@ -85,7 +85,7 @@ export function registerMetalworksMessaging(app, {
     return binding && getAllowedEmails().includes(binding.user._id) ? binding : null;
   };
   const assistantOptions = {
-    key: config.key, labelStatus, normalizePhone, formatDate, sourceLabel,
+    key: config.key, labelStatus, normalizePhone, formatDate, sourceLabel, nextTrip,
     activeActor: (digits, owner, grant) => {
       const binding = caller(digits);
       return Boolean(binding && binding.user._id === owner && binding.grant === grant);

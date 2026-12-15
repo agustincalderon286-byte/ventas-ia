@@ -30,6 +30,7 @@
 
   // Colors by what the visit is, so the legend on the map explains every pin.
   const kinds = {
+    client: { label: "Cliente", color: "#7543bb" },
     visit: { label: "Visita", color: "#0a84ff" },
     job: { label: "Trabajo", color: "#1f9d55" },
     followup: { label: "Seguimiento", color: "#f08c00" },
@@ -60,7 +61,7 @@
 
   function formatTime(value = "", mode = "dateTime") {
     const date = toDate(value);
-    if (!date) return "Sin hora";
+    if (!date) return "Sin cita";
     if (mode === "date") return "Todo el día";
     return date.toLocaleTimeString("es-US", { timeZone: TIME_ZONE, hour: "numeric", minute: "2-digit" });
   }
@@ -101,6 +102,225 @@
     });
   }
 
+  const field = { gps:null, rows:[], generation:0, vector:null, pins:[], popup:null, failed:false, trips:0 };
+  const note = text => { $("#field-status").textContent=text; };
+  function miles(a,b) {
+    const rad=n=>n*Math.PI/180;
+    const h=Math.sin(rad(b.lat-a.lat)/2)**2+Math.cos(rad(a.lat))*Math.cos(rad(b.lat))*Math.sin(rad(b.lng-a.lng)/2)**2;
+    return 3958.76*2*Math.asin(Math.sqrt(Math.min(1,h)));
+  }
+  function navLinks(item) {
+    const q=item.routeAddress;
+    if (!q) return '<span>Falta calle o ciudad</span>';
+    const address=encodeURIComponent(q);
+    return '<a rel="noreferrer" target="_blank" href="https://maps.apple.com/?dirflg=d&amp;daddr='+address+'">Apple Maps</a>'+
+      '<a rel="noreferrer" target="_blank" href="https://www.google.com/maps/dir/?api=1&amp;travelmode=driving&amp;destination='+address+'">Google Maps</a>'+
+      '<button class="trip-link" data-travel="'+escapeHtml(item.id)+'">Tiempo con tráfico</button>';
+  }
+
+  function updateField(fit=true) {
+    const term=$("#find").value.trim().toLowerCase();
+    const limit=Number($("#radius").value);
+    const data=state.data || {};
+    const rows=field.rows.filter(item=>[item.fullName,item.city,item.zipCode,getAddress(item),item.projectType]
+      .join(" ").toLowerCase().includes(term));
+    for(const item of rows) item.distance=field.gps && item.mapPoint ? miles(field.gps,item.mapPoint) : null;
+    data.items=rows.filter(i=>!field.gps || !limit || i.distance==null || i.distance<=limit);
+    if (field.gps) data.items.sort((a,b)=>(a.distance??Infinity)-(b.distance??Infinity));
+    const approximate=data.items.filter(i=>i.mapPoint && i.mapPoint.source!=="parcel").length;
+    data.stats={total:data.items.length,unmapped:data.items.filter(i=>!i.mapPoint).length,approximate};
+    state.data=data;
+    if (!data.items.some(i=>i.id===state.selectedId)) state.selectedId="";
+    renderStats();
+    renderPins({fit});
+    renderLists();
+  }
+
+  function nearMe() {
+    if (field.gps) {
+      field.gps=null;
+      $("#near").setAttribute("aria-pressed","false");
+      $("#radius").hidden=true;
+      note("");
+      updateField();
+      return;
+    }
+    if (!navigator.geolocation) return note("Ubicación no disponible. Busca por ciudad o ZIP.");
+    $("#near").disabled=true;
+    note("Buscando tu ubicación…");
+    navigator.geolocation.getCurrentPosition(({coords})=>{
+      $("#near").disabled=false;
+      field.gps={lat:coords.latitude,lng:coords.longitude};
+      $("#radius").hidden=false;
+      $("#near").setAttribute("aria-pressed","true");
+      note("Millas en línea recta. El símbolo ≈ indica una zona aproximada.");
+      if (state.range!=="clients") setRange("clients"); else updateField();
+    },()=>{
+      $("#near").disabled=false;
+      note("Sin permiso o señal de ubicación. Busca por ciudad o ZIP.");
+    },{timeout:12000,maximumAge:30000,enableHighAccuracy:true});
+  }
+
+  async function lookup(body) {
+    const r=await fetch("/api/metalworks-crm/job-map/lookup",{method:"POST",credentials:"same-origin",
+      headers:{"Content-Type":"application/json"},body:JSON.stringify(body),signal:AbortSignal.timeout(24000)});
+    const data=await r.json().catch(()=>null);
+    if(!r.ok || !data) throw Error(data?.error || (r.status===429?"Espera un minuto para volver a consultar.":"Consulta no disponible."));
+    return data;
+  }
+
+  async function verifyStreets() {
+    const gen=field.generation;
+    // Check across the radius boundary too: the ZIP center can be several miles off.
+    const term=$("#find").value.trim().toLowerCase();
+    const queue=field.rows.filter(i=>i.routeAddress && i.mapPoint?.source!=="parcel" && !i.checked &&
+      [i.fullName,i.city,i.zipCode,getAddress(i),i.projectType].join(" ").toLowerCase().includes(term))
+      .sort((a,b)=>(a.distance??Infinity)-(b.distance??Infinity)).slice(0,12);
+    if (!queue.length) return note("Sin más calles por verificar. Revisa número, calle y ciudad en las fichas pendientes.");
+    $("#verify").disabled=true;
+    let done=0,ok=0,failed=0;
+    note("Consultando direcciones en Cook County…");
+    async function worker() {
+      while (queue.length && gen===field.generation) {
+        const item=queue.shift();
+        try {
+          const {point}=await lookup({kind:"parcel",id:item.id});
+          if (gen!==field.generation) return;
+          item.checked=true;
+          if (point) {item.mapPoint=point;ok++;}
+        } catch {failed++;}
+        if (gen===field.generation) note("Calles revisadas: "+(++done));
+      }
+    }
+    await Promise.all([worker(),worker(),worker()]);
+    if (gen!==field.generation) return;
+    $("#verify").disabled=false;
+    updateField();
+    note(ok+" de "+done+" ubicadas por parcela en Cook County. "+(failed?"Algunas consultas fallaron. ":"")+"Las demás siguen por verificar.");
+  }
+
+  function openTrip(id) {
+    const target=field.rows.find(i=>i.id===id);
+    if (!target?.routeAddress) return;
+    const select=$("#origin");
+    $("#satellite").href="https://www.google.com/maps/@?api=1&map_action=map&basemap=satellite&layer=traffic&zoom=12&center="+encodeURIComponent(target.mapPoint ? target.mapPoint.lat+","+target.mapPoint.lng : "41.878,-87.63");
+    $("#satellite").textContent=target.mapPoint?.source==="parcel"?"Satélite y tráfico de la parcela ↗":"Satélite y tráfico de la zona ↗";
+    select.replaceChildren(new Option("Taller · Blue Island",""));
+    for (const row of field.rows) if(row.id!==id && row.routeAddress)
+      select.add(new Option(row.fullName+" · "+row.routeAddress,row.id));
+    $("#destination").textContent="Destino · "+target.routeAddress;
+    function reset() {
+      field.trips++;
+      $("#calculate").disabled=false;
+      $("#eta").textContent="Se consulta el trayecto al pulsar Calcular.";
+      const origin=field.rows.find(i=>i.id===select.value)?.routeAddress || shopBase.address;
+      $("#drive").href="https://www.google.com/maps/dir/?"+new URLSearchParams({api:1,origin,destination:target.routeAddress,travelmode:"driving"});
+    }
+    select.onchange=reset;
+    reset();
+    $("#calculate").onclick=async()=>{
+      const token=++field.trips;
+      $("#calculate").disabled=true;
+      $("#eta").textContent="Consultando el tráfico…";
+      try {
+        const t=await lookup({kind:"travel",id,originId:select.value});
+        if(token!==field.trips) return;
+        $("#eta").textContent=t.minutes+" min en auto · "+(t.scheduled?"Salida sugerida ":"Salida ahora ")+t.leave+
+          " · Llegada "+t.arrival+(t.late?" · Llegarías tarde.":t.scheduled?" · Margen de "+t.margin+" min.":"");
+      } catch (e) {if(token===field.trips) $("#eta").textContent=e.message;}
+      finally {if(token===field.trips) $("#calculate").disabled=false;}
+    };
+    $("#trip").showModal();
+  }
+
+  function viewPadding() {
+    const height=$("[data-job-map-canvas]").clientHeight;
+    const legend=$(".crm-job-map-legend");
+    const inset=legend.offsetHeight + (parseFloat(getComputedStyle(legend).bottom)||0);
+    return {left:42,right:42,top:Math.min(85,height*.29),bottom:Math.min(inset+28,height*.38)};
+  }
+
+  function vectorPins(fit) {
+    if (field.failed || !window.maplibregl) return false;
+    const lib=window.maplibregl;
+    if (!field.vector) {
+      const el=$("#vector");
+      function fallback() {
+        if(field.failed) return;
+        field.failed=true;
+        field.vector?.remove();
+        field.vector=null;
+        el.hidden=true;
+        renderPins();
+      }
+      try {
+        const map=new lib.Map({container:el,style:"https://tiles.openfreemap.org/styles/liberty",
+          center:[-87.72,41.87],zoom:9,attributionControl:true});
+        field.vector=map;
+        map.addControl(new lib.NavigationControl({showCompass:false}),"top-left");
+        const timer=setTimeout(fallback,14000);
+        map.once("load",()=>clearTimeout(timer));
+        map.once("remove",()=>clearTimeout(timer));
+        map.on("error",()=>{if(!map.getStyle()?.layers?.length) fallback();});
+      } catch {fallback();return true;}
+    }
+    const map=field.vector;
+    $("[data-job-map-canvas]").classList.add("has-real-map");
+    $("[data-job-map-real]").hidden=true;
+    field.popup?.remove();
+    field.pins.forEach(m=>m.remove());
+    field.pins=[];
+    const bounds=new lib.LngLatBounds();
+    function pin(point,text,label,color,fn,extra="") {
+      const el=document.createElement("button");
+      el.className="city-pin "+extra;
+      el.style.backgroundColor=color;
+      el.textContent=text;
+      el.title=label;
+      el.setAttribute("aria-label",label);
+      el.onclick=e=>{e.stopPropagation();fn();};
+      const coords=[point.lng,point.lat];
+      field.pins.push(new lib.Marker({element:el}).setLngLat(coords).addTo(map));
+      return coords;
+    }
+    const popup=(point,html)=>{field.popup?.remove();field.popup=new lib.Popup({offset:20,maxWidth:"295px"})
+      .setLngLat([point.lng,point.lat]).setHTML(html).addTo(map);};
+    const shop=pin(shopBase,"CMW","Taller","#192a40",()=>popup(shopBase,buildBasePopupHtml()),"shop");
+    if(!field.gps) bounds.extend(shop);
+    if(field.gps) bounds.extend(pin(field.gps,"●","Mi ubicación","#085cc8",()=>map.flyTo({center:[field.gps.lng,field.gps.lat],zoom:13}),"here"));
+    const groups=new Map();
+    const items=getMappedItems();
+    items.forEach((item,index)=>{
+      const p=item.mapPoint;
+      const k=p.lat+","+p.lng;
+      if(!groups.has(k)) groups.set(k,[]);
+      groups.get(k).push({item,index});
+    });
+    groups.forEach(group=>{
+      const active=group.find(g=>g.item.id===state.selectedId);
+      const {item,index}=active || group[0];
+      const p=item.mapPoint;
+      const multi=group.length>1;
+      const label=multi?group.length+" clientes en la zona":item.fullName;
+      const coords=pin(p,multi?group.length+"×":index+1,label,getMarkerColor(item),()=>{
+        if(!multi) return selectItem(item.id,{fromMap:true});
+        popup(p,'<div class="pin-list">'+group.map(g=>'<button data-job-map-select="'+escapeHtml(g.item.id)+'">'+(g.index+1)+' · '+escapeHtml(g.item.fullName)+'</button>').join("")+'</div>');
+      },(active?"active ":"")+(p.source==="parcel"?"":"approx"));
+      bounds.extend(coords);
+      if(active && !fit) {
+        map.easeTo({center:coords,duration:300});
+        popup(p,buildPopupHtml(item,index));
+      }
+    });
+    if(fit) {
+      const padding=viewPadding();
+      if (bounds.getNorth()===bounds.getSouth() && bounds.getEast()===bounds.getWest())
+        map.jumpTo({center:bounds.getCenter(),zoom:field.gps?12:10});
+      else map.fitBounds(bounds,{padding,retainPadding:false,maxZoom:field.gps?13:11,duration:0});
+    }
+    return true;
+  }
+
   function getAddress(item = {}) {
     return item.address || item.location || [item.city, item.zipCode].filter(Boolean).join(" ");
   }
@@ -110,6 +330,7 @@
   }
 
   function getItemKind(item = {}) {
+    if (item.scheduleMode==="none") return "client";
     const type = String(item.appointmentType || "").toLowerCase();
     if (/job|install|work/.test(type)) return "job";
     if (/follow|call/.test(type)) return "followup";
@@ -117,6 +338,7 @@
   }
 
   function getKindLabel(item = {}) {
+    if(item.scheduleMode==="none") return "Cliente";
     return item.appointmentTypeLabel && getItemKind(item) !== "followup"
       ? item.appointmentTypeLabel
       : kinds[getItemKind(item)].label;
@@ -126,7 +348,7 @@
   // Follow-ups are calls, so they stay out of the route.
   function buildRouteUrl(items = []) {
     const stops = items
-      .filter((item) => item.mapPoint && getItemKind(item) !== "followup")
+      .filter((item) => item.mapPoint && item.routeAddress !== "" && getItemKind(item) !== "followup")
       .map((item) => item.mapPoint.query || getAddress(item))
       .filter(Boolean)
       .slice(0, MAX_ROUTE_STOPS + 1);
@@ -181,11 +403,11 @@
         <strong>${escapeHtml(item.fullName || "Lead sin nombre")}</strong>
         <span>${escapeHtml(formatDateTime(item.startsAt, item.scheduleMode))}</span>
         <p>${escapeHtml(item.projectType || "Trabajo")}</p>
-        <p>${escapeHtml(address || "Dirección pendiente")}</p>
+        <p>${escapeHtml(address || "Dirección pendiente") + (item.mapPoint?.source==="parcel"?" · Parcela":" · Ubicación por verificar")}</p>
         ${detail ? `<p>${escapeHtml(detail)}</p>` : ""}
         <div>
           <a href="${escapeHtml(crmUrl)}">Abrir en CRM</a>
-          <a href="${escapeHtml(buildMapsUrl(item))}" target="_blank" rel="noopener">Google Maps</a>
+          ${navLinks(item)}
           ${calendarUrl ? `<a href="${escapeHtml(calendarUrl)}" target="_blank" rel="noopener">Calendario</a>` : ""}
         </div>
       </div>
@@ -220,6 +442,8 @@
       return true;
     }
 
+    realMapNode.hidden=false;
+    $("#vector").hidden=true;
     canvasNode?.classList.add("has-real-map");
     state.leafletMap = window.L.map(realMapNode, {
       center: [41.878, -87.73],
@@ -275,7 +499,8 @@
     });
     baseMarker.addTo(state.leafletLayer);
 
-    const latLngs = [[shopBase.lat, shopBase.lng]];
+    const latLngs = field.gps ? [[field.gps.lat,field.gps.lng]] : [[shopBase.lat, shopBase.lng]];
+    if (field.gps) window.L.circleMarker(latLngs[0],{radius:9,color:"white",fillColor:"#085cc8",fillOpacity:1}).addTo(state.leafletLayer);
     mappedItems.forEach((item, index) => {
       const point = item.mapPoint;
       const marker = window.L.marker([point.lat, point.lng], {
@@ -299,7 +524,8 @@
     }
 
     if (latLngs.length > 1) {
-      state.leafletMap.fitBounds(latLngs, { padding: [48, 48], maxZoom: 12 });
+      const pad=viewPadding();
+      state.leafletMap.fitBounds(latLngs, { paddingTopLeft:[pad.left,pad.top],paddingBottomRight:[pad.right,pad.bottom],maxZoom:12 });
     } else {
       state.leafletMap.setView(latLngs[0], 11);
     }
@@ -318,8 +544,10 @@
 
     const total = Number(stats.total || 0);
     const parts = [
-      total === 1 ? "1 cita" : `${total} citas`,
-      stats.unmapped ? `${stats.unmapped} sin dirección` : "",
+      state.range==="clients" ? (total===1?"1 cliente":total+" clientes") : total === 1 ? "1 cita" : `${total} citas`,
+      stats.approximate ? "≈ "+stats.approximate+" por zona" : "",
+      state.data?.limited ? "Últimos 600 registros" : "",
+      stats.unmapped ? `${stats.unmapped} por ubicar` : "",
       generatedAt ? `actualizado ${generatedAt}` : "",
     ].filter(Boolean);
     statsNode.classList.remove("is-error");
@@ -327,6 +555,10 @@
   }
 
   function resizeMapSoon() {
+    if (field.vector) setTimeout(()=>{
+      field.vector?.resize();
+      if (field.vector && !state.selectedId) vectorPins(true);
+    },180);
     if (!state.leafletMap) {
       return;
     }
@@ -403,7 +635,7 @@
     const items = state.data?.items || [];
     const mappedItems = getMappedItems();
     const bounds = state.data?.bounds || boundsFallback;
-    const renderedLeaflet = renderLeafletMarkers({ fit });
+    const renderedLeaflet = vectorPins(fit) || renderLeafletMarkers({ fit });
 
     if (emptyNode) {
       emptyNode.hidden = items.length > 0;
@@ -455,17 +687,17 @@
           <span class="crm-job-map-card-index" style="--kind-color:${kinds[kind].color}">${number || "·"}</span>
           <span class="crm-job-map-card-title">
             <strong>${escapeHtml(item.fullName || "Lead sin nombre")}</strong>
-            <time>${escapeHtml(formatTime(item.startsAt, item.scheduleMode))}</time>
+            <time>${item.distance!=null ? (item.mapPoint?.source==="parcel"?"":"≈ ")+item.distance.toFixed(1)+" mi" : escapeHtml(formatTime(item.startsAt, item.scheduleMode))}</time>
           </span>
         </button>
         <div class="crm-job-map-card-body">
           <p>${escapeHtml(getKindLabel(item))} · ${escapeHtml(item.projectType || "Trabajo")}</p>
-          <p>${escapeHtml(address || "Dirección pendiente")}</p>
+          <p>${escapeHtml(address || "Dirección pendiente") + (item.mapPoint?.source==="parcel"?" · Parcela":" · Ubicación por verificar")}</p>
           ${detail ? `<p>${escapeHtml(detail)}</p>` : ""}
         </div>
         <div class="crm-job-map-card-actions">
           <a href="${escapeHtml(crmUrl)}">Abrir en CRM</a>
-          ${address ? `<a href="${escapeHtml(buildMapsUrl(item))}" target="_blank" rel="noopener">Google Maps</a>` : ""}
+          ${navLinks(item)}
           ${calendarUrl ? `<a href="${escapeHtml(calendarUrl)}" target="_blank" rel="noopener">Calendario</a>` : ""}
         </div>
       </article>
@@ -473,6 +705,7 @@
   }
 
   function renderDayGroups(items = [], numbers = new Map()) {
+    if (field.gps || state.range==="clients") return items.map(item=>renderItemCard(item,numbers.get(item.id))).join("");
     const days = new Map();
     items.forEach((item) => {
       const key = dayKey(item.startsAt);
@@ -504,7 +737,7 @@
     if (listNode) {
       listNode.innerHTML = mappedItems.length
         ? renderDayGroups(mappedItems, numbers)
-        : `<p class="crm-job-map-empty-copy">No hay citas con dirección en estas fechas.</p>`;
+        : `<p class="crm-job-map-empty-copy">Sin puntos en esta selección. Prueba otro radio o verifica las calles.</p>`;
     }
 
     if (unmappedPanel) {
@@ -518,6 +751,7 @@
 
   function setRange(range = "week") {
     state.range = range;
+    document.body.classList.toggle("clients",range==="clients");
     $$("[data-job-map-range]").forEach((button) => {
       const active = button.dataset.jobMapRange === range;
       button.classList.toggle("is-active", active);
@@ -537,13 +771,16 @@
       marker.openPopup();
     }
 
-    if (fromMap) {
+    if (fromMap && innerWidth>900 && !isMapFullscreen()) {
       document.querySelector(`.crm-job-map-card.is-selected`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
     }
   }
 
   async function loadJobMap() {
+    const gen=++field.generation;
+    $("#verify").disabled=true;
     const statsNode = $("[data-job-map-stats]");
+    if (!field.gps) note("");
 
     if (statsNode) {
       statsNode.classList.remove("is-error");
@@ -556,6 +793,7 @@
       });
       const data = await response.json().catch(() => null);
 
+      if(gen!==field.generation) return;
       if (response.status === 401) {
         const returnTarget = `${window.location.pathname || ""}${window.location.search || ""}`;
         window.location.href = `/metalworks-crm/login/?next=${encodeURIComponent(returnTarget)}`;
@@ -571,11 +809,13 @@
       state.data.items = [...(state.data.items || [])].sort(
         (a, b) => (toDate(a.startsAt)?.getTime() ?? Infinity) - (toDate(b.startsAt)?.getTime() ?? Infinity),
       );
+      field.rows=state.data.items;
       state.selectedId = "";
-      renderStats();
-      renderPins();
-      renderLists();
+      $("#verify").disabled=false;
+      updateField();
     } catch (error) {
+      if(gen!==field.generation) return;
+      field.rows=[];
       state.data = { items: [], stats: { total: 0, mapped: 0, unmapped: 0 } };
       renderPins();
       renderLists();
@@ -587,13 +827,16 @@
   }
 
   document.addEventListener("click", (event) => {
+    const travel=event.target.closest("[data-travel]");
+    if (travel) {openTrip(travel.dataset.travel);return;}
     const rangeButton = event.target.closest("[data-job-map-range]");
     if (rangeButton) {
       setRange(rangeButton.dataset.jobMapRange || "week");
       return;
     }
 
-    const selectButton = event.target.closest("[data-job-map-select]");
+    const selectButton = event.target.closest("[data-job-map-select]") ||
+      event.target.closest(".crm-job-map-card-body")?.parentElement.querySelector("[data-job-map-select]");
     if (selectButton) {
       selectItem(selectButton.dataset.jobMapSelect || "");
       return;
@@ -625,6 +868,20 @@
     }
   });
 
+  $("#near").onclick=nearMe;
+  $("#verify").onclick=verifyStreets;
+  $("#radius").onchange=()=>updateField();
+  $("#find").oninput=()=>{state.selectedId="";updateField();};
+  $("#overview").onclick=()=>{
+    if (field.vector) field.vector.fitBounds([[-88.16,41.55],[-87.48,42.12]],{padding:24});
+    else state.leafletMap?.fitBounds([[41.55,-88.16],[42.12,-87.48]]);
+  };
+  $("#tv").onclick=()=>{
+    const on=document.body.classList.toggle("tv");
+    $("#tv").setAttribute("aria-pressed",String(on));
+    $("#tv").textContent=on?"Salir de TV":"Modo TV";
+    resizeMapSoon();
+  };
   syncFullscreenButton();
   loadJobMap();
 })();

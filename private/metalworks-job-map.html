@@ -10,9 +10,10 @@
     <link rel="apple-touch-icon" href="/metalworks-crm/crm-icon-180.png" />
     <link
       rel="stylesheet"
-      href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      href="/coach/vendor/leaflet/leaflet.css"
     />
-    <link rel="stylesheet" href="/metalworks-crm/job-map.css?v=20261215-1" />
+    <link rel="stylesheet" href="/coach/vendor/maplibre/5.13.0/maplibre-gl.css" />
+    <link rel="stylesheet" href="/metalworks-crm/job-map.css?v=20261215-field2" />
   </head>
   <body class="crm-job-map-page">
     <div class="crm-job-map-shell">
@@ -23,8 +24,11 @@
           <button type="button" data-job-map-range="today" aria-pressed="false">Hoy</button>
           <button type="button" class="is-active" data-job-map-range="week" aria-pressed="true">7 días</button>
           <button type="button" data-job-map-range="month" aria-pressed="false">Mes</button>
-          <button type="button" data-job-map-range="all" aria-pressed="false">Todos</button>
+          <button type="button" data-job-map-range="all" aria-pressed="false">Todas las citas</button>
+          <button type="button" data-job-map-range="clients" aria-pressed="false">Clientes</button>
         </div>
+        <button class="field-button" id="near" aria-pressed="false">◎ Cerca de mí</button>
+        <button class="field-button" id="tv" aria-pressed="false">Modo TV</button>
         <button class="crm-job-map-refresh" type="button" data-job-map-refresh aria-label="Recargar">↻</button>
       </header>
 
@@ -34,6 +38,8 @@
             <button class="crm-job-map-fullscreen-button" type="button" data-job-map-fullscreen aria-label="Expandir mapa a pantalla completa">
               Pantalla completa
             </button>
+            <button class="field-button" id="overview">Todo Chicago</button>
+            <div id="vector"></div>
             <div class="crm-job-map-real" data-job-map-real aria-label="Mapa interactivo"></div>
             <div class="crm-job-map-fallback" aria-hidden="true">
               <div class="crm-job-map-lake"></div>
@@ -45,30 +51,51 @@
             </div>
             <div class="crm-job-map-pins" data-job-map-pins></div>
             <div class="crm-job-map-empty" data-job-map-empty hidden>
-              No hay citas ni trabajos en estas fechas.
+              Sin resultados. Prueba otra fecha o amplía la zona.
             </div>
             <ul class="crm-job-map-legend" aria-label="Qué significa cada color">
               <li data-kind="visit">Visita para estimado</li>
               <li data-kind="job">Trabajo</li>
               <li data-kind="followup">Seguimiento</li>
+              <li data-kind="client">Cliente</li>
               <li data-kind="base">Taller</li>
             </ul>
           </div>
         </section>
 
         <aside class="crm-job-map-sidebar" aria-label="Citas y trabajos">
+          <div class="field-bar">
+            <input id="find" type="search" aria-label="Buscar cliente o zona" placeholder="Cliente, calle, ciudad o ZIP" />
+            <select id="radius" aria-label="Radio cerca de mí" hidden>
+              <option value="2">2 mi</option><option value="5" selected>5 mi</option><option value="10">10 mi</option><option value="25">25 mi</option><option value="0">Todos</option>
+            </select>
+            <button id="verify" class="field-button" title="Consultar calle y ciudad en el registro de Cook County">Verificar calles</button>
+          </div>
+          <div id="field-status" role="status"></div>
           <p class="crm-job-map-summary" data-job-map-stats role="status">Cargando mapa…</p>
           <div class="crm-job-map-list" data-job-map-list></div>
           <section class="crm-job-map-unmapped" data-job-map-unmapped-panel hidden>
-            <h2>Sin dirección</h2>
-            <p>Agrega la dirección, ciudad o ZIP en el lead para que salga en el mapa.</p>
+            <h2>Por ubicar</h2>
+            <p>Verifica la calle y la ciudad o completa la dirección del cliente.</p>
             <div class="crm-job-map-list" data-job-map-unmapped></div>
           </section>
         </aside>
       </main>
     </div>
 
-    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script>
-    <script src="/metalworks-crm/job-map.js?v=20261215-1" defer></script>
+    <dialog id="trip">
+      <form method="dialog"><button class="field-button">‹ Volver al mapa</button></form>
+      <h2>Trayecto en auto</h2>
+      <label>Salida <select id="origin"></select></label>
+      <p id="destination"></p>
+      <button id="calculate" class="field-button">Calcular con tráfico</button>
+      <p role="status" id="eta"></p>
+      <a id="drive" target="_blank" rel="noopener noreferrer">Abrir en Google Maps ↗</a>
+      <p><a id="satellite" target="_blank" rel="noopener noreferrer">Satélite y tráfico ↗</a></p>
+      <p>Google Maps</p>
+    </dialog>
+    <script src="/coach/vendor/maplibre/5.13.0/maplibre-gl.js" defer></script>
+    <script src="/coach/vendor/leaflet/leaflet.js" defer></script>
+    <script src="/metalworks-crm/job-map.js?v=20261215-field2" defer></script>
   </body>
 </html>
