@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Barandal de escalera y descanso</title>
+<style>
+:root{font:16px system-ui,sans-serif;color:#172d41;background:#edf2f6}*{box-sizing:border-box}body{margin:0}
+header{color:white;background:#122e48;border-bottom:4px solid #dd8e4d;padding:18px max(16px,calc((100vw - 1030px)/2))}
+header small{letter-spacing:.05em;color:#c3d9eb}h1{font-size:clamp(1.45rem,4vw,2rem);margin:.25em 0}
+main{max-width:1060px;margin:auto;padding:14px 12px 36px}section{background:white;border:1px solid #c5d4df;border-radius:12px;padding:14px;margin-bottom:14px}
+p{line-height:1.5;margin:.5em 0}h2{margin:.5em 0}.tabs{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap}
+header .return{display:flex;align-items:center;width:max-content;min-height:44px;color:white;margin-bottom:4px;text-underline-offset:3px}button,a{font:inherit;font-weight:700;color:#143b61}button{border:1px solid #9cb3c6;border-radius:6px;background:white;padding:8px 10px;min-height:44px;cursor:pointer}button[aria-pressed=true]{background:#143b61;color:white}
+canvas{width:100%;display:block;border:1px solid #c4d5e1;background:#f4f8fb;border-radius:7px}
+table{border-collapse:collapse;min-width:660px;width:100%;text-align:left}table td,th{padding:.55em .7em;border-bottom:1px solid #d4e1ea}th{background:#eef4f9}td:first-child{font-weight:700}.scroll{overflow:auto}
+.notice{font-size:.93rem;color:#6a3c19}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:10px}
+.grid div{border-left:3px solid #83a5be;padding:4px 9px}.grid strong{display:block}
+</style>
+<header><a class="return" href="../">Volver a Fabricación</a><small>CHICAGO METAL WORKS &amp; FENCING</small><h1>Barandal de escalera y descanso</h1></header>
+<main>
+<section>
+<div class="tabs" role="group" aria-label="Vistas del modelo"><button data-view="elevation" aria-pressed="true">Elevación</button><button data-view="plan" aria-pressed="false">Planta</button><button data-view="axon" aria-pressed="false">Vista 3D</button></div>
+<canvas id="sheet" width="1000" height="760" role="img" aria-label="Plano del barandal con las dimensiones del descanso y apoyos"></canvas>
+<p class="notice">Modelo de comprobación. Las cotas están en pulgadas. Faltan por definir retorno, placas, anclajes y liberación de taller.</p>
+</section>
+<section><h2>Posición de apoyos</h2><div id="summary" class="grid"></div></section>
+<section><h2>Despiece preliminar</h2>
+<p>El largo máximo se mide en el eje de la pieza entre sus puntos más alejados. Consulta el contorno y la unión antes de definir el corte de sierra.</p>
+<p><a href="Despiece-preliminar.csv" download>Descargar la lista CSV</a> · <a href="Elevacion-y-planta.dxf" download>Descargar DXF en milímetros</a> · <a href="../Caso-CAD-barandal.zip" download>Descargar paquete para FreeCAD</a></p>
+<div class="scroll"><table><thead><tr><th>ID</th><th>Pieza</th><th>Largo máximo</th><th>Referencia</th></tr></thead><tbody id="rows"></tbody></table></div></section>
+</main>
+<script>
+const job={"data": {"units": "in", "risers": 5, "rise_per_step": 7, "tread_depth": 11, "landing_depth": 48, "landing_front_post_face": 4, "landing_rear_post_wall_gap": 8, "rail_end_wall_gap": 6, "first_post_face_from_nose": 4, "first_tread_rail_start": 0, "top_height_above_nosing": 36, "bottom_clearance_above_nosing": 3.25, "post_size": 2, "post_wall": 0.12, "rail_size": 1.5, "rail_wall": 0.12, "picket_size": 0.75, "target_horizontal_gap": 3.75, "stair_width": 42}, "model": {"nose": 44, "wall": 92, "first": 4, "front": 48, "rear": 82, "rail_end": 86, "stair": [[-10, 0], [0, 0], [0, 7], [11, 7], [11, 14], [22, 14], [22, 21], [33, 21], [33, 28], [44, 28], [44, 35], [92, 35], [92, 0], [-10, 0]], "bays": [{"group": "E", "left": 6, "right": 48, "count": 9, "gap": 3.525}, {"group": "D", "left": 50, "right": 82, "count": 7, "gap": 3.34375}], "top_z": 71, "landing_z": 35, "angle": 32.47119229084849, "width": 42, "post": 2}, "parts": [{"code": "RS-A", "family": "Riel superior", "outline": [[0, 41.222035707672006], [44.436801030801135, 69.5], [44.0, 71], [0, 43.0]], "width": 1.5, "wall": 0.12, "length": 53.10816469616665, "note": "Comprobar terminaciones y extensiones antes de fabricar \u00b7 tramo inclinado, extremo de junta a inglete"}, {"code": "RS-B", "family": "Riel superior", "outline": [[44.436801030801135, 69.5], [86, 69.5], [86, 71], [44.0, 71]], "width": 1.5, "wall": 0.12, "length": 42.0, "note": "Comprobar terminaciones y extensiones antes de fabricar \u00b7 tramo horizontal, extremo de junta a inglete"}, {"code": "RI-A", "family": "Riel inferior", "outline": [[6, 14.06818181818182], [44.0, 38.25], [43.563198969198865, 39.75], [6, 15.846146110509814]], "width": 1.5, "wall": 0.12, "length": 45.478563103110346, "note": "Corte vertical en la cara del poste \u00b7 tramo inclinado, extremo de junta a inglete"}, {"code": "RI-B", "family": "Riel inferior", "outline": [[44.0, 38.25], [48, 38.25], [48, 39.75], [43.563198969198865, 39.75]], "width": 1.5, "wall": 0.12, "length": 4.436801030801135, "note": "Corte vertical en la cara del poste \u00b7 tramo horizontal, extremo de junta a inglete"}, {"code": "RI-C", "family": "Riel inferior", "outline": [[50, 38.25], [82, 38.25], [82, 39.75], [50, 39.75]], "width": 1.5, "wall": 0.12, "length": 32.0, "note": "Corte a escuadra contra ambos postes"}, {"code": "P01", "family": "Poste", "outline": [[4, 7], [6, 7], [6, 45.04021752585382], [4, 43.76749025312655]], "width": 2, "wall": 0.12, "length": 38.04021752585382, "note": "Base sobre huella"}, {"code": "P02", "family": "Poste", "outline": [[48, 35], [50, 35], [50, 69.5], [48, 69.5]], "width": 2, "wall": 0.12, "length": 34.5, "note": "Base sobre descanso"}, {"code": "P03", "family": "Poste", "outline": [[82, 35], [84, 35], [84, 69.5], [82, 69.5]], "width": 2, "wall": 0.12, "length": 34.5, "note": "Base sobre descanso"}, {"code": "E01", "family": "Barrote macizo", "outline": [[9.525, 18.08932792869163], [10.275, 18.566600655964358], [10.275, 47.76067207130836], [9.525, 47.283399344035644]], "width": 0.75, "wall": 0, "length": 29.671344142616732, "note": "Marca a 3.5250\u2033 de la cara del poste. Ver perfil de los dos extremos."}, {"code": "E02", "family": "Barrote macizo", "outline": [[13.8, 20.80978247414618], [14.55, 21.287055201418905], [14.55, 50.481126616762914], [13.8, 50.00385388949019]], "width": 0.75, "wall": 0, "length": 29.671344142616736, "note": "Marca a 7.8000\u2033 de la cara del poste. Ver perfil de los dos extremos."}, {"code": "E03", "family": "Barrote macizo", "outline": [[18.075000000000003, 23.530237019600726], [18.825000000000003, 24.007509746873453], [18.825000000000003, 53.201581162217465], [18.075000000000003, 52.72430843494473]], "width": 0.75, "wall": 0, "length": 29.67134414261674, "note": "Marca a 12.0750\u2033 de la cara del poste. Ver perfil de los dos extremos."}, {"code": "E04", "family": "Barrote macizo", "outline": [[22.35, 26.25069156505527], [23.1, 26.727964292327997], [23.1, 55.92203570767201], [22.35, 55.444762980399275]], "width": 0.75, "wall": 0, "length": 29.67134414261674, "note": "Marca a 16.3500\u2033 de la cara del poste. Ver perfil de los dos extremos."}, {"code": "E05", "family": "Barrote macizo", "outline": [[26.625, 28.971146110509814], [27.375, 29.44841883778254], [27.375, 58.64249025312655], [26.625, 58.16521752585382]], "width": 0.75, "wall": 0, "length": 29.67134414261674, "note": "Marca a 20.6250\u2033 de la cara del poste. Ver perfil de los dos extremos."}, {"code": "E06", "family": "Barrote macizo", "outline": [[30.9, 31.691600655964358], [31.65, 32.168873383237084], [31.65, 61.3629447985811], [30.9, 60.88567207130837]], "width": 0.75, "wall": 0, "length": 29.67134414261674, "note": "Marca a 24.9000\u2033 de la cara del poste. Ver perfil de los dos extremos."}, {"code": "E07", "family": "Barrote macizo", "outline": [[35.175000000000004, 34.41205520141891], [35.925000000000004, 34.889327928691635], [35.925000000000004, 64.08339934403564], [35.175000000000004, 63.606126616762914]], "width": 0.75, "wall": 0, "length": 29.671344142616732, "note": "Marca a 29.1750\u2033 de la cara del poste. Ver perfil de los dos extremos."}, {"code": "E08", "family": "Barrote macizo", "outline": [[39.45, 37.13250974687345], [40.2, 37.60978247414618], [40.2, 66.80385388949018], [39.45, 66.32658116221747]], "width": 0.75, "wall": 0, "length": 29.671344142616732, "note": "Marca a 33.4500\u2033 de la cara del poste. Ver perfil de los dos extremos."}, {"code": "E09", "family": "Barrote macizo", "outline": [[43.725, 39.75], [44.475, 39.75], [44.475, 69.5], [44.436801030801135, 69.5], [43.725, 69.04703570767201]], "width": 0.75, "wall": 0, "length": 29.75, "note": "Marca a 37.7250\u2033 de la cara del poste. Extremo que cruza el quiebre; ver perfil."}, {"code": "D01", "family": "Barrote macizo", "outline": [[53.34375, 39.75], [54.09375, 39.75], [54.09375, 69.5], [53.34375, 69.5]], "width": 0.75, "wall": 0, "length": 29.75, "note": "Marca a 3.3438\u2033 de la cara del poste. Ver perfil de los dos extremos."}, {"code": "D02", "family": "Barrote macizo", "outline": [[57.4375, 39.75], [58.1875, 39.75], [58.1875, 69.5], [57.4375, 69.5]], "width": 0.75, "wall": 0, "length": 29.75, "note": "Marca a 7.4375\u2033 de la cara del poste. Ver perfil de los dos extremos."}, {"code": "D03", "family": "Barrote macizo", "outline": [[61.53125, 39.75], [62.28125, 39.75], [62.28125, 69.5], [61.53125, 69.5]], "width": 0.75, "wall": 0, "length": 29.75, "note": "Marca a 11.5312\u2033 de la cara del poste. Ver perfil de los dos extremos."}, {"code": "D04", "family": "Barrote macizo", "outline": [[65.625, 39.75], [66.375, 39.75], [66.375, 69.5], [65.625, 69.5]], "width": 0.75, "wall": 0, "length": 29.75, "note": "Marca a 15.6250\u2033 de la cara del poste. Ver perfil de los dos extremos."}, {"code": "D05", "family": "Barrote macizo", "outline": [[69.71875, 39.75], [70.46875, 39.75], [70.46875, 69.5], [69.71875, 69.5]], "width": 0.75, "wall": 0, "length": 29.75, "note": "Marca a 19.7188\u2033 de la cara del poste. Ver perfil de los dos extremos."}, {"code": "D06", "family": "Barrote macizo", "outline": [[73.8125, 39.75], [74.5625, 39.75], [74.5625, 69.5], [73.8125, 69.5]], "width": 0.75, "wall": 0, "length": 29.75, "note": "Marca a 23.8125\u2033 de la cara del poste. Ver perfil de los dos extremos."}, {"code": "D07", "family": "Barrote macizo", "outline": [[77.90625, 39.75], [78.65625, 39.75], [78.65625, 69.5], [77.90625, 69.5]], "width": 0.75, "wall": 0, "length": 29.75, "note": "Marca a 27.9062\u2033 de la cara del poste. Ver perfil de los dos extremos."}]};
+const {data:d,model:g,parts}=job;
+const c=document.getElementById('sheet'),ctx=c.getContext('2d');
+const dimensions='#a05022';
+let view='elevation';
+const fmt=n=>Number(n.toFixed(3))+'″';
+function line(p,q,color='#68849b',width=1.5){
+  ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();ctx.moveTo(...p);ctx.lineTo(...q);ctx.stroke();
+}
+function label(value,x,y,color='#143b61',font='600 17px system-ui'){
+  ctx.font=font;ctx.fillStyle=color;ctx.fillText(value,x,y);
+}
+function polygon(points,fill,edge='#2f5675',thickness=1.5){
+  ctx.lineWidth=thickness;ctx.strokeStyle=edge;ctx.fillStyle=fill;ctx.beginPath();
+  ctx.moveTo(...points[0]);for(const p of points.slice(1))ctx.lineTo(...p);ctx.closePath();ctx.fill();ctx.stroke();
+}
+function spacedDimension(x0,x1,y,name,xLabel){
+  line([x0,y],[x1,y],dimensions);
+  for(const x of [x0,x1])line([x-4,y+4],[x+4,y-4],dimensions);
+  label(name,xLabel??Math.max(25,(x0+x1)/2-name.length*3.8),y-8,dimensions);
+}
+function elevation(){
+  const coord=([x,z])=>[125+x*8.5,652-z*7.2];
+  polygon(g.stair.map(coord),'#e0e8ed','#7d98ad',2);
+  line(coord([g.wall,g.landing_z]),coord([g.wall,g.top_z+6]),'#7d98ad',3);
+  for(const p of parts){
+    polygon(p.outline.map(coord),p.family==='Poste'?'#3d6588':p.family.startsWith('Barrote')?'#a1bcd0':'#5d89a8');
+    if(p.family.startsWith('Barrote'))continue;
+    const center=p.outline.reduce(([x,z],[xx,zz])=>[x+xx/p.outline.length,z+zz/p.outline.length],[0,0]);
+    const [x,y]=coord(center);
+    if(p.code==='RI-B') {
+      line([x,y],[x+17,y+39],dimensions);
+      label(p.code,x+19,y+51,dimensions);
+    } else if(p.family==='Poste') label(p.code,x+13,y+4);
+    else label(p.code,x-16,y-13);
+  }
+  spacedDimension(coord([g.nose,0])[0],coord([g.wall,0])[0],80,'Descanso '+fmt(d.landing_depth));
+  spacedDimension(coord([0,0])[0],coord([g.nose,0])[0],714,'Avance '+fmt(g.nose));
+  spacedDimension(coord([g.nose,0])[0],coord([g.front,0])[0],114,'Poste y nariz · '+fmt(d.landing_front_post_face),coord([g.nose,0])[0]-78);
+  spacedDimension(coord([g.rail_end,0])[0],coord([g.wall,0])[0],114,'Riel y pared · '+fmt(d.rail_end_wall_gap),coord([g.wall,0])[0]-150);
+  label('Poste de arranque sobre la primera huella',45,752);
+}
+function plan(){
+  const coord=([x,y])=>[125+x*8.5,230+y*8];
+  polygon([[-10,0],[g.wall,0],[g.wall,g.width],[-10,g.width]].map(coord),'#e0e8ed');
+  for(let i=0;i<d.risers;i++){
+    const x=i*d.tread_depth;
+    line(coord([x,0]),coord([x,g.width]));
+  }
+  for(const x of [g.first,g.front,g.rear])polygon([[x,0],[x+g.post,0],[x+g.post,g.post],[x,g.post]].map(coord),'#3d6588');
+  line(coord([d.first_tread_rail_start,g.post/2]),coord([g.rail_end,g.post/2]),'#122e48',4);
+  spacedDimension(coord([g.nose,0])[0],coord([g.wall,0])[0],135,'Nariz a pared · '+fmt(d.landing_depth));
+  spacedDimension(coord([g.rear+g.post,0])[0],coord([g.wall,0])[0],170,'Poste a pared · '+fmt(d.landing_rear_post_wall_gap),coord([g.wall,0])[0]-175);
+  label('Revisar la ubicación lateral de la placa y los anclajes en el levantamiento de campo.',46,650);
+}
+function axon(){
+  const coord=([x,y,z])=>[198+x*6.4+y*3.2,620-z*5.8-y*2.55];
+  polygon(g.stair.map(([x,z])=>coord([x,g.width,z])),'#d9e4ea');
+  for(let i=0;i<g.stair.length-1;i++){
+    const [a,b]=g.stair.slice(i,i+2);
+    polygon([coord([a[0],0,a[1]]),coord([b[0],0,b[1]]),coord([b[0],g.width,b[1]]),coord([a[0],g.width,a[1]])],'#e2ecf0');
+  }
+  polygon(g.stair.map(([x,z])=>coord([x,0,z])),'#c1d1dd');
+  for(const p of parts){
+    const front=p.outline.map(([x,z])=>coord([x,-p.width/2,z]));
+    const rear=p.outline.map(([x,z])=>coord([x,p.width/2,z]));
+    polygon(rear,'#d6e6ef');
+    for(let i=0;i<front.length;i++){
+      const next=(i+1)%front.length;
+      polygon([front[i],front[next],rear[next],rear[i]],'#6a97b3');
+    }
+    polygon(front,p.family==='Poste'?'#3d6588':'#a1bcd0');
+  }
+  label('Vista 3D de referencia · sin placas ni barrenos',43,728);
+}
+function draw(){
+  ctx.clearRect(0,0,c.width,c.height);
+  label(view==='plan'?'PLANTA':view==='axon'?'VISTA AXONOMÉTRICA':'ELEVACIÓN',43,42,'#143b61','750 23px system-ui');
+  ({elevation,plan,axon})[view]();
+}
+for(const b of document.querySelectorAll('[data-view]')){
+  b.addEventListener('click',()=>{
+    view=b.dataset.view;
+    for(const button of document.querySelectorAll('[data-view]'))button.setAttribute('aria-pressed',String(button===b));
+    draw();
+  });
+}
+const summary=[
+  ['Primera huella',fmt(g.first)+' desde la nariz hasta la cara del poste'],
+  ['Poste delantero',fmt(d.landing_front_post_face)+' atrás de la nariz del descanso'],
+  ['Poste trasero',fmt(d.landing_rear_post_wall_gap)+' a la pared'],
+  ['Barrotes',g.bays[0].count+' en escalera y '+g.bays[1].count+' en descanso']
+];
+for(const [name,value] of summary){
+  const box=document.createElement('div'),strong=document.createElement('strong');
+  strong.textContent=name;box.append(strong,value);document.getElementById('summary').append(box);
+}
+for(const p of parts){
+  const row=document.createElement('tr');
+  for(const text of [p.code,p.family,fmt(p.length),p.note]){
+    const cell=document.createElement('td');cell.textContent=text;row.append(cell);
+  }
+  document.getElementById('rows').append(row);
+}
+draw();
+</script>
+</html>

@@ -1,0 +1,25 @@
+﻿Pieza,Material,Sección exterior in,Espesor pared in,Largo axial máximo in,Largo axial máximo mm,Referencia
+RS-A,Riel superior,1.5,0.12,53.1082,1348.947,"Comprobar terminaciones y extensiones antes de fabricar · tramo inclinado, extremo de junta a inglete"
+RS-B,Riel superior,1.5,0.12,42.0000,1066.800,"Comprobar terminaciones y extensiones antes de fabricar · tramo horizontal, extremo de junta a inglete"
+RI-A,Riel inferior,1.5,0.12,45.4786,1155.156,"Corte vertical en la cara del poste · tramo inclinado, extremo de junta a inglete"
+RI-B,Riel inferior,1.5,0.12,4.4368,112.695,"Corte vertical en la cara del poste · tramo horizontal, extremo de junta a inglete"
+RI-C,Riel inferior,1.5,0.12,32.0000,812.800,Corte a escuadra contra ambos postes
+P01,Poste,2,0.12,38.0402,966.222,Base sobre huella
+P02,Poste,2,0.12,34.5000,876.300,Base sobre descanso
+P03,Poste,2,0.12,34.5000,876.300,Base sobre descanso
+E01,Barrote macizo,0.75,,29.6713,753.652,Marca a 3.5250″ de la cara del poste. Ver perfil de los dos extremos.
+E02,Barrote macizo,0.75,,29.6713,753.652,Marca a 7.8000″ de la cara del poste. Ver perfil de los dos extremos.
+E03,Barrote macizo,0.75,,29.6713,753.652,Marca a 12.0750″ de la cara del poste. Ver perfil de los dos extremos.
+E04,Barrote macizo,0.75,,29.6713,753.652,Marca a 16.3500″ de la cara del poste. Ver perfil de los dos extremos.
+E05,Barrote macizo,0.75,,29.6713,753.652,Marca a 20.6250″ de la cara del poste. Ver perfil de los dos extremos.
+E06,Barrote macizo,0.75,,29.6713,753.652,Marca a 24.9000″ de la cara del poste. Ver perfil de los dos extremos.
+E07,Barrote macizo,0.75,,29.6713,753.652,Marca a 29.1750″ de la cara del poste. Ver perfil de los dos extremos.
+E08,Barrote macizo,0.75,,29.6713,753.652,Marca a 33.4500″ de la cara del poste. Ver perfil de los dos extremos.
+E09,Barrote macizo,0.75,,29.7500,755.650,Marca a 37.7250″ de la cara del poste. Extremo que cruza el quiebre; ver perfil.
+D01,Barrote macizo,0.75,,29.7500,755.650,Marca a 3.3438″ de la cara del poste. Ver perfil de los dos extremos.
+D02,Barrote macizo,0.75,,29.7500,755.650,Marca a 7.4375″ de la cara del poste. Ver perfil de los dos extremos.
+D03,Barrote macizo,0.75,,29.7500,755.650,Marca a 11.5312″ de la cara del poste. Ver perfil de los dos extremos.
+D04,Barrote macizo,0.75,,29.7500,755.650,Marca a 15.6250″ de la cara del poste. Ver perfil de los dos extremos.
+D05,Barrote macizo,0.75,,29.7500,755.650,Marca a 19.7188″ de la cara del poste. Ver perfil de los dos extremos.
+D06,Barrote macizo,0.75,,29.7500,755.650,Marca a 23.8125″ de la cara del poste. Ver perfil de los dos extremos.
+D07,Barrote macizo,0.75,,29.7500,755.650,Marca a 27.9062″ de la cara del poste. Ver perfil de los dos extremos.

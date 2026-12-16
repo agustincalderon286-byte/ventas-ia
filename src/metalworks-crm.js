@@ -39,6 +39,7 @@ import { registerMetalworksApplicantApiRoutes } from "./metalworks-crm/api-appli
 import { getMasterContextRevisionModel, registerMasterContextRoutes } from "./metalworks-crm/master-context.js";
 import { createMetalworksMediaStore, getMediaKind } from "./metalworks-crm/media.js";
 import { registerMetalworksCrmEntryRedirects } from "./metalworks-crm/origin.js";
+import { registerMetalworksFabrication } from "./metalworks-crm/fabrication-routes.js";
 import {
   createGoogleCalendarConnectionStore,
   registerMetalworksGoogleCalendarConnectionRoutes,
@@ -12885,6 +12886,8 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
       if (error && !res.headersSent) respondError(res, 404, "No hay nada aqui.");
     });
   });
+
+  registerMetalworksFabrication(app, { privateDir, getAuth });
 
   app.get(
     ["/metalworks-crm/job-map", "/metalworks-crm/job-map/"],
