@@ -89,6 +89,8 @@ export function registerMetalworksEmailFollowups(app, {
   const token = String(env.CMWF_DOCUMENT_MAIL_TOKEN || "").trim();
   const address = String(env.CMWF_FOLLOWUP_POSTAL_ADDRESS || "").trim();
   const enabled = () => Boolean(token && address);
+  const testOnly = env.CMWF_FOLLOWUP_TEST_ONLY === "true";
+  const internal = { leadId: "", name: "Buzón oficial (prueba interna)", email: CHICAGO_DOCUMENT_EMAIL };
 
   const preview = row => ({
     id: row._id, status: row.status, purpose: row.purpose, subject: row.subject, message: row.message,
@@ -134,9 +136,12 @@ export function registerMetalworksEmailFollowups(app, {
   app.post(api, authenticated(async (req, res, owner) => {
     const { leadIds, purpose, subject, message, sendAt, interval = null, flyer } = req.body || {};
     const requestKey = req.get("Idempotency-Key");
+    const isTest = purpose === "internal_test";
+    const validAudience = isTest ? leadIds == null && interval === null && typeof flyer === "string" :
+      Array.isArray(leadIds) && leadIds.length > 0 && leadIds.length <= 100 && leadIds.every(objectId);
     if (!/^[a-zA-Z0-9_.:-]{8,120}$/.test(requestKey || "")) return error(res, 400, "Hace falta Idempotency-Key.");
-    if (!["estimate_followup", "past_client", "promotion"].includes(purpose) ||
-        !Array.isArray(leadIds) || !leadIds.length || leadIds.length > 100 || !leadIds.every(objectId) ||
+    if (!["estimate_followup", "past_client", "promotion", "internal_test"].includes(purpose) ||
+        !validAudience ||
         typeof subject !== "string" || !subject.trim() || subject.length > 160 || /[\r\n]/.test(subject) ||
         typeof message !== "string" || !message.trim() || message.length > 12000 ||
         !(interval === null || interval === "monthly" || Number.isInteger(interval) && interval >= 1 && interval <= 365) ||
@@ -156,11 +161,11 @@ export function registerMetalworksEmailFollowups(app, {
     let image;
     try { image = await normalizeFlyer(flyer); }
     catch { return error(res, 400, "El flyer debe ser una imagen JPG, PNG o WebP válida de hasta 2 MB."); }
-    const docs = await leads.find({ _id: { $in: leadIds } }).lean();
+    const docs = isTest ? [] : await leads.find({ _id: { $in: leadIds } }).lean();
     const byId = new Map(docs.map(doc => [String(doc._id), doc]));
-    const recipients = new Map();
+    const recipients = new Map(isTest ? [[internal.email, internal]] : []);
     const excluded = [];
-    for (const leadId of new Set(leadIds.map(value => value.toLowerCase()))) {
+    for (const leadId of new Set((leadIds || []).map(value => value.toLowerCase()))) {
       const doc = byId.get(leadId);
       const entry = emailAudienceEntry(doc, purpose, isCold, normalizeStatus);
       if (!entry || (purpose === "past_client" && normalizeStatus(doc.status) !== "won") ||
@@ -213,6 +218,7 @@ export function registerMetalworksEmailFollowups(app, {
     const row = await owned(req, res, owner);
     if (!row) return;
     if (!enabled()) return error(res, 503, "Falta conectar correo oficial o configurar el domicilio postal de la empresa.");
+    if (testOnly && row.purpose !== "internal_test") return error(res, 409, "Solo están habilitadas las pruebas internas.");
     if (preview({ ...row, status: "draft" }).confirm.draftHash !== req.body?.draftHash) return error(res, 409, "Vuelve a mostrar el borrador antes de aprobarlo.");
     if (row.status === "scheduled") return res.json(preview(row));
     if (!["draft", "paused"].includes(row.status)) return error(res, 409, "Ese seguimiento no puede volver a programarse.");
@@ -276,17 +282,18 @@ export function registerMetalworksEmailFollowups(app, {
       }
       return previous.state;
     }
-    const lead = await leads.findById(recipient.leadId).lean();
-    const entry = emailAudienceEntry(lead, row.purpose, isCold, normalizeStatus);
-    const pref = await preferences.findOneAndUpdate({ _id: digest(recipient.email) },
+    const isTest = row.purpose === "internal_test";
+    const lead = isTest ? null : await leads.findById(recipient.leadId).lean();
+    const entry = isTest ? internal : emailAudienceEntry(lead, row.purpose, isCold, normalizeStatus);
+    const pref = await preferences.findOneAndUpdate({ _id: digest(isTest ? "internal:" + recipient.email : recipient.email) },
       { $setOnInsert: { token: randomBytes(32).toString("hex") } }, { upsert: true, new: true }).lean();
-    const skip = !entry || entry.email !== recipient.email || pref.optedOutAt ||
+    const skip = !entry || entry.email !== recipient.email || (!isTest && pref.optedOutAt) ||
       (row.purpose === "past_client" && normalizeStatus(lead.status) !== "won") ||
       (row.purpose === "estimate_followup" && entry.lastInboundAt > (recipient.lastInboundAt || ""));
     if (!await campaign.exists({ _id: row._id, status: "scheduled", nextAt: row.nextAt })) return "stopped";
     try {
       await receipt.create({ _id: id, campaignId: row._id, occurrence: row.nextAt, leadId: recipient.leadId,
-        state: skip ? "skipped" : "sending", startedAt: now(), subject: row.subject, logged: !!skip });
+        state: skip ? "skipped" : "sending", startedAt: now(), subject: row.subject, logged: isTest || !!skip });
     } catch (err) {
       if (err?.code === 11000) return "sending";
       throw err;
@@ -297,7 +304,7 @@ export function registerMetalworksEmailFollowups(app, {
       const url = METALWORKS_CRM_ORIGIN + optOutPath + pref.token;
       const text = row.message + "\n\nChicago Metal Works & Fencing\n" + address + "\nUnsubscribe: " + url;
       const response = await callMail("/mailboxes/" + encodeURIComponent(mailbox) + "/send", {
-        to: [recipient.email], displayName: "Chicago Metal Works & Fencing", subject: row.subject, text,
+        to: [isTest ? CHICAGO_DOCUMENT_EMAIL : recipient.email], displayName: "Chicago Metal Works & Fencing", subject: row.subject, text,
         html: '<p>' + escaped(row.message).replace(/\n/g, "<br>") + '</p><p>Chicago Metal Works &amp; Fencing<br>' +
           escaped(address) + '<br><a href="' + url + '">Unsubscribe from follow-up emails</a></p>',
         ...(row.flyer && { attachments: [{ filename: "Chicago-Metal-Works.jpg",
@@ -325,7 +332,7 @@ export function registerMetalworksEmailFollowups(app, {
         await receipt.updateOne({ _id: item._id }, { $set: { logged: true } });
       }
 
-      const due = await campaign.find({ status: "scheduled", nextAt: { $lte: now() } }).sort({ nextAt: 1 }).limit(3).lean();
+      const due = await campaign.find({ status: "scheduled", nextAt: { $lte: now() }, ...(testOnly && { purpose: "internal_test" }) }).sort({ nextAt: 1 }).limit(3).lean();
       if (!due.length) return;
       mailbox ||= await resolveMailbox();
       if (!mailbox) return;

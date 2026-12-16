@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import sharp from "sharp";
 import { emailAudienceEntry, nextEmailFollowup, registerMetalworksEmailFollowups } from "../src/metalworks-crm/email-followups.js";
 import { parseCrmDatetimeInput } from "../src/metalworks-crm.js";
 
@@ -79,7 +80,7 @@ test("draft, approve, send, log and unsubscribe without re-sending the same occu
   const history = [];
   const lead = { _id: "a".repeat(24), fullName: "Client", status: "won", email: "client@example.com" };
   let time = parse("2027-01-01T10:00");
-  const { tick } = registerMetalworksEmailFollowups(app, {
+  const options = {
     mongoose,
     requireAuth: async () => ({ email: "staff@example.com" }),
     leads: { find: () => query([lead]), findById: () => query(lead) },
@@ -95,12 +96,13 @@ test("draft, approve, send, log and unsubscribe without re-sending the same occu
       sendBodies.push(JSON.parse(options.body));
       return new Response(null, { status: 204 });
     },
-  });
+  };
+  const { tick } = registerMetalworksEmailFollowups(app, options);
   const base = "/api/metalworks-crm/v1/email-followups";
   async function call(method, path, body, params = {}) {
     const res = { code: 200, set() {}, type() { return this; }, status(n) { this.code = n; return this; },
       json(value) { this.body = value; }, send(value) { this.body = value; }, sendStatus(n) { this.code = n; } };
-    await app.routes.get(method + " " + path)({ method, body, params, is: () => true, get: () => "test-request" }, res);
+    await app.routes.get(method + " " + path)({ method, body, params, is: () => true, get: () => "test-request-" + (body?.subject || "other").replace(/[^a-zA-Z0-9]/g, "-") }, res);
     return res;
   }
   const payload = { leadIds: [lead._id, lead._id], purpose: "past_client", subject: "How is your gate?",
@@ -129,4 +131,22 @@ test("draft, approve, send, log and unsubscribe without re-sending the same occu
   assert.equal(sendBodies.length, 1);
   const result = await call("GET", base + "/:id", null, { id: draft.id });
   assert.deepEqual(new Set(result.body.attempts.map(item => item.state)), new Set(["accepted", "skipped"]));
+  const internalWorker = registerMetalworksEmailFollowups(app, {
+    ...options, env: { ...options.env, CMWF_FOLLOWUP_TEST_ONLY: "true" },
+  });
+  lead.email = "other@example.com";
+  const internalAt = "2027-02-03T10:00";
+  const blocked = await call("POST", base, { ...payload, subject: "Blocked", sendAt: internalAt });
+  assert.equal((await call("POST", base + "/:id/approve", blocked.body.confirm, { id: blocked.body.id })).code, 409);
+  const flyer = await sharp({ create: { width: 10, height: 10, channels: 3, background: "#14314c" } }).png().toBuffer();
+  const internal = await call("POST", base, { purpose: "internal_test", sendAt: internalAt, subject: "Flyer interno",
+    message: "Prueba", flyer: "data:image/png;base64," + flyer.toString("base64") });
+  assert.deepEqual(internal.body.recipients.map(row => row.email), ["info@cmwnf.com"]);
+  assert.equal((await call("POST", base + "/:id/approve", internal.body.confirm, { id: internal.body.id })).code, 200);
+  time = parse(internalAt);
+  await internalWorker.tick();
+  assert.equal(sendBodies.length, 2);
+  assert.deepEqual(sendBodies[1].to, ["info@cmwnf.com"]);
+  assert.equal(sendBodies[1].attachments[0].contentType, "image/jpeg");
+  assert.equal(history.length, 1);
 });
