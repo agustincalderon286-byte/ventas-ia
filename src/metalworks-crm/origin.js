@@ -13,6 +13,7 @@ const entryPaths = [
   "/metalworks-crm/recuperar",
   "/metalworks-crm/operator",
   "/metalworks-crm/job-map",
+  "/metalworks-crm/fabricacion",
   "/metalworks-crm/phone-access",
 ];
 

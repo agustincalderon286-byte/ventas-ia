@@ -1,0 +1,1062 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Medidas de fabricación · Chicago Metal Works & Fencing</title>
+<style>
+:root{color-scheme:light;--ink:#17283a;--muted:#4a6073;--line:#cedbe5;--paper:#f4f7fa;--blue:#123d62;--accent:#c55e23}
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:var(--paper);color:var(--ink);font:16px system-ui,sans-serif}header{background:#102942;color:#fff;padding:28px max(20px,calc((100% - 1150px) / 2)) 30px;border-bottom:4px solid #e48f4f}header small{letter-spacing:.08em;color:#c6dbeb}h1{margin:.35rem 0 0;font-size:clamp(1.8rem,5vw,2.65rem);line-height:1.12}
+main{max-width:1190px;margin:auto;padding:24px 20px 45px}.layout{display:grid;grid-template-columns: minmax(300px,.95fr) minmax(0,1.05fr);gap:18px;align-items:start}
+section{background:white;border:1px solid var(--line);border-radius:13px;padding:19px}h2{font-size:1.18rem;margin:0 0 .8rem}p{margin:.55rem 0;line-height:1.45}.subtle,small{color:var(--muted)}.fields{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:15px 0}
+label{display:block;font-size:.91rem;font-weight:650}input,select,textarea{width:100%;padding:9px 10px;background:#fcfdff;border:1px solid #a2b6c7;border-radius:6px;margin-top:5px;font:inherit;color:inherit}input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible{outline:3px solid #cf732f;outline-offset:2px} textarea{resize:vertical}
+.actions{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}button{background:var(--blue);border:1px solid var(--blue);color:white;padding:9px 13px;font:inherit;font-weight:600;border-radius:7px;cursor:pointer}button.secondary{background:#fff;color:var(--blue)}button:disabled{opacity:.52;cursor:default}.banner{background:#fff2e6;border-left:4px solid var(--accent);padding:9px 12px;color:#793c18;margin:0 0 16px;border-radius:4px}canvas{display:block;width:100%;height:auto;background:#eef5fb;border-radius:7px;border:1px solid var(--line)}dl{display:grid;grid-template-columns:1fr auto;gap:8px 12px;margin:13px 0}dd{margin:0;font-weight:720;text-align:right}dt{color:var(--muted)}ul{padding-left:1.25rem}li{margin:5px 0}#photoList figure{margin:10px 0;display:flex;flex-wrap:wrap;gap:8px;align-items:center}#photoList img{width:72px;height:60px;object-fit:cover;border-radius:5px}#photoList figcaption{overflow-wrap:anywhere;flex:1;min-width:100px}#photoList button{font-size:.8rem}hr{border:0;border-top:1px solid var(--line);margin:18px 0}#status{min-height:1.2em;color:#783c19}.file-picker{margin:10px 0}footer{margin-top:14px;color:var(--muted);font-size:.9rem}
+.workshop{margin-top:18px}.table-scroll{overflow:auto;max-height:28rem;border:1px solid var(--line);border-radius:6px;margin:8px 0 18px}table{border-collapse:collapse;width:100%;font-size:.93rem;text-align:left}th,td{padding:8px 11px;border-bottom:1px solid var(--line);vertical-align:top}th{background:#eef5fb;position:sticky;top:0}h3{font-size:1rem;margin:1.15rem 0 .45rem}summary{cursor:pointer;font-weight:650}
+body{background:#e6edf3}.shell{max-width:1140px;margin:0 auto;background:var(--paper);min-height:100vh}.shell.phone-mode{max-width:428px}header{padding:22px 22px 23px}header small{font-size:.7rem;font-weight:720}header h1{font-size:clamp(1.5rem,5vw,2.1rem)}main{padding:18px 18px 36px}.layout{display:block}.capture{max-width:650px;margin:auto}.capture h2{margin-bottom:10px}.segmented{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:0 0 15px;padding:4px;background:#eaf0f5;border-radius:9px}.segmented button{padding:9px 4px;min-height:44px;border-color:transparent;background:transparent;color:var(--blue);font-size:.84rem}.segmented button[aria-pressed=true]{background:#123d62;color:#fff;box-shadow:0 2px 4px #123d6226}.capture-head{display:flex;align-items:baseline;justify-content:space-between;gap:6px}.capture-head button{padding:5px 9px;font-size:.8rem;min-height:36px}.drawing-header{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:13px 0 6px}.drawing-header h3{font-size:.96rem;margin:0}.drawing-header small{font-size:.77rem;text-align:right}.drawing-frame{position:relative;aspect-ratio:420/348;background-color:#f2f7fc;background-image:linear-gradient(#dae6f0 1px,transparent 1px),linear-gradient(90deg,#dae6f0 1px,transparent 1px);background-size:18px 18px;border:1px solid #bacfdf;border-radius:13px;isolation:isolate}.drawing-frame canvas{position:absolute;inset:0;width:100%;height:100%;background:transparent;border:0}.points{position:absolute;inset:0;pointer-events:none}.measure-point{position:absolute;transform:translate(-50%,-50%);pointer-events:auto;min-width:64px;min-height:44px;padding:4px 7px;line-height:1.1;border:1px solid #9db4c7;background:#fff;color:#153c61;box-shadow:0 2px 4px #113a5522;border-radius:8px;font-size:clamp(.66rem,2.8vw,.87rem);white-space:nowrap}.measure-point span{display:block}.measure-point .point-value{font-weight:780;margin-top:3px}.measure-point[data-filled=false] .point-value{color:#864213}.measure-point[aria-pressed=true]{border-color:#a94f1c;background:#fef1e4;outline:2px solid #bf632c}.dimension-editor{border:1px solid #b4c9da;border-left:4px solid #bf632c;background:#f5f9fd;border-radius:8px;margin-top:12px;padding:11px;display:grid;grid-template-columns:1fr auto;gap:7px 10px;align-items:end}.dimension-editor input{min-height:44px;font-size:16px}.dimension-editor button{min-height:44px}.dimension-editor p{grid-column:1/-1;font-size:.86rem;margin:0}.subviews{display:flex;gap:6px;flex-wrap:wrap}.subviews button{min-height:40px;font-size:.84rem;padding:7px 9px;color:#123d62;background:white;border-color:#b2c6d6}.subviews button[aria-pressed=true]{background:#dfeaf5;border-color:#54789b}.capture-notes{margin:12px 0;font-size:.85rem}.capture details,.workshop details.settings{margin-top:13px;border-top:1px solid var(--line);padding-top:10px}.capture details>*+*{margin-top:10px}.capture .actions{margin:10px 0}.capture #results p{font-size:.9rem}.settings .fields{margin-top:10px}.shell.phone-mode .fields{grid-template-columns:1fr}
+.phone-mode main{padding:12px 9px 32px}.phone-mode section{padding:12px}.phone-mode .dimension-editor button{padding:8px}.phone-mode .drawing-header{margin-top:10px}.phone-mode .capture h2{font-size:1.08rem}
+@media(max-width:600px){main{padding:12px 9px 32px}section{padding:12px}.fields{grid-template-columns:1fr}.capture-head #phoneMode{display:none}.dimension-editor button{padding:8px}.drawing-header{margin-top:10px}.capture h2{font-size:1.08rem}}
+.return-nav{display:flex;gap:16px;flex-wrap:wrap;margin-bottom:10px}.return-nav a{display:inline-flex;align-items:center;min-height:44px;color:#fff;font-size:.88rem;text-underline-offset:3px}.subviews button,.capture-head #phoneMode{min-height:44px}#status:empty{display:none}canvas{max-width:100%}
+</style>
+</head>
+<body>
+<div id="shell" class="shell">
+<header><nav class="return-nav" aria-label="Volver al CRM"><a href="/metalworks-crm/">CRM de Chicago</a><a href="/metalworks-crm/operator/">Operador móvil</a></nav><small>CHICAGO METAL WORKS &amp; FENCING</small><h1>Medidas de fabricación</h1></header>
+<main>
+<div class="layout">
+<section class="capture" aria-labelledby="capture">
+<div class="capture-head"><h2 id="capture">¿Qué vas a fabricar?</h2><button id="phoneMode" class="secondary" type="button" aria-pressed="false">Vista de teléfono</button></div>
+<div class="segmented" role="group" aria-label="Pieza a fabricar">
+<button id="chooseStair" type="button" aria-pressed="true">Pasamanos</button>
+<button id="choosePanel" type="button" aria-pressed="false">Panel</button>
+<button id="chooseGate" type="button" aria-pressed="false">Portón</button>
+</div>
+<select id="type" aria-label="Tipo de pieza" hidden><option value="stair">Pasamanos recto de escalera</option><option value="gate">Portón batiente de una hoja</option><option value="panel">Panel de cerca nivelado</option></select>
+<div class="subviews" id="diagramViews" role="group" aria-label="Parte de la pieza"></div>
+<div class="drawing-header"><h3 id="preview">Cotas del pasamanos</h3><small>Esquema sin escala</small></div>
+<div class="drawing-frame">
+<canvas id="drawing" width="840" height="696" role="img" aria-label="Croquis con puntos de medición"></canvas>
+<div id="points" class="points"></div>
+</div>
+<p id="tapHint" class="capture-notes subtle">Toca una medida del dibujo para capturarla.</p>
+<form id="dimensionForm" class="dimension-editor" hidden>
+<label id="dimensionLabel" for="dimensionValue">Medida</label>
+<p id="dimensionHelp" class="subtle"></p>
+<input id="dimensionValue" type="text" maxlength="32" autocomplete="off" placeholder="Ej. 37 1/2" aria-labelledby="dimensionLabel" aria-describedby="dimensionHelp dimensionError">
+<button type="submit">Guardar cota</button>
+<p id="dimensionError" role="alert"></p>
+</form>
+<label id="basisRow" hidden>Referencia del ancho del portón<select id="basis"><option value="faces">Entre caras interiores de postes</option><option value="centers">Entre centros de postes</option></select></label>
+<div class="actions"><button id="sample" class="secondary" type="button">Cargar ejemplo</button><button id="clearExample" class="secondary" type="button">Empezar en blanco</button></div>
+<div id="fields" hidden></div>
+<p id="exampleNotes" class="capture-notes subtle" hidden>Ejemplo con cinco subidas de 7″, cuatro huellas de 11″ y un descanso de 48″ hasta la pared. El poste delantero queda a 4″ de la nariz, medidos hasta la cara del tubo. El poste trasero queda a 8″ de la pared y el extremo del pasamanos a 6″. Son medidas de ejemplo para el dibujo.</p>
+<p id="cadCaseLink" class="capture-notes"><a href="caso-cad/Vista-del-barandal.html">Ver el modelo de revisión con uniones y despiece</a></p>
+<p id="guidance" class="capture-notes subtle"></p>
+<div id="results" aria-live="polite"></div>
+<details>
+<summary>Ficha, fotos y archivos</summary>
+<div class="fields">
+<label>Referencia del trabajo<input id="job" maxlength="120" placeholder="Ej. Visita 001"></label>
+<label>Municipio<input id="municipality" maxlength="120" placeholder="Ej. Chicago"></label>
+</div>
+<label>Perfiles y espesor de pared<textarea id="materials" rows="2" maxlength="4000" placeholder="Indica tamaño exterior real y espesor de pared por pieza. Ej. marco: tubo cuadrado 1 1/2″ × 1 1/2″, pared 0.120″."></textarea></label>
+<label>Notas de campo<textarea id="notes" rows="3" maxlength="4000" placeholder="Anclaje existente, obstáculos, herrajes, acabado o detalles por verificar."></textarea></label>
+<div class="file-picker"><label>Fotos de referencia<input id="photos" type="file" accept="image/jpeg,image/png,image/webp" multiple></label><small>JPG, PNG o WebP. Hasta 5 fotos, 5 MB por foto.</small></div>
+<div id="photoList"></div>
+<div class="actions"><button id="save">Guardar ficha</button><button id="load" class="secondary">Abrir ficha</button><button id="csv" class="secondary" disabled>CSV para FreeCAD</button></div>
+<input id="loadFile" type="file" accept=".json,application/json" hidden>
+</details>
+<p id="status" role="status"></p>
+<details><summary>Antes de liberar al taller</summary>
+<ul id="review" class="subtle"></ul>
+</details>
+</section>
+</div>
+<section class="workshop" aria-labelledby="shopTitle">
+<h2 id="shopTitle">Corte, compra y marcas de barrotes</h2>
+<details class="settings" id="shopSettings">
+<summary>Configurar perfiles, postes y barras</summary>
+<p class="subtle">Introduce los perfiles y largos que ofrece tu proveedor. Se acepta 36, 3′ o 3′ 2 3/8″.</p>
+<div class="fields">
+<label id="stairModeRow" hidden>Conjunto de escalera<select id="stairMode"><option value="rail">Solo pasamanos recto</option><option value="guard">Barandal inclinado con barrotes verticales</option></select></label>
+<label>Postes del trabajo<select id="postMode"><option value="none">Usar postes existentes o sin postes</option><option value="new">Incluir dos postes nuevos</option></select></label>
+</div>
+<div class="fields" id="shopFields"></div>
+</details>
+<div id="shopResults" aria-live="polite"></div>
+<div class="actions"><button id="shopCsv" type="button" disabled>Descargar corte, compra y marcas (CSV)</button></div>
+</section>
+<footer>Guardar ficha descarga las medidas, fotos y notas de esta captura en un archivo JSON. Puedes abrirlo de nuevo desde aquí. Para fabricar, revisa el despiece con el plano aprobado.</footer>
+</main>
+</div>
+<script>
+'use strict';
+const get = id => document.getElementById(id);
+const templates = {
+  stair: {
+    title: 'Barandal de escalera y descanso',
+    help: 'Mide el avance y la subida desde la primera nariz hasta la nariz del descanso. En Descanso y Arranque puedes capturar la posición de los postes y los extremos del riel.',
+    fields: [['run','Avance horizontal'],['rise','Subida vertical del tramo inclinado'],['height','Altura vertical prevista del pasamanos'],
+      ['landing','Largo horizontal directo (fichas anteriores)'],['steps','Número de subidas'],
+      ['landingDepth','Fondo del descanso: nariz a pared'],['wallRail','Extremo del riel superior a pared'],
+      ['topPostSetback','Nariz a cara del poste delantero'],['wallPostGap','Pared a cara del poste trasero'],
+      ['bottomExtension','Extensión inclinada inferior en proyección horizontal'],['bottomPostSetback','Primera nariz a cara del poste inferior']],
+    sample: ['44','28','36','','5','48','6','4','8','11','6'],
+    review: ['Confirmar que el tramo y sus escalones siguen una misma pendiente.', 'Definir retornos, extensiones, soportes y material de anclaje.', 'Verificar si además se requiere un barandal de protección.']
+  },
+  gate: {
+    title: 'Portón batiente de una hoja',
+    help: 'Mide entre las caras de ambos postes. Anota hueco arriba, al centro y abajo. Usa las holguras de los herrajes elegidos.',
+    fields: [['top','Hueco arriba'],['middle','Hueco al centro'],['bottom','Hueco abajo'],['hinge','Holgura de bisagra'],['latch','Holgura de cierre'],['height','Altura exterior de hoja'],['ground','Holgura prevista al piso']],
+    sample: ['43 1/4','43','42 7/8','5/8','3/8','48','2'],
+    review: ['Revisar plomo, diagonales, eje y sentido de giro desde el lado acordado.', 'Comprobar holgura en todo el giro y dimensiones con la ficha de los herrajes.', 'Validar marco, peso, poste y anclaje con el diseño aprobado.']
+  },
+  panel: {
+    title: 'Panel de cerca nivelado',
+    help: 'Mide la luz libre entre postes. Indica el ancho real del barrote de frente y cuánto espacio debe quedar como máximo entre barras y en los extremos.',
+    fields: [['opening','Luz libre entre postes'],['left','Holgura izquierda'],['right','Holgura derecha'],['height','Altura exterior del panel'],['frame','Ancho frontal del montante lateral'],['bar','Ancho frontal del barrote'],['maxGap','Luz libre máxima de diseño']],
+    sample: ['71 1/2','1/4','1/4','48','1 1/2','3/4','2 3/8'],
+    review: ['Verificar el hueco arriba y abajo, el desnivel del terreno y el tipo de conexión.', 'Confirmar la luz libre de diseño según el uso. El ejemplo solo distribuye barrotes verticales.', 'Comprobar perfiles, espesor, postes, placas y anclajes en el plano del taller.']
+  }
+};
+const state = { type: 'stair', basis:'faces', result: null, photos: [], drafts: {}, shop:{}, lists:null, stairExample:false };
+
+function currentFields() {
+  const fields=templates[state.type].fields;
+  if(state.type!=='gate'||state.basis!=='centers') return fields;
+  return [
+    ['top','Entre centros arriba'],['middle','Entre centros al centro'],['bottom','Entre centros abajo'],
+    ['leftPost','Ancho exterior de poste izquierdo'],['rightPost','Ancho exterior de poste derecho'],
+    ...fields.slice(3)
+  ];
+}
+
+function parseInches(raw) {
+  const value = raw.trim().replace(/″$|"$/g,'').trim();
+  const feet = /^(\d+)\s*(?:['′]|ft)\s*(.*)$/i.exec(value);
+  if (feet) {
+    const inches = feet[2] && !/['′]|ft/i.test(feet[2]) ? parseInches(feet[2]) : feet[2] ? NaN : 0;
+    return inches >= 0 && inches < 12 ? Number(feet[1])*12 + inches : NaN;
+  }
+  if (/^\d+(?:[.,]\d+)?$/.test(value)) return Number(value.replace(',','.'));
+  const fraction = /^(?:(\d+)[ -]+)?(\d+)\/(\d+)$/.exec(value);
+  if (!fraction || Number(fraction[3]) === 0 || (fraction[1] && Number(fraction[2]) >= Number(fraction[3]))) return NaN;
+  return Number(fraction[1] || 0) + Number(fraction[2]) / Number(fraction[3]);
+}
+
+function calculate(type, m) {
+  if (type === 'stair') {
+    const slopeLength=Math.hypot(m.run,m.rise);
+    const geometry={slopeLength,angle:Math.atan2(m.rise,m.run)*180/Math.PI};
+    const lowerLength=(m.bottomExtension??0)*slopeLength/m.run;
+    if(lowerLength>0) geometry.bottomSlopeLength=lowerLength;
+    if(m.landingDepth!=null&&m.wallRail!=null&&m.wallRail>=m.landingDepth){
+      throw new Error('El espacio a la pared debe ser menor que el fondo del descanso.');
+    }
+    const upperLength=m.landingDepth!=null ? (m.wallRail==null?null:m.landingDepth-m.wallRail) : (m.landing??0);
+    if(upperLength>0) geometry.landingLength=upperLength;
+    if(upperLength!=null&&(upperLength>0||lowerLength>0)) geometry.totalRoute=slopeLength+lowerLength+upperLength;
+    return geometry;
+  }
+  if (type === 'gate') {
+    const postOffset=((m.leftPost ?? 0)+(m.rightPost ?? 0))/2;
+    const opening = Math.min(m.top,m.middle,m.bottom)-postOffset;
+    const leafWidth = opening - m.hinge - m.latch;
+    if (leafWidth <= 0) throw new Error('Las holguras laterales deben ser menores que el hueco más estrecho.');
+    return { opening, leafWidth, openingVariation: Math.max(m.top,m.middle,m.bottom)-Math.min(m.top,m.middle,m.bottom) };
+  }
+  const panelWidth = m.opening - m.left - m.right;
+  const infillWidth = panelWidth - 2*m.frame;
+  if (infillWidth <= 0) throw new Error('Deja espacio interior entre los dos montantes del panel.');
+  const {count:barCount,gap:actualGap} = spacing(infillWidth,m.bar,m.maxGap);
+  return { panelWidth, infillWidth, barCount, actualGap };
+}
+
+const outputs = {
+  slopeLength:['Longitud del tramo inclinado','in'],angle:['Ángulo con la horizontal','deg'],
+  landingLength:['Riel superior horizontal hasta su extremo','in'],
+  bottomSlopeLength:['Extensión inclinada por debajo de la primera nariz','in'],
+  totalRoute:['Recorrido del riel superior sin retornos','in'],
+  opening:['Hueco limitante','in'],leafWidth:['Ancho preliminar de hoja','in'],openingVariation:['Variación entre las tres medidas','in'],
+  panelWidth:['Ancho exterior del panel','in'],infillWidth:['Ancho interior del panel','in'],
+  barCount:['Cantidad de barrotes','qty'],actualGap:['Luz libre entre barrotes y extremos','in']
+};
+const display = (v, u) => u === 'qty' ? String(v) : u === 'deg' ? v.toFixed(2)+'°' : v.toFixed(3)+'″';
+const fieldId = k => 'measure-'+k;
+const optionalStairMeasures=new Set(['landing','steps','landingDepth','wallRail','topPostSetback','wallPostGap','bottomExtension','bottomPostSetback']);
+function element(tag, value) {
+  const el = document.createElement(tag);
+  el.textContent = value;
+  return el;
+}
+function renderFields(values = {}) {
+  const template = templates[state.type];
+  get('basisRow').hidden=state.type!=='gate';
+  get('guidance').textContent = state.type==='gate'&&state.basis==='centers'
+    ? 'Para postes rectos con caras paralelas, indica el ancho exterior de cada poste en dirección al hueco. Se resta medio ancho de cada poste.'
+    : template.help;
+  const fields = get('fields');
+  fields.replaceChildren();
+  for (const [key,label] of currentFields()) {
+    const wrapper = element('label',label);
+    const input = document.createElement('input');
+    input.id = fieldId(key);
+    input.placeholder = 'Pulgadas';
+    input.autocomplete = 'off';
+    input.maxLength = 32;
+    input.value = typeof values[key] === 'string' ? values[key] : '';
+    wrapper.append(input);
+    fields.append(wrapper);
+  }
+  get('review').replaceChildren(...template.review.map(t => element('li',t)));
+  refresh();
+}
+function writtenMeasures() {
+  return Object.fromEntries(currentFields().map(([key]) => [key,get(fieldId(key)).value]));
+}
+function refresh() {
+  const m = {};
+  const missing = [];
+  for (const [key,label] of currentFields()) {
+    const raw=get(fieldId(key)).value;
+    if(optionalStairMeasures.has(key)&&!raw.trim()) continue;
+    const value=readDimension(key,raw);
+    if (!validMeasure(key,value)) missing.push(label);
+    m[key] = value;
+  }
+  const result = get('results');
+  result.replaceChildren();
+  state.result = null;
+  if (missing.length) {
+    result.append(element('p',missing.length===1?'Falta una medida del croquis.':'Faltan '+missing.length+' medidas del croquis.'));
+  } else {
+    try {
+      const calculated = calculate(state.type,m);
+      state.result = { m, calculated };
+      const list = document.createElement('dl');
+      for (const [key,value] of Object.entries(calculated)) {
+        const [label,unit] = outputs[key];
+        list.append(element('dt',label),element('dd',display(value,unit)));
+      }
+      result.append(list);
+    } catch (error) {
+      result.append(element('p',error.message));
+    }
+  }
+  get('csv').disabled = !state.result;
+  get('exampleNotes').hidden=state.type!=='stair'||!state.stairExample;
+  get('cadCaseLink').hidden=state.type!=='stair'||!state.stairExample;
+  syncPointValues();
+  updateWorkshop();
+}
+const diagramViews = {
+  stair:[['main','Escalera'],['landing','Descanso'],['start','Arranque'],['posts','Postes']],
+  gate:[['main','Hueco'],['detail','Herrajes'],['posts','Postes']],
+  panel:[['main','Panel'],['detail','Barrotes'],['posts','Postes']]
+};
+const pieceNames={stair:'pasamanos',gate:'portón',panel:'panel'};
+const pieceButtons={stair:'chooseStair',gate:'chooseGate',panel:'choosePanel'};
+let diagramView='main';
+let activeDimension=null;
+
+function diagramPoints() {
+  if(diagramView==='posts'){
+    return state.shop.postMode==='new'?[
+      ['leftAbove','Sobre piso izq.',100,122,'shop'],['rightAbove','Sobre piso der.',320,122,'shop'],
+      ['leftBelow','Enterrado izq.',100,279,'shop'],['rightBelow','Enterrado der.',320,279,'shop']
+    ]:[];
+  }
+  if(state.type==='stair'){
+    if(diagramView==='landing') return [
+      ['landingDepth','Fondo total',200,33],['wallRail','Riel a pared',327,79],
+      ['topPostSetback','Nariz a poste',100,285],['wallPostGap','Poste a pared',329,285],
+      ['landingInfill','Luz interior',205,198,'shop'],['landingPicketHeight','Luz vertical',230,113,'shop']
+    ];
+    if(diagramView==='start') return [
+      ['bottomExtension','Extensión',83,88],['bottomPostSetback','Nariz a poste',286,313],
+      ['picketHeight','Entre rieles',332,122,'shop']
+    ];
+    return [['run','Avance',161,327],['rise','Subida',330,216],
+      ['height','Altura',90,93],['steps','Subidas',326,300]];
+  }
+  if(state.type==='gate') {
+    return diagramView==='detail'?[
+      ['hinge','Bisagra',93,139],['latch','Cierre',324,139],['ground','Al piso',210,276],
+      ...(state.basis==='centers'?[['leftPost','Poste izq.',89,51],['rightPost','Poste der.',330,51]]:[])
+    ]:[
+      ['top','Arriba',210,84],['middle','Centro',210,155],['bottom','Abajo',210,228],['height','Altura',365,187]
+    ];
+  }
+  return diagramView==='detail'?[
+    ['frame','Montante',84,53],['bar','Barrote',198,53],['maxGap','Luz máx.',312,53]
+  ]:[
+    ['opening','Entre postes',210,48],['height','Altura',363,152],
+    ['left','Holgura izq.',85,278],['right','Holgura der.',332,278]
+  ];
+}
+
+const pointHints={
+  run:'Mide horizontalmente entre las mismas dos narices de escalón.',
+  rise:'Mide el cambio de nivel entre esas dos narices.',
+  landing:'Mide en horizontal desde el cambio de pendiente hasta el final previsto del pasamanos. Escribe 0 si termina al llegar al descanso.',
+  landingDepth:'Mide desde la nariz del descanso hasta la pared de frente, en la dirección del riel.',
+  wallRail:'Mide desde esa pared hasta el extremo horizontal del riel. La separación lateral de agarre es otra cota.',
+  topPostSetback:'Mide desde la nariz hasta la cara más cercana del poste delantero. Verifica por separado la placa y los anclajes.',
+  wallPostGap:'Mide desde la pared de frente hasta la cara más cercana del poste trasero.',
+  bottomExtension:'Mide horizontalmente desde la primera nariz hacia el piso inferior. El riel en esa longitud continúa en pendiente.',
+  bottomPostSetback:'Mide desde la primera nariz hacia el piso inferior hasta la cara más cercana del poste de arranque.',
+  landingInfill:'Mide entre las caras interiores de los dos postes del descanso.',
+  landingPicketHeight:'Mide el hueco vertical entre la cara inferior del riel superior y la cara superior del riel inferior en el descanso.',
+  picketHeight:'Mide el hueco en vertical entre la cara inferior del riel superior y la cara superior del riel inferior inclinado.',
+  steps:'Cuenta las subidas desde el piso inferior hasta el descanso. Este número se usa en el dibujo.',
+  height:'Mide en vertical.',
+  top:'Mide el ancho cerca de la parte superior.',
+  middle:'Mide el ancho a media altura.',
+  bottom:'Mide el ancho cerca de la parte inferior.',
+  hinge:'Espacio lateral que requiere la bisagra elegida.',
+  latch:'Espacio lateral para el cierre elegido.',
+  ground:'Distancia vertical entre la hoja y el piso.',
+  leftPost:'Ancho exterior del poste en dirección al hueco.',
+  rightPost:'Ancho exterior del poste en dirección al hueco.',
+  opening:'Mide de cara interior a cara interior de los postes.',
+  left:'De la cara interior del poste izquierdo al panel.',
+  right:'Del panel a la cara interior del poste derecho.',
+  frame:'Ancho del montante lateral visto de frente.',
+  bar:'Ancho del barrote visto de frente.',
+  maxGap:'Espacio libre máximo indicado para este trabajo.',
+  leftAbove:'Mide desde el piso terminado hasta arriba del poste.',
+  rightAbove:'Mide desde el piso terminado hasta arriba del poste.',
+  leftBelow:'Ingresa el tramo enterrado previsto en el plano.',
+  rightBelow:'Ingresa el tramo enterrado previsto en el plano.'
+};
+const zeroMeasures=new Set(['hinge','latch','ground','left','right','leftBelow','rightBelow','landing','wallRail','bottomExtension']);
+function readDimension(key,raw) {
+  if(key==='steps') return /^\d+$/.test(raw.trim())?Number(raw.trim()):NaN;
+  return parseInches(raw);
+}
+function validMeasure(key,value) {
+  if(key==='steps') return Number.isInteger(value)&&value>=2&&value<=30;
+  return Number.isFinite(value)&&value<=12000&&(value>0||value===0&&zeroMeasures.has(key));
+}
+function dimensionInput(point) {
+  const [key,,,,scope]=point;
+  return get(scope==='shop'?'shop-'+key:fieldId(key));
+}
+function closeDimension() {
+  activeDimension=null;
+  get('dimensionForm').hidden=true;
+  get('dimensionError').textContent='';
+}
+function selectDimension(point) {
+  const input=dimensionInput(point);
+  if(!input) return;
+  activeDimension=point;
+  const [key,caption,,,scope]=point;
+  get('dimensionLabel').textContent=scope==='shop'?caption:currentFields().find(([field])=>field===key)[1];
+  const basis=state.type==='gate'&&['top','middle','bottom'].includes(key)
+    ? (state.basis==='centers'?' Entre los centros de los postes.':' Entre las caras interiores.'):'';
+  get('dimensionHelp').textContent=pointHints[key]+basis;
+  get('dimensionValue').placeholder=key==='steps'?'Ej. 5':'Ej. 37 1/2';
+  get('dimensionValue').inputMode=key==='steps'?'numeric':'text';
+  get('dimensionValue').value=input.value;
+  get('dimensionError').textContent='';
+  get('dimensionForm').hidden=false;
+  syncPointValues();
+  get('dimensionValue').focus();
+  get('dimensionValue').select();
+}
+function syncPointValues() {
+  for(const point of diagramPoints()){
+    const button=get('point-'+point[0]);
+    const input=dimensionInput(point);
+    if(!button||!input) continue;
+    const value=readDimension(point[0],input.value);
+    const filled=validMeasure(point[0],value);
+    const caption=filled?(point[0]==='steps'?String(value):shopLength(value)):'Añadir';
+    get('point-value-'+point[0]).textContent=caption;
+    button.setAttribute('data-filled',String(filled));
+    button.setAttribute('aria-pressed',String(activeDimension?.[0]===point[0]));
+    button.setAttribute('aria-label',point[1]+', '+caption);
+  }
+}
+function renderDiagramControls() {
+  if(!diagramViews[state.type].some(([key])=>key===diagramView)) diagramView='main';
+  for(const [key,id] of Object.entries(pieceButtons)){
+    get(id).setAttribute('aria-pressed',String(key===state.type));
+  }
+  const tabs=diagramViews[state.type].map(([key,label])=>{
+    const button=element('button',label);
+    button.type='button';
+    button.setAttribute('aria-pressed',String(key===diagramView));
+    button.addEventListener('click',()=>{
+      if(key===diagramView) return;
+      closeDimension();
+      diagramView=key;
+      renderDiagramControls();
+      draw();
+      get('diagramViews').children[diagramViews[state.type].findIndex(([id])=>id===key)].focus();
+    });
+    return button;
+  });
+  get('diagramViews').replaceChildren(...tabs);
+  get('preview').textContent=diagramView==='posts'?'Cotas de los postes':
+    diagramView==='landing'?'Postes y pared del descanso':
+    diagramView==='start'?'Extensión y poste de arranque':
+    diagramView==='detail'?(state.type==='gate'?'Holguras del portón':'Ancho y separación de barrotes'):
+    state.type==='stair'?'Escalera y descanso':'Cotas del '+pieceNames[state.type];
+  get('basisRow').hidden=state.type!=='gate'||diagramView!=='main';
+  get('guidance').hidden=diagramView==='posts';
+  get('tapHint').textContent=diagramView==='posts'&&state.shop.postMode!=='new'
+    ?'Puedes incluir dos postes nuevos en esta ficha.':'Toca una medida del dibujo para capturarla.';
+  get('points').replaceChildren();
+  if(diagramView==='posts'&&state.shop.postMode!=='new'){
+    const button=element('button','Añadir postes');
+    button.type='button';button.className='measure-point';
+    button.style.left='50%';button.style.top='50%';
+    button.addEventListener('click',()=>{
+      state.shop.postMode='new';
+      renderWorkshop();
+      get('point-leftAbove').focus();
+    });
+    get('points').append(button);
+  }
+  for(const point of diagramPoints()){
+    const [key,caption,x,y]=point;
+    if(!dimensionInput(point)) continue;
+    const button=element('button',''),value=element('span','Añadir');
+    button.id='point-'+key;value.id='point-value-'+key;
+    button.type='button';button.className='measure-point';value.className='point-value';
+    button.style.left=x/4.2+'%';button.style.top=y/3.48+'%';
+    button.append(element('span',caption),value);
+    button.addEventListener('click',()=>selectDimension(point));
+    get('points').append(button);
+  }
+  syncPointValues();
+}
+function draw() {
+  const ctx=get('drawing').getContext('2d');
+  ctx.setTransform(2,0,0,2,0,0);
+  ctx.clearRect(0,0,420,348);
+  const line=(x,y,xx,yy,color='#264966',thickness=2)=>{
+    ctx.strokeStyle=color;ctx.lineWidth=thickness;ctx.beginPath();
+    ctx.moveTo(x,y);ctx.lineTo(xx,yy);ctx.stroke();
+  };
+  const box=(x,y,w,h,color='#315775',fill='#c4d8e7')=>{
+    ctx.fillStyle=fill;ctx.fillRect(x,y,w,h);
+    ctx.strokeStyle=color;ctx.lineWidth=2;ctx.strokeRect(x,y,w,h);
+  };
+  const dims='#947048',steel='#315775',concrete='#7e98ad';
+  const dimension=(x,y,xx,yy)=>{
+    line(x,y,xx,yy,dims,1.25);
+    const a=Math.atan2(yy-y,xx-x),dx=Math.cos(a)*4,dy=Math.sin(a)*4;
+    line(x-dy-dx,y+dx-dy,x+dy+dx,y-dx+dy,dims,1.25);
+    line(xx-dy-dx,yy+dx-dy,xx+dy+dx,yy-dx+dy,dims,1.25);
+  };
+  const bars=(x,y,w,h)=>{
+    const count=Math.min(state.lists?.layout?.count??state.result?.calculated.barCount??8,24);
+    for(let i=1;i<=count;i++){
+      const px=x+i*w/(count+1);
+      line(px,y,px,y+h,'#91aec4',count>15?2:3);
+    }
+  };
+  if(diagramView==='posts'){
+    ctx.fillStyle='#e2eaf0';ctx.fillRect(0,207,420,141);
+    line(32,208,388,208,concrete,2);
+    box(149,54,13,267);box(258,54,13,267);
+    dimension(101,54,101,208);dimension(101,208,101,321);
+    dimension(320,54,320,208);dimension(320,208,320,321);
+    return;
+  }
+  if(state.type==='stair'){
+    const measured=key=>readDimension(key,get(fieldId(key)).value);
+    const finiteOr=(value,fallback)=>Number.isFinite(value)?value:fallback;
+    const m=state.result?.m||{};
+    const landingDepth=m.landingDepth??m.landing??48;
+    const scaleRatio=(value,total)=>Math.max(0,Math.min(1,value/Math.max(1,total)));
+    const frontRatio=scaleRatio(m.topPostSetback??4,landingDepth);
+    const rearRatio=1-scaleRatio(m.wallPostGap??8,landingDepth);
+    const endRatio=1-scaleRatio(m.wallRail??0,landingDepth);
+    const showUpper=(m.landingDepth??m.landing??0)>0;
+    const guard=state.shop.stairMode==='guard';
+    const post=(x,y,base,w=7)=>{
+      if(base<=y) return;
+      box(x-w/2,y,w,base-y,steel,'#a8c0d2');
+      line(x-7,base,x+7,base,steel,3);
+    };
+    const infill=(left,right,topLeft,topRight,drop,count)=>{
+      if(right<=left) return;
+      line(left,topLeft+drop,right,topRight+drop,steel,4);
+      const shown=Math.min(count??8,24);
+      for(let i=1;i<=shown;i++){
+        const f=i/(shown+1),xx=left+(right-left)*f,yy=topLeft+(topRight-topLeft)*f;
+        line(xx,yy,xx,yy+drop,'#799ab2',2);
+      }
+    };
+    if(diagramView==='landing'){
+      const nose=49,wall=378,base=246,railY=92;
+      const front=nose+(wall-nose)*frontRatio+4,rear=nose+(wall-nose)*rearRatio-4;
+      const end=nose+(wall-nose)*endRatio;
+      line(21,base+23,nose,base+23,concrete,3);
+      line(nose,base+23,nose,base,concrete,3);
+      line(nose,base,wall,base,concrete,3);
+      box(wall,51,14,base-51,concrete,'#dce7ee');
+      line(20,railY+18,nose,railY,steel,6);
+      if(showUpper){
+        line(nose,railY,end,railY,steel,6);
+        post(front,railY,base);post(rear,railY,base);
+        if(guard) infill(front+4,rear-4,railY+2,railY+2,122,state.lists?.landingLayout?.count);
+      }
+      dimension(nose,33,wall,33);dimension(end,72,wall,72);
+      dimension(nose,269,front-4,269);dimension(rear+4,269,wall,269);
+      if(guard) dimension(front+4,185,rear-4,185);
+      return;
+    }
+    if(diagramView==='start'){
+      const nose=205,railY=131,tread=46,drop=28;
+      const ext=finiteOr(measured('bottomExtension'),0);
+      const extPx=ext>0?Math.max(30,Math.min(128,ext*9)):0;
+      const end=nose-extPx,endY=railY+extPx*drop/tread;
+      line(24,256,nose,256,concrete,4);line(nose,256,nose,228,concrete,4);
+      for(let i=0;i<3;i++){
+        const xx=nose+i*tread,yy=228-i*drop;
+        line(xx,yy,xx+tread,yy,concrete,4);line(xx+tread,yy,xx+tread,yy-drop,concrete,4);
+      }
+      line(end,endY,nose+3*tread,railY-3*drop,steel,7);
+      const offset=finiteOr(measured('bottomPostSetback'),0);
+      const foot=nose-Math.min(extPx,offset*9)-4;
+      if(offset>0&&extPx>0) post(foot,railY+(nose-foot)*drop/tread,256);
+      if(guard) infill(nose,nose+3*tread,railY,railY-3*drop,66,4);
+      dimension(end,112,nose,112);
+      dimension(foot+4,312,nose,312);
+      line(foot+4,260,foot+4,316,'#b89e80',1);
+      line(nose,258,nose,316,'#b89e80',1);
+      return;
+    }
+    const x=67,y=260,w=166,h=100,wall=382,railHeight=82;
+    const steps=measured('steps');
+    const intervals=(validMeasure('steps',steps)?steps:5)-1;
+    const dx=w/intervals,dy=h/intervals,nose=x+w,topY=y-h-railHeight;
+    const lowerRun=finiteOr(measured('bottomExtension'),0);
+    const lowerPx=Math.min(48,lowerRun*w/Math.max(1,m.run??44));
+    const lowerEnd=x-lowerPx;
+    const lowerTop=y-railHeight+lowerPx*h/w;
+    line(16,y+dy,x,y+dy,concrete,3);
+    line(x,y+dy,x,y,concrete,3);
+    for(let i=0;i<intervals;i++){
+      const sx=x+i*dx,sy=y-i*dy;
+      line(sx,sy,sx+dx,sy,concrete,3);
+      line(sx+dx,sy,sx+dx,sy-dy,concrete,3);
+    }
+    line(nose,y-h,wall,y-h,concrete,3);
+    if(showUpper&&m.landingDepth!=null) box(wall,49,12,y-h-49,concrete,'#dce7ee');
+    line(lowerEnd,lowerTop,nose,topY,steel,7);
+    const bottomPost=finiteOr(measured('bottomPostSetback'),0);
+    if(bottomPost>0&&lowerPx>0){
+      const foot=x-Math.min(lowerPx,bottomPost*w/Math.max(1,m.run??44))-4;
+      post(foot,y-railHeight+(x-foot)*h/w,y+dy);
+    }
+    if(guard) infill(x,nose,y-railHeight,topY,60,state.lists?.layout?.count);
+    if(showUpper){
+      const front=nose+(wall-nose)*frontRatio+4,rear=nose+(wall-nose)*rearRatio-4;
+      const end=nose+(wall-nose)*endRatio;
+      line(nose,topY,end,topY,steel,7);
+      if(m.topPostSetback!=null) post(front,topY,y-h);
+      if(m.wallPostGap!=null) post(rear,topY,y-h);
+      if(guard) infill(front+4,rear-4,topY,topY,60,state.lists?.landingLayout?.count);
+    }
+    dimension(x,327,nose,327);
+    dimension(329,y,329,y-h);
+    line(nose,y-h,329,y-h,'#b89e80',1);line(x,y,329,y,'#b89e80',1);
+    line(x,295,x,329,'#b89e80',1);line(nose,y-h+9,nose,329,'#b89e80',1);
+    const heightReference=y-(99-x)*h/w;
+    dimension(99,heightReference-railHeight,99,heightReference);
+    line(90,115,99,heightReference-railHeight,'#b89e80',1);
+    return;
+  }
+  if(state.type==='panel'&&diagramView==='detail'){
+    box(59,104,303,15);box(59,247,303,15);box(59,119,39,128);
+    for(const x of [143,191,239,287,335]) box(x,119,11,128);
+    dimension(59,81,98,81);dimension(191,81,202,81);dimension(298,81,335,81);
+    line(84,73,84,82,dims,1);line(198,73,198,82,dims,1);line(312,73,312,82,dims,1);
+    return;
+  }
+  if(state.type==='gate'){
+    const metal='#8aaac1';
+    box(57,57,14,223);box(348,57,14,223);
+    box(87,99,245,130,steel,'#d8e6f1');
+    ctx.clearRect(94,106,231,116);bars(94,106,231,116);
+    line(32,280,386,280,concrete,2);
+    for(const y of [111,212]) line(70,y,87,y,metal,6);
+    line(333,166,349,166,metal,5);
+    if(diagramView==='detail') {
+      dimension(70,139,87,139);dimension(332,139,348,139);dimension(211,230,211,280);
+      if(state.basis==='centers'){dimension(57,70,71,70);dimension(348,70,362,70);}
+    } else {
+      const x=state.basis==='centers'?64:71, end=state.basis==='centers'?355:348;
+      for(const y of [84,155,228]) dimension(x,y,end,y);
+      dimension(367,99,367,229);
+    }
+    return;
+  }
+  box(47,69,15,200);box(358,69,15,200);
+  box(74,89,272,152,steel,'#d8e6f1');
+  ctx.clearRect(81,97,258,136);bars(81,97,258,136);
+  line(31,254,389,254,concrete,2);
+  dimension(62,48,358,48);dimension(363,89,363,241);
+  dimension(62,273,74,273);dimension(346,273,358,273);
+}
+
+const photoTypes = new Set(['image/jpeg','image/png','image/webp']);
+const maxPhotoBytes = 5*1024*1024;
+let photosPending = false;
+function renderPhotos() {
+  get('photoList').replaceChildren(...state.photos.map((photo,index)=>{
+    const figure=document.createElement('figure'),img=document.createElement('img');
+    img.src=photo.data;
+    img.alt='Foto de campo '+(index+1);
+    const button=element('button','Quitar');
+    button.type='button';button.className='secondary';
+    button.setAttribute('aria-label','Quitar foto '+(index+1));
+    button.addEventListener('click',()=>{state.photos.splice(index,1);renderPhotos();});
+    figure.append(img,element('figcaption',photo.name),button);
+    return figure;
+  }));
+}
+function download(file,mime,content) {
+  const url=URL.createObjectURL(new Blob([content],{type:mime}));
+  const a=document.createElement('a');
+  a.href=url;a.download=file;
+  document.body.append(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),1500);
+}
+function spacing(width, bar, maxGap) {
+  const count=Math.max(1,Math.ceil((width-maxGap)/(maxGap+bar)-1e-12));
+  const gap=(width-count*bar)/(count+1);
+  if(gap<=0 || gap-maxGap>1e-9 || count>500) {
+    throw new Error('Revisa el hueco, el ancho del barrote y la luz máxima. Con esos datos no sale un reparto válido.');
+  }
+  return {count,gap,pitch:gap+bar,width,bar};
+}
+
+function workshopFields() {
+  const fields=[];
+  const profile=(key,label)=>fields.push([key+'Profile',label+' · perfil y pared','text'],[key+'Stock',label+' · largo útil de barra','optional']);
+  if(state.type==='stair') {
+    profile('rail','Riel');
+    if(state.shop.stairMode==='guard') {
+      fields.push(['clearRun','Luz horizontal de la sección inclinada'],
+        ['picketHeight','Altura libre vertical entre rieles inclinados'],
+        ['railFace','Peralte del riel perpendicular a la pendiente']);
+      fields.push(['landingInfill','Luz interior entre postes del descanso','optional'],
+        ['landingPicketHeight','Altura libre vertical entre rieles del descanso','optional'],
+        ['railCut','Largo final del riel superior inclinado','optional'],
+        ['landingCut','Largo final del riel superior horizontal','optional']);
+    } else {
+      fields.push(['railCut','Largo final del tramo inclinado entre cortes'],
+        ['landingCut','Largo final del tramo de descanso entre cortes','optional']);
+    }
+  } else {
+    profile('rail','Travesaños');
+    profile('stile','Montantes');
+    fields.push(['railFace','Altura frontal de cada travesaño']);
+    if(state.type==='gate') fields.push(['stileFace','Ancho frontal de cada montante']);
+  }
+  if(state.type==='gate'||state.type==='stair'&&state.shop.stairMode==='guard') {
+    fields.push(['picketWidth','Ancho frontal del barrote'],['picketGap','Luz libre máxima de diseño']);
+  }
+  if(state.type!=='stair'||state.shop.stairMode==='guard') profile('picket','Barrotes');
+  if(state.shop.postMode==='new') {
+    profile('post','Postes');
+    fields.push(['leftAbove','Poste izquierdo · sobre el piso'],['leftBelow','Poste izquierdo · tramo enterrado','zero'],
+      ['rightAbove','Poste derecho · sobre el piso'],['rightBelow','Poste derecho · tramo enterrado','zero']);
+  }
+  fields.push(['kerf','Ancho del corte de sierra','zero']);
+  return fields;
+}
+
+function renderWorkshop() {
+  get('stairModeRow').hidden=state.type!=='stair';
+  get('stairMode').value=state.shop.stairMode==='guard'?'guard':'rail';
+  get('postMode').value=state.shop.postMode==='new'?'new':'none';
+  const container=get('shopFields');
+  container.replaceChildren();
+  for(const [key,label,kind] of workshopFields()) {
+    const wrapper=element('label',label);
+    const input=document.createElement('input');
+    input.id='shop-'+key;
+    input.maxLength=kind==='text'?120:32;
+    input.placeholder=kind==='text'?'Ej. HSS 2″ × 2″, pared .120″':kind==='optional'?'Opcional, ej. 20′':'Pulgadas o pies';
+    input.value=typeof state.shop[key]==='string'?state.shop[key].slice(0,input.maxLength):key==='kerf'?'1/8':'';
+    input.addEventListener('input',()=>{
+      state.shop[key]=input.value;
+      syncPointValues();
+      updateWorkshop();
+    });
+    wrapper.append(input);
+    container.append(wrapper);
+  }
+  renderDiagramControls();
+  updateWorkshop();
+}
+
+function measureShop() {
+  const data={};
+  const missing=[];
+  for(const [key,label,kind] of workshopFields()) {
+    const raw=get('shop-'+key).value.trim();
+    if(kind==='text'){
+      data[key]=raw;
+      continue;
+    }
+    if(kind==='optional'&&!raw) continue;
+    const value=parseInches(raw);
+    if(!Number.isFinite(value)||value<0||value===0&&kind!=='zero'||value>12000) missing.push(label);
+    data[key]=value;
+  }
+  if(missing.length) throw new Error('Para completar el despiece, captura: '+missing.join(', ')+'.');
+  return data;
+}
+
+function buildWorkshop(type, m, dims, data, options) {
+  const cuts=[];
+  const cut=(part,key,qty,length,note='A escuadra',blank=length)=>{
+    if(length<=0 || blank<=0) throw new Error('El marco o los rieles dejan una longitud de corte inválida.');
+    cuts.push({part,group:key,qty,length,note,blank,profile:data[key+'Profile'],stock:data[key+'Stock']});
+  };
+  let layout,landingLayout;
+  if(type==='stair') {
+    if(options.stairMode==='guard') {
+      const slope=m.rise/m.run;
+      const angle=dims.angle.toFixed(2)+'° fuera de escuadra en ambos extremos, cortes paralelos.';
+      layout=spacing(data.clearRun,data.picketWidth,data.picketGap);
+      const railLength=data.clearRun*Math.hypot(1,slope);
+      if(dims.landingLength>0) {
+        if(!data.landingInfill||!data.landingPicketHeight) {
+          throw new Error('Completa la luz entre postes y la altura libre entre rieles del descanso.');
+        }
+        landingLayout=spacing(data.landingInfill,data.picketWidth,data.picketGap);
+        cut('Riel inferior inclinado','rail',1,railLength,angle+' Largo sobre una misma arista.',railLength+data.railFace*slope);
+        cut('Riel inferior del descanso','rail',1,data.landingInfill);
+        cut('Barrote del descanso','picket',landingLayout.count,data.landingPicketHeight);
+        if(data.railCut) cut('Riel superior inclinado','rail',1,data.railCut,'Largo final ingresado. Revisar corte en el cambio de pendiente.');
+        if(data.landingCut) cut('Riel superior horizontal','rail',1,data.landingCut,'Largo final ingresado. Revisar unión y retorno.');
+      } else {
+        cut('Riel superior e inferior','rail',2,railLength,angle+' Largo sobre una misma arista.',railLength+data.railFace*slope);
+      }
+      cut('Barrote del tramo inclinado','picket',layout.count,data.picketHeight,angle+' Largo por el eje.',data.picketHeight+data.picketWidth*slope);
+    } else {
+      cut('Tramo inclinado de pasamanos','rail',1,data.railCut,'Largo final ingresado. Confirmar la unión en el plano.');
+      if(dims.landingLength>0) {
+        if(!data.landingCut) throw new Error('Ingresa el largo de corte del descanso cuando hayas definido su unión y terminación.');
+        cut('Tramo horizontal del descanso','rail',1,data.landingCut,'Largo final ingresado. Confirmar la unión en el plano.');
+      }
+    }
+  } else {
+    const exterior=type==='gate'?dims.leafWidth:dims.panelWidth;
+    const stile=type==='gate'?data.stileFace:m.frame;
+    const inner=exterior-2*stile;
+    const bar=type==='gate'?data.picketWidth:m.bar;
+    const maxGap=type==='gate'?data.picketGap:m.maxGap;
+    layout=spacing(inner,bar,maxGap);
+    cut('Montante lateral','stile',2,m.height);
+    cut('Travesaño entre montantes','rail',2,inner);
+    cut('Barrote vertical','picket',layout.count,m.height-2*data.railFace);
+  }
+  if(options.postMode==='new') {
+    cut('Poste izquierdo','post',1,data.leftAbove+data.leftBelow,'Sobre piso '+shopLength(data.leftAbove)+' + enterrado '+shopLength(data.leftBelow));
+    cut('Poste derecho','post',1,data.rightAbove+data.rightBelow,'Sobre piso '+shopLength(data.rightAbove)+' + enterrado '+shopLength(data.rightBelow));
+  }
+  const markRows=section=>section?Array.from({length:section.count},(_,i)=>{
+    const left=section.gap+i*section.pitch;
+    return {number:i+1,left,center:left+section.bar/2,right:left+section.bar};
+  }):[];
+  return {cuts,layout,marks:markRows(layout),landingLayout,landingMarks:markRows(landingLayout),purchase:planPurchase(cuts,data.kerf)};
+}
+
+function planPurchase(cuts,kerf) {
+  const groups=new Map();
+  for(const cut of cuts) {
+    // Keep unidentified profiles separate. Only merge explicitly matching stock specifications.
+    const key=JSON.stringify([cut.profile?cut.profile.toLowerCase():cut.group,Boolean(cut.profile),cut.stock]);
+    if(!groups.has(key)) groups.set(key,{name:cut.profile||'Perfil por definir · '+cut.group,stock:cut.stock,pieces:[],total:0});
+    const group=groups.get(key);
+    for(let i=0;i<cut.qty;i++) group.pieces.push(cut.blank+kerf);
+    group.total+=cut.blank*cut.qty;
+  }
+  return Array.from(groups.values(),group=>{
+    const {stock,pieces}=group;
+    if(!stock) return {...group,count:null,status:'Indica el largo útil de barra'};
+    if(pieces.some(piece=>piece>stock+1e-9)) return {...group,count:null,status:'Se necesita una barra más larga'};
+    const remainders=[];
+    for(const need of pieces.sort((a,b)=>b-a)) {
+      const index=remainders.findIndex(left=>left+1e-9>=need);
+      if(index===-1) remainders.push(stock-need);
+      else remainders[index]-=need;
+    }
+    return {...group,count:remainders.length,status:'Estimación'};
+  });
+}
+
+function shopLength(n) {
+  const unitsPerInch=64;
+  const ticks=Math.round(n*unitsPerInch);
+  if(Math.abs(n-ticks/unitsPerInch)>1e-8) return n.toFixed(4)+'″';
+  const whole=Math.floor(ticks/unitsPerInch);
+  let numerator=ticks%unitsPerInch;
+  if(numerator===0) return whole+'″';
+  let denominator=unitsPerInch;
+  while(numerator%2===0){numerator/=2;denominator/=2;}
+  return (whole?whole+' ':'')+numerator+'/'+denominator+'″';
+}
+
+function shopTable(headers,rows) {
+  const container=element('div','');
+  container.className='table-scroll';
+  container.tabIndex=0;
+  const table=element('table',''),head=element('thead',''),body=element('tbody',''),top=element('tr','');
+  top.append(...headers.map(label=>element('th',label)));
+  head.append(top);
+  for(const row of rows) {
+    const tr=element('tr','');
+    tr.append(...row.map(value=>element('td',value)));
+    body.append(tr);
+  }
+  table.append(head,body);container.append(table);
+  return container;
+}
+
+function updateWorkshop() {
+  const target=get('shopResults');
+  target.replaceChildren();
+  get('shopCsv').disabled=true;
+  state.lists=null;
+  if(!get('shop-'+workshopFields()[0][0]) || !state.result) {draw();return;}
+  try {
+    const data=measureShop();
+    const lists=buildWorkshop(state.type,state.result.m,state.result.calculated,data,state.shop);
+    state.lists=lists;
+    const {cuts,purchase,layout,marks,landingLayout,landingMarks}=lists;
+    target.append(element('h3','Lista preliminar de corte'),
+      shopTable(['Pieza','Perfil','Cant.','Largo por pieza','Referencia del corte'],cuts.map(row=>[
+        row.part,row.profile||'Por definir',String(row.qty),shopLength(row.length),row.note
+      ])),
+      element('h3','Material para comprar'),
+      element('p','Largos útiles después de despuntar. La compra estima barras completas con un corte de sierra por pieza y contempla el largo de bruto de los cortes inclinados.'),
+      shopTable(['Perfil','Piezas','Total de bruto','Barra útil','Barras estimadas'],purchase.map(row=>[
+        row.name,String(row.pieces.length),shopLength(row.total),row.stock?shopLength(row.stock):'—',
+        row.count===null?row.status:String(row.count)
+      ])));
+    const renderMarks=(layout,marks,caption)=>{
+      const marksBox=element('details','');
+      marksBox.open=true;
+      marksBox.append(element('summary','Marcas de los '+layout.count+' barrotes'+caption),
+        element('p','Deja '+shopLength(layout.gap)+' libres al principio y '+shopLength(layout.gap)+' al final. Mide cada marca horizontalmente desde la cara interior izquierda. De centro a centro quedan '+shopLength(layout.pitch)+'.'),
+        shopTable(['Barrote','Cara izquierda','Centro','Cara derecha'],marks.map(mark=>[
+          String(mark.number),shopLength(mark.left),shopLength(mark.center),shopLength(mark.right)
+        ])));
+      target.append(marksBox);
+    };
+    if(layout) renderMarks(layout,marks,landingLayout?' de la escalera':'');
+    if(landingLayout) {
+      renderMarks(landingLayout,landingMarks,' del descanso');
+      if(!data.railCut||!data.landingCut) target.append(element('p','Completa los largos finales del riel superior para incluirlos en corte y compra. El recorrido geométrico está arriba.'));
+    }
+    target.append(element('p','Las alturas enterradas se toman del dato que ingresaste. Revisa herrajes, profundidad, anclajes, tolerancias y acabados con el plano antes de comprar o cortar.'));
+    get('shopCsv').disabled=false;
+  } catch(error) {
+    target.append(element('p',error.message));
+  }
+  draw();
+}
+
+function loadWorkshopSample() {
+  const stock={railStock:'20′',stileStock:'20′',picketStock:'20′',postStock:'24′'};
+  state.shop={...stock,kerf:'1/8',postMode:'new',stairMode:'guard',
+    leftAbove:'54',leftBelow:'3′',rightAbove:'54',rightBelow:'4′',
+    postProfile:'Tubo 2″ × 2″ · pared 0.120″',
+    railProfile:'Tubo 1 1/2″ × 1 1/2″ · pared 0.120″',
+    stileProfile:'Tubo 1 1/2″ × 1 1/2″ · pared 0.120″',
+    picketProfile:'Tubo 3/4″ × 3/4″ · pared 0.065″',
+    railFace:'1 1/2',stileFace:'1 1/2',picketWidth:'3/4',picketGap:'3 3/4',
+    railCut:'60',clearRun:'48',picketHeight:'30'
+  };
+}
+function csvValue(value) {
+  const text=String(value??'');
+  const safe=typeof value==='string'&&/^\s*[=+@-]/.test(text)?"'"+text:text;
+  return '"'+safe.replaceAll('"','""')+'"';
+}
+
+function tell(message) { get('status').textContent=message; }
+function choosePiece(type) {
+  if(type===state.type) return;
+  closeDimension();
+  diagramView='main';
+  state.drafts[state.type]={measures:writtenMeasures(),shop:state.shop,stairExample:state.stairExample};
+  state.type=type;
+  get('type').value=type;
+  const draft=state.drafts[state.type];
+  state.shop=draft?.shop||{};
+  state.stairExample=Boolean(draft?.stairExample);
+  renderFields(draft?.measures);
+  renderWorkshop();
+}
+for(const [type,id] of Object.entries(pieceButtons)) {
+  get(id).addEventListener('click',()=>choosePiece(type));
+}
+get('type').addEventListener('change',()=>choosePiece(get('type').value));
+get('dimensionForm').addEventListener('submit',event=>{
+  event.preventDefault();
+  if(!activeDimension) return;
+  const [key,,,,scope]=activeDimension;
+  const value=get('dimensionValue').value;
+  if(!validMeasure(key,readDimension(key,value))){
+    get('dimensionError').textContent=key==='steps'?'Escribe una cantidad entera de 2 a 30.':'Revisa la medida. Puedes usar 37.5, 37 1/2 o 3′ 1/2″.';
+    get('dimensionValue').focus();
+    return;
+  }
+  dimensionInput(activeDimension).value=value.trim();
+  closeDimension();
+  if(scope==='shop'){
+    state.shop[key]=value.trim();
+    syncPointValues();
+    updateWorkshop();
+  } else {
+    if(state.type==='stair') state.stairExample=false;
+    refresh();
+  }
+  get('point-'+key).focus();
+});
+const mobilePreview=enabled=>{
+  get('shell').classList.toggle('phone-mode',enabled);
+  get('phoneMode').textContent=enabled?'Ampliar vista':'Vista de teléfono';
+  get('phoneMode').setAttribute('aria-pressed',String(enabled));
+};
+get('phoneMode').addEventListener('click',()=>{
+  mobilePreview(!get('shell').classList.contains('phone-mode'));
+});
+get('basis').addEventListener('change',()=>{
+  closeDimension();
+  const previous=writtenMeasures();
+  delete previous.top;delete previous.middle;delete previous.bottom;
+  state.basis=get('basis').value;
+  renderFields(previous);
+  renderDiagramControls();
+  tell('Vuelve a capturar los tres anchos con la referencia seleccionada.');
+});
+get('fields').addEventListener('input',refresh);
+function loadExample(notify) {
+  closeDimension();
+  diagramView='main';
+  const t=templates[state.type];
+  const values=Object.fromEntries(t.fields.map(([key],i)=>[key,t.sample[i]]));
+  if(state.type==='gate'&&state.basis==='centers'){
+    Object.assign(values,{top:'45 1/4',middle:'45',bottom:'44 7/8',leftPost:'2',rightPost:'2'});
+  }
+  loadWorkshopSample();
+  state.stairExample=state.type==='stair';
+  if(state.stairExample) Object.assign(state.shop,{
+    postMode:'none',stairMode:'guard',railCut:'',landingCut:'',
+    clearRun:'44',picketHeight:'28',landingInfill:'32',landingPicketHeight:'28'
+  });
+  renderFields(values);
+  renderWorkshop();
+  if(notify) tell('Ejemplo cargado. Las medidas de esta pieza se sustituyeron por valores de muestra.');
+}
+get('sample').addEventListener('click',()=>loadExample(true));
+get('clearExample').addEventListener('click',()=>{
+  closeDimension();
+  diagramView='main';
+  state.stairExample=false;
+  state.shop={};
+  renderFields();
+  renderWorkshop();
+  tell('Las medidas de esta pieza quedaron en blanco.');
+});
+for(const control of ['postMode','stairMode']) {
+  get(control).addEventListener('change',()=>{
+    state.shop[control]=get(control).value;
+    renderWorkshop();
+  });
+}
+get('shopCsv').addEventListener('click',()=>{
+  if(!state.lists) return;
+  const {cuts,purchase,marks,landingMarks}=state.lists;
+  const number=n=>n==null?'':Number(n.toFixed(8));
+  const rows=[
+    ['Sección','Descripción','Perfil','Cantidad','Largo de corte in','Largo de bruto por pieza in','Total bruto in','Largo barra in','Barras','Marca cara izquierda in','Marca centro in','Marca cara derecha in','Nota'],
+    ...cuts.map(row=>['Corte',row.part,row.profile,row.qty,number(row.length),number(row.blank),'','','','','','',row.note]),
+    ...purchase.map(row=>['Compra','',row.name,row.pieces.length,'','',number(row.total),number(row.stock),row.count??'','','','',row.status]),
+    ...marks.map(row=>['Marcas','Barrote '+row.number,'',1,'','','','','',number(row.left),number(row.center),number(row.right),'Desde la cara interior izquierda en horizontal']),
+    ...landingMarks.map(row=>['Marcas descanso','Barrote '+row.number,'',1,'','','','','',number(row.left),number(row.center),number(row.right),'Desde la cara interior del poste de inicio del descanso'])
+  ];
+  download('taller-'+state.type+'.csv','text/csv;charset=utf-8','\ufeff'+rows.map(row=>row.map(csvValue).join(',')).join('\r\n')+'\r\n');
+  tell('Lista preliminar de taller descargada.');
+});
+get('photos').addEventListener('change',async event=>{
+  if (photosPending) return;
+  const files=Array.from(event.target.files);
+  event.target.value='';
+  if(files.length+state.photos.length>5 || files.some(f=>!photoTypes.has(f.type)||f.size>maxPhotoBytes)){
+    tell('Usa hasta 5 fotos JPG, PNG o WebP de 5 MB o menos cada una.');return;
+  }
+  photosPending=true;get('save').disabled=true;get('load').disabled=true;get('photos').disabled=true;
+  try {
+    const photos=await Promise.all(files.map(file=>new Promise((resolve,reject)=>{
+      const reader=new FileReader();
+      reader.onload=()=>resolve({name:file.name,data:reader.result});
+      reader.onerror=reject;reader.readAsDataURL(file);
+    })));
+    state.photos.push(...photos);renderPhotos();tell('');
+  } catch {tell('Hubo un problema al leer las fotos. Vuelve a seleccionar los archivos.');}
+  finally {photosPending=false;get('save').disabled=false;get('load').disabled=false;get('photos').disabled=false;}
+});
+get('save').addEventListener('click',()=>{
+  download('ficha-fabricacion.json','application/json',JSON.stringify({
+    version:1,type:state.type,job:get('job').value,municipality:get('municipality').value,
+    basis:state.basis,materials:get('materials').value,notes:get('notes').value,
+    measurements:writtenMeasures(),shop:state.shop,photos:state.photos
+  },null,2));
+  tell('Ficha descargada con los datos de esta captura.');
+});
+get('load').addEventListener('click',()=>get('loadFile').click());
+get('loadFile').addEventListener('change',async event=>{
+  const file=event.target.files[0];event.target.value='';
+  if(!file) return;
+  try {
+    if(file.size>38*1024*1024) throw new Error();
+    const saved=JSON.parse(await file.text());
+    if(saved.version!==1 || !Object.hasOwn(templates,saved.type) ||
+      !saved.measurements || !Array.isArray(saved.photos) || saved.photos.length>5) throw new Error();
+    const allowed= /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+    if(saved.photos.some(p=>typeof p?.name!=='string' || typeof p?.data!=='string' ||
+      p.data.length>Math.ceil(maxPhotoBytes/3)*4+40 || !allowed.test(p.data))) throw new Error();
+    closeDimension();diagramView='main';state.stairExample=false;
+    state.drafts={};state.type=saved.type;get('type').value=saved.type;
+    state.shop=saved.shop&&typeof saved.shop==='object'&&!Array.isArray(saved.shop)?saved.shop:{};
+    state.basis=saved.basis==='centers'?'centers':'faces';get('basis').value=state.basis;
+    for(const key of ['job','municipality','materials','notes']){
+      get(key).value=typeof saved[key]==='string'?saved[key].slice(0,get(key).maxLength):'';
+    }
+    state.photos=saved.photos;
+    renderFields(saved.measurements);renderWorkshop();renderPhotos();tell('Ficha abierta.');
+  } catch {tell('El archivo no es una ficha de fabricación válida.');}
+});
+get('csv').addEventListener('click',()=>{
+  if(!state.result) return;
+  const rows=['parameter,source,unit,value,mm'];
+  for(const [k,value] of Object.entries(state.result.m)){
+    const key=state.type==='gate'&&['top','middle','bottom'].includes(k)?state.basis+'_'+k:k;
+    rows.push(k==='steps'?key+',field,qty,'+value+',':key+',field,in,'+value+','+(value*25.4).toFixed(6));
+  }
+  for(const [k,value] of Object.entries(state.result.calculated)){
+    const unit=outputs[k][1];
+    rows.push(k+',calculated,'+unit+','+value.toFixed(8)+','+(unit==='in'?(value*25.4).toFixed(6):''));
+  }
+  download('medidas-'+state.type+'.csv','text/csv',rows.join('\r\n')+'\r\n');
+  tell('CSV descargado para importar como hoja de cálculo en FreeCAD.');
+});
+loadExample(false);
+mobilePreview(location.hash==='#telefono');
+</script>
+</body>
+</html>
