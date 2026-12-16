@@ -33,6 +33,7 @@ import {
   getMetalworksApiKeyModel,
   requestUsesBearerToken,
 } from "./metalworks-crm/api-keys.js";
+import { registerMetalworksEmailFollowups } from "./metalworks-crm/email-followups.js";
 import { registerMetalworksCrmApiRoutes } from "./metalworks-crm/api-routes.js";
 import { registerMetalworksApplicantApiRoutes } from "./metalworks-crm/api-applicants.js";
 import { getMasterContextRevisionModel, registerMasterContextRoutes } from "./metalworks-crm/master-context.js";
@@ -14193,6 +14194,16 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     findApplicantLeadId: (applicant) => findApplicantLeadId({
       mongoose, activities: MetalworksLeadActivity, applicant,
     }),
+  });
+  registerMetalworksEmailFollowups(app, {
+    mongoose,
+    requireAuth,
+    leads: MetalworksLead,
+    appendActivity,
+    normalizeStatus,
+    isCold: isColdAtlasCommercialOutreachLead,
+    parseLocal: parseCrmDatetimeInput,
+    getAllowedEmails,
   });
   registerMetalworksCrmApiRoutes(app, {
     requireAuth,
