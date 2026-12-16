@@ -165,6 +165,20 @@ Quien llama o escribe porque **busca trabajo** (por ejemplo, un soldador que vio
 
 `POST /applicants/{id}/notes` — `{ "text": "..." }`, con `Idempotency-Key`.
 
+### Seguimientos por correo
+
+Usa estos endpoints para clientes y prospectos con una relación existente en el CRM. Todos están debajo de `/api/metalworks-crm/v1/email-followups`. Los envíos salen del correo oficial. Se excluyen bajas, contactos fríos, perdidos y archivados. Para consultar el tipo de relación y el trabajo realizado, lee la ficha del lead. Antes de preparar un correo promocional, confirma que el cliente sea parte del público que pidió el usuario.
+
+1. `GET /email-followups/audience?purpose=past_client` lista destinatarios elegibles. Otros tipos son `estimate_followup` (estimado enviado y aún abierto) y `promotion` (cliente o prospecto con contacto previo). Si la respuesta trae `next`, sigue con `&after=<next>`.
+2. Genera el flyer si te lo piden. `POST /email-followups` guarda el borrador. Usa `Idempotency-Key` para que un reintento devuelva el mismo borrador. Campos: `leadIds` (hasta 100 fichas), `purpose`, `subject`, `message` (texto), `sendAt` (fecha y hora local de Chicago como `2027-01-15T18:00`), `interval` (`null` para un envío, `"monthly"` o cantidad de días entre 1 y 365) y `flyer` opcional (data URL JPG, PNG o WebP de hasta 2 MB). El flyer se guarda como JPG y se envía adjunto. Muestra el asunto, texto, flyer, destinatarios aceptados y excluidos, fecha y frecuencia. Pide aprobación del usuario para ese contenido y público. Para cambiar el borrador, crea uno nuevo y cancela el anterior.
+3. Tras el sí del usuario, envía `POST /email-followups/{id}/approve` con el bloque `confirm`. Comprueba que devuelva `status: "scheduled"`. El CRM conserva la programación y envía cuando vence. Si una ejecución se pierde, el CRM procesa la pendiente y pasa a la siguiente fecha futura. Para recurrencia mensual se conserva el día y la hora de Chicago, con ajuste al último día cuando el mes es más corto.
+4. `GET /email-followups` lista los seguimientos del usuario. `GET /email-followups/{id}` muestra la vista previa y los últimos intentos. `GET /email-followups/{id}/flyer` permite que Muse lea la imagen usando su clave del CRM. `POST /email-followups/{id}/pause` y `POST /email-followups/{id}/cancel` reciben JSON vacío. Un envío en curso puede terminar. Para reanudar una fecha aún futura, presenta la vista previa de nuevo y usa `approve`. Si pasó, crea un borrador con la fecha nueva.
+5. `accepted` significa que Hostinger aceptó el envío. Aparece en el Historial del lead. `skipped` indica que el contacto ya no cumple el filtro. Para estimados se omite el envío si el lead ganó, perdió, se archivó o recibió un SMS nuevo desde el borrador. Un correo respondido que todavía no se haya registrado en el CRM requiere pausar el seguimiento manualmente. `review` requiere verificar el resultado en Enviados antes de programar otro correo. Un intento rechazado o incierto pausa la serie.
+
+Para una prueba interna, manda `purpose: "internal_test"`, asunto, mensaje, fecha futura de Chicago y un flyer. Omite `leadIds` e `interval`. El CRM fija el destinatario a `info@cmwnf.com`. Aprueba con la misma vista previa y verifica el resultado con `GET /email-followups/{id}`. Con `CMWF_FOLLOWUP_TEST_ONLY=true` solo se permite programar y procesar pruebas internas.
+
+El cliente puede darse de baja desde cada correo. La aprobación requiere `CMWF_DOCUMENT_MAIL_TOKEN` y `CMWF_FOLLOWUP_POSTAL_ADDRESS` con el domicilio postal válido del negocio. La aplicación usa el buzón que envía los estimados. El CRM añade el nombre de la empresa, domicilio y enlace de baja a cada mensaje.
+
 ### Estimados y facturas
 Todo documento lleva los datos de la compañía (los pone el CRM) y todos los datos del cliente que el lead tenga: nombre, teléfono, correo y dirección del trabajo. Antes de mandar, guarda en el lead cualquier dato del cliente que la persona te haya dado; nunca lo inventes. Solo hacen falta un correo o un celular de Estados Unidos, el tipo de trabajo, la descripción y el total; lo que falte aparece en `missing`.
 
