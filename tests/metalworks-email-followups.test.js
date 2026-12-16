@@ -20,8 +20,8 @@ test("intervals preserve local wall time when daylight saving starts", () => {
   assert.equal(nextEmailFollowup(anchor, anchor, 1, parse).toISOString(), "2027-03-14T23:00:00.000Z");
 });
 
-test("an email address alone is insufficient and cold, lost and archived leads are excluded", () => {
-  const entry = lead => emailAudienceEntry(lead, "promotion", item => !!item.cold, value => value || "new");
+test("posventa keeps its relationship filters while marketing permits staff-selected contacts", () => {
+  const entry = lead => emailAudienceEntry(lead, "past_client", item => !!item.cold, value => value || "new");
   const lead = { _id: "lead", fullName: "Example", email: "Client@EXAMPLE.COM", status: "new" };
   assert.equal(entry(lead), null);
   const contacted = { ...lead, lastCustomerSmsAt: new Date("2026-01-01") };
@@ -29,6 +29,10 @@ test("an email address alone is insufficient and cold, lost and archived leads a
   for (const status of ["lost", "archived"]) assert.equal(entry({ ...contacted, status }), null);
   assert.equal(entry({ ...contacted, cold: true }), null);
   assert.equal(entry({ ...lead, status: "won" }).email, "client@example.com");
+  const promotion = lead => emailAudienceEntry(lead, "promotion", item => !!item.cold, value => value || "new");
+  assert.equal(promotion({ ...lead, cold: true }).email, "client@example.com");
+  assert.equal(promotion({ ...lead, status: "archived" }).email, "client@example.com");
+  assert.equal(promotion({ ...lead, email: "invalid" }), null);
   assert.equal(emailAudienceEntry({ ...lead, status: "won" }, "estimate_followup", () => false, value => value), null);
 });
 

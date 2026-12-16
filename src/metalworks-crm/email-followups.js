@@ -43,11 +43,14 @@ export function nextEmailFollowup(anchor, after, interval, parseLocal) {
 }
 
 export function emailAudienceEntry(lead, purpose, isCold, normalizeStatus) {
-  if (!lead || isCold(lead)) return null;
+  if (!lead) return null;
   const status = normalizeStatus(lead.status);
   const email = emailOf(lead.email);
   const contact = lead.lastContactAt || lead.lastCustomerSmsAt || lead.lastSmsAt || lead.estimateSentAt || lead.estimateApprovedAt;
-  if (!validEmail(email) || ["lost", "archived"].includes(status) || (!contact && status !== "won")) return null;
+  if (!validEmail(email)) return null;
+  // Marketing recipients are explicitly chosen in the approved CRM draft.
+  if (purpose !== "promotion" &&
+      (isCold(lead) || ["lost", "archived"].includes(status) || (!contact && status !== "won"))) return null;
   if (purpose === "estimate_followup" && (status === "won" || lead.estimateApprovedAt || !lead.estimateSentAt)) return null;
   return { leadId: String(lead._id), name: String(lead.fullName || ""), email,
     lastInboundAt: lead.lastCustomerSmsAt ? new Date(lead.lastCustomerSmsAt).toISOString() : null };
@@ -120,9 +123,11 @@ export function registerMetalworksEmailFollowups(app, {
     const purpose = req.query.purpose;
     if (!["estimate_followup", "past_client", "promotion"].includes(purpose)) return error(res, 400, "Tipo de seguimiento inválido.");
     if (req.query.after && !objectId(req.query.after)) return error(res, 400, "Cursor inválido.");
-    const query = { email: { $nin: ["", null] },
-      $or: ["lastContactAt", "lastCustomerSmsAt", "lastSmsAt", "estimateSentAt", "estimateApprovedAt"]
-        .map(field => ({ [field]: { $ne: null } })).concat({ status: "won" }) };
+    const query = { email: { $exists: true, $nin: ["", null] } };
+    if (purpose !== "promotion") {
+      query.$or = ["lastContactAt", "lastCustomerSmsAt", "lastSmsAt", "estimateSentAt", "estimateApprovedAt"]
+        .map(field => ({ [field]: { $ne: null } })).concat({ status: "won" });
+    }
     if (purpose === "past_client") query.status = "won";
     if (req.query.after) query._id = { $gt: req.query.after };
     const docs = await leads.find(query).sort({ _id: 1 }).limit(101).lean();
