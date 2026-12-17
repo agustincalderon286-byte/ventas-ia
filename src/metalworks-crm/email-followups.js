@@ -3,6 +3,7 @@ import sharp from "sharp";
 import { METALWORKS_API_V1_PATH } from "./api-keys.js";
 import { CHICAGO_DOCUMENT_EMAIL } from "./client-document.js";
 import { METALWORKS_CRM_ORIGIN } from "./origin.js";
+import { emailPreferenceModel } from "./expansion-mail.js";
 
 const api = METALWORKS_API_V1_PATH.replace(/\/$/, "") + "/email-followups";
 const optOutPath = "/metalworks-crm/email-preferences/";
@@ -86,9 +87,7 @@ export function registerMetalworksEmailFollowups(app, {
   }, { versionKey: false });
   receiptSchema.index({ state: 1, logged: 1, startedAt: 1 });
   const receipt = mongoose.models.MetalworksEmailFollowupReceipt || mongoose.model("MetalworksEmailFollowupReceipt", receiptSchema);
-  const prefSchema = new mongoose.Schema({ _id: String, token: String, optedOutAt: Date }, { versionKey: false });
-  prefSchema.index({ token: 1 }, { unique: true });
-  const preferences = mongoose.models.MetalworksEmailPreference || mongoose.model("MetalworksEmailPreference", prefSchema);
+  const preferences = emailPreferenceModel(mongoose);
   const token = String(env.CMWF_DOCUMENT_MAIL_TOKEN || "").trim();
   const address = String(env.CMWF_FOLLOWUP_POSTAL_ADDRESS || "").trim();
   const enabled = () => Boolean(token && address);
@@ -123,7 +122,7 @@ export function registerMetalworksEmailFollowups(app, {
     const purpose = req.query.purpose;
     if (!["estimate_followup", "past_client", "promotion"].includes(purpose)) return error(res, 400, "Tipo de seguimiento inválido.");
     if (req.query.after && !objectId(req.query.after)) return error(res, 400, "Cursor inválido.");
-    const query = { email: { $exists: true, $nin: ["", null] } };
+    const query = { campaignDetachedAt: null, email: { $exists: true, $nin: ["", null] } };
     if (purpose !== "promotion") {
       query.$or = ["lastContactAt", "lastCustomerSmsAt", "lastSmsAt", "estimateSentAt", "estimateApprovedAt"]
         .map(field => ({ [field]: { $ne: null } })).concat({ status: "won" });
@@ -166,7 +165,7 @@ export function registerMetalworksEmailFollowups(app, {
     let image;
     try { image = await normalizeFlyer(flyer); }
     catch { return error(res, 400, "El flyer debe ser una imagen JPG, PNG o WebP válida de hasta 2 MB."); }
-    const docs = isTest ? [] : await leads.find({ _id: { $in: leadIds } }).lean();
+    const docs = isTest ? [] : await leads.find({ _id: { $in: leadIds }, campaignDetachedAt: null }).lean();
     const byId = new Map(docs.map(doc => [String(doc._id), doc]));
     const recipients = new Map(isTest ? [[internal.email, internal]] : []);
     const excluded = [];

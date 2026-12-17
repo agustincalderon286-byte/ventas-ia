@@ -33,6 +33,7 @@ import {
   getMetalworksApiKeyModel,
   requestUsesBearerToken,
 } from "./metalworks-crm/api-keys.js";
+import { registerMetalworksExpansion } from "./metalworks-crm/expansion-routes.js";
 import { registerMetalworksEmailFollowups } from "./metalworks-crm/email-followups.js";
 import { registerMetalworksCrmApiRoutes } from "./metalworks-crm/api-routes.js";
 import { registerMetalworksApplicantApiRoutes } from "./metalworks-crm/api-applicants.js";
@@ -109,6 +110,8 @@ const METALWORKS_CRM_DASHBOARD_LEAD_SELECT = [
   "bestContactWindow",
   "preferredLanguage",
   "qualificationTier",
+  "campaignConvertedAt",
+  "lastCustomerSmsAt",
   "qualificationNotes",
   "sourceProspectorName",
   "sourceProspectorEmail",
@@ -6770,7 +6773,7 @@ function leadHasAtlasCommercialOutreachAttribution(doc = null) {
 }
 
 function isColdAtlasCommercialOutreachLead(lead = null) {
-  if (!leadHasAtlasCommercialOutreachAttribution(lead)) {
+  if (lead?.campaignConvertedAt || lead?.lastCustomerSmsAt || !leadHasAtlasCommercialOutreachAttribution(lead)) {
     return false;
   }
 
@@ -7958,7 +7961,7 @@ function cleanPublicChatWebPushDevice(doc = null) {
 }
 
 function buildLeadQuery(filters = {}) {
-  const query = {};
+  const query = { campaignDetachedAt: null };
   const status = normalizeStatus(filters?.status || "");
   const search = cleanText(filters?.search || "", 120);
   const projectType = cleanText(filters?.projectType || "", 80);
@@ -8167,14 +8170,14 @@ async function buildDashboardSnapshot(
       .sort({ createdAt: -1 })
       .limit(40)
       .lean(),
-    MetalworksLead.countDocuments({}),
-    MetalworksLead.countDocuments({ status: "new" }),
-    MetalworksLead.countDocuments({ status: "contacted" }),
-    MetalworksLead.countDocuments({ status: "quoted" }),
-    MetalworksLead.countDocuments({ status: "booked" }),
-    MetalworksLead.countDocuments({ status: "won" }),
-    MetalworksLead.countDocuments({ status: "lost" }),
-    MetalworksLead.countDocuments({ status: "archived" }),
+    MetalworksLead.countDocuments({ campaignDetachedAt: null }),
+    MetalworksLead.countDocuments({ status: "new", campaignDetachedAt: null }),
+    MetalworksLead.countDocuments({ status: "contacted", campaignDetachedAt: null }),
+    MetalworksLead.countDocuments({ status: "quoted", campaignDetachedAt: null }),
+    MetalworksLead.countDocuments({ status: "booked", campaignDetachedAt: null }),
+    MetalworksLead.countDocuments({ status: "won", campaignDetachedAt: null }),
+    MetalworksLead.countDocuments({ status: "lost", campaignDetachedAt: null }),
+    MetalworksLead.countDocuments({ status: "archived", campaignDetachedAt: null }),
     MetalworksLeadActivity.countDocuments({
       activityType: "phone_click",
       createdAt: { $gte: thirtyDaysAgo },
@@ -8188,7 +8191,7 @@ async function buildDashboardSnapshot(
       createdAt: { $gte: thirtyDaysAgo },
     }),
     MetalworksLead.aggregate([
-      { $match: {} },
+      { $match: { campaignDetachedAt: null } },
       {
         $group: {
           _id: "$projectType",
@@ -8222,15 +8225,8 @@ async function buildDashboardSnapshot(
       : [],
     salesSummaryPromise,
   ]);
-  const hideColdAtlasOutreachFromDefaultInbox = Boolean(
-    !normalizeLeadSourceGroup(filters?.sourceGroup || "") &&
-      !cleanText(filters?.search || "", 120) &&
-      !cleanText(filters?.projectType || "", 80) &&
-      !hasLeadStatusFilter,
-  );
-  const visibleLeads = hideColdAtlasOutreachFromDefaultInbox
-    ? leads.filter((lead) => !isColdAtlasCommercialOutreachLead(lead))
-    : leads;
+  const showLegacyClosed = hasLeadStatusFilter && METALWORKS_CLOSED_LEAD_STATUSES.includes(statusFilter);
+  const visibleLeads = showLegacyClosed ? leads : leads.filter(lead => !isColdAtlasCommercialOutreachLead(lead));
   const operationalSummary = buildOperationalLeadSummary(visibleLeads, completedLeads);
 
   return {
@@ -9058,6 +9054,8 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     bestContactWindow: String,
     preferredLanguage: String,
     qualificationTier: String,
+    campaignDetachedAt: Date,
+    campaignConvertedAt: Date,
     qualificationNotes: String,
     sourceProspectorName: String,
     sourceProspectorEmail: String,
@@ -14198,6 +14196,10 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     findApplicantLeadId: (applicant) => findApplicantLeadId({
       mongoose, activities: MetalworksLeadActivity, applicant,
     }),
+  });
+  registerMetalworksExpansion(app, {
+    privateDir, getAuth, requireAuth, mongoose, leads: MetalworksLead, activity: MetalworksLeadActivity,
+    normalizePhone, getAllowedEmails, parseLocal: parseCrmDatetimeInput,
   });
   registerMetalworksEmailFollowups(app, {
     mongoose,
