@@ -13,7 +13,8 @@ const titles = {
   imported: "Importado desde Leads archivados", scheduled: "Correo programado", sent: "Correo enviado",
   accepted: "Correo aceptado por el proveedor", bounced: "Correo rebotado", replied: "Respondió a la campaña",
   pending: "Envío pendiente", converted: "Convertido a lead caliente", skipped: "Envío omitido",
-  review: "Envío por verificar",
+  review: "Envío por verificar", note: "Nota de campaña", created: "Contacto creado en campaña",
+  updated: "Contacto editado en campaña",
 };
 const objectId = value => typeof value === "string" && /^[a-f0-9]{24}$/i.test(value);
 const text = (value, max) => typeof value === "string" ? value.trim().slice(0, max) : "";
@@ -69,20 +70,21 @@ export function createExpansionService({
   function leadActivity(leadId, record) {
     return {
       leadId, externalEventKey: "expansion:" + record._id, activityType: "campaign_" + record.kind,
-      title: titles[record.kind], body: record.note, meta: { campaignContactId: String(record.contactId) },
+      title: titles[record.kind], body: [record.note, record.message].filter(Boolean).join("\n\n"),
+      meta: { campaignContactId: String(record.contactId), ...(record.actor && { campaignActor: record.actor }) },
       createdAt: record.at,
     };
   }
 
-  async function log(contact, kind, note, session, key = randomUUID(), batchId = contact.batchId) {
-    const record = { _id: key, contactId: contact._id, batchId, kind, note, at: now() };
+  async function log(contact, kind, note, session, key = randomUUID(), batchId = contact.batchId, extra = {}) {
+    const record = { _id: key, contactId: contact._id, batchId, kind, note, at: now(), ...extra };
     const created = await events.updateOne({ _id: key }, { $setOnInsert: record }, { upsert: true, session });
     if (created.upsertedCount && contact.hotLeadId) await activity.create([leadActivity(contact.hotLeadId, record)], { session });
   }
 
   async function pause(batch, reason, session) {
     const queued = pauseExpansionBatch(batch, reason);
-    if (queued.length) await contacts.updateMany({ _id: { $in: queued }, queuedBatchId: batch._id },
+    if (queued.length && !batch.replySource) await contacts.updateMany({ _id: { $in: queued }, queuedBatchId: batch._id },
       { $set: { deliveryStatus: "pending" } }, { session });
   }
 
@@ -97,13 +99,17 @@ export function createExpansionService({
       if (!batch.recipients.some(item => ["pending", "scheduled", "sending"].includes(item.state))) {
         batch.status = "completed";
         batch.nextAt = null;
+        batch.revision = null;
+        batch.requestedAt = null;
+      } else if (batch.revision) {
+        batch.revision = randomUUID();
       }
       await batch.save({ session });
     }
     contact.queuedBatchId = null;
   }
 
-  async function importArchived() {
+  async function importArchived(actor) {
     const pending = await leads.find(archivedExpansionLeadFilter).select("_id").sort({ _id: 1 }).limit(25).lean();
     let imported = 0;
     for (const { _id } of pending) {
@@ -123,7 +129,7 @@ export function createExpansionService({
           ...(last && { deliveryStatus: "accepted", lastSentAt: last.createdAt, acceptedAt: last.createdAt }),
         }], { session });
         await leads.updateOne({ _id }, { $set: { campaignDetachedAt: now() } }, { session });
-        await log(contact, "imported", lead.fullName, session, "import:" + _id);
+        await log(contact, "imported", lead.fullName, session, "import:" + _id, null, { actor });
         return 1;
       });
     }
@@ -145,21 +151,25 @@ export function createExpansionService({
       filter.deliveryStatus = query.status;
     }
     const counter = field => ({ $sum: { $cond: [{ $ne: [{ $ifNull: ["$" + field, null] }, null] }, 1, 0] } });
-    const [items, total, stats, lots, mailState, importable] = await Promise.all([
+    const [items, total, stats, lots, mailState, importable, approvals] = await Promise.all([
       contacts.find(filter).select("-notes").sort({ updatedAt: -1, _id: -1 }).skip((page - 1) * pageSize).limit(pageSize).lean(),
       contacts.countDocuments(filter),
       contacts.aggregate([{ $group: {
         _id: "$city", total: { $sum: 1 }, sent: counter("lastSentAt"), accepted: counter("acceptedAt"),
         bounced: counter("bouncedAt"), replies: counter("repliedAt"), converted: counter("convertedAt"),
       } }]),
-      batches.find({ city }).sort({ updatedAt: -1 }).limit(30).select("-message").lean(),
+      batches.find({ city }).sort({ updatedAt: -1 }).limit(30)
+        .select("-message -replySource.messageId -replySource.email -idempotencyScope").lean(),
       state.findById(clockId).select("inboxCheckedAt inboxError").lean(),
       leads.countDocuments(archivedExpansionLeadFilter),
+      batches.aggregate([{ $match: { status: { $in: ["draft", "paused"] }, revision: { $type: "string" } } },
+        { $group: { _id: "$city", count: { $sum: 1 } } }]),
     ]);
     return {
       city, items, total, page, pageSize, batches: lots, importable, mailEnabled: mail.enabled, mailState,
       cities: EXPANSION_CITIES.map(name => ({
         city: name, total: 0, sent: 0, accepted: 0, bounced: 0, replies: 0, converted: 0,
+        approvalCount: approvals.find(item => item._id === name)?.count || 0,
         ...stats.find(item => item._id === name),
       })),
     };
@@ -176,9 +186,15 @@ export function createExpansionService({
     return { contact, campaignEvents, priorActivity, conversation: original?.conversationHistory?.slice(-80) || [] };
   }
 
-  async function saveContact(id, input) {
-    if (!id) return contacts.create({ ...contactFields(input), ...(input.archived === true && { archivedAt: now() }) });
+  async function saveContact(id, input, actor) {
     return transaction(async session => {
+      if (!id) {
+        const [contact] = await contacts.create([
+          { ...contactFields(input), ...(input.archived === true && { archivedAt: now() }) },
+        ], { session });
+        await log(contact, "created", contact.company, session, undefined, null, { actor });
+        return contact;
+      }
       const contact = await readContact(id, session);
       check(!contact.convertedAt, 409, "Este contacto ya está en Leads.");
       const data = contactFields(input, contact);
@@ -187,7 +203,20 @@ export function createExpansionService({
       if (data.email !== contact.email && contact.deliveryStatus === "bounced") contact.deliveryStatus = "pending";
       contact.set(data);
       if (typeof input.archived === "boolean") contact.archivedAt = input.archived ? contact.archivedAt || now() : null;
+      if (contact.isModified()) await log(contact, "updated", contact.company, session, undefined, undefined, { actor });
       return contact.save({ session });
+    });
+  }
+
+  async function addNote(id, input, actor) {
+    const note = text(input.note, 8000);
+    check(note, 400, "Escribe una nota.");
+    return transaction(async session => {
+      const contact = await readContact(id, session);
+      // Serialize with conversion so the note also reaches the Lead if one was created.
+      await contacts.updateOne({ _id: contact._id }, { $inc: { __v: 1 } }, { session });
+      await log(contact, "note", note, session, undefined, undefined, { actor });
+      return { contactId: String(contact._id) };
     });
   }
 
@@ -200,8 +229,7 @@ export function createExpansionService({
     return date;
   }
 
-  async function schedule(input, owner) {
-    check(mail.enabled, 503, "El buzón oficial de campañas aún no está habilitado.");
+  function batchPlan(input) {
     const city = cityOf(input.city);
     const ids = Array.isArray(input.contactIds) && input.contactIds.length <= EXPANSION_MAX_BATCH_SIZE ?
       [...new Set(input.contactIds.map(String))] : [];
@@ -209,48 +237,158 @@ export function createExpansionService({
     const subject = text(input.subject, 140);
     const message = text(input.message, 12_000);
     const intervalMinutes = input.intervalMinutes ?? EXPANSION_DEFAULT_INTERVAL;
-    check(ids.length && ids.length <= EXPANSION_MAX_BATCH_SIZE && ids.every(objectId),
-      400, "Selecciona de uno a cinco contactos.");
+    check(ids.length && ids.every(objectId), 400, "Selecciona de uno a cinco contactos.");
     check(campaign && subject && !/[\r\n]/.test(subject) && message &&
       Number.isInteger(intervalMinutes) && intervalMinutes >= EXPANSION_MIN_INTERVAL && intervalMinutes <= 1440,
     400, "Revisa el asunto, el mensaje y el intervalo mínimo de 5 minutos.");
-    const nextAt = future(input.sendAt);
+    return { ids, city, campaign, subject, message, intervalMinutes, requestedAt: future(input.sendAt) };
+  }
+
+  function canQueue(row, replySource) {
+    return validCampaignEmail(row.email || "") && !row.queuedBatchId && row.blockedEmail !== row.email &&
+      !row.needsReview && (replySource ? row.email === replySource.email && Boolean(row.repliedAt) :
+        !row.convertedAt && !["bounced", "replied"].includes(row.deliveryStatus));
+  }
+
+  async function batchContacts(ids, city, replySource, session) {
+    const rows = await contacts.find({ _id: { $in: ids }, city }, null, { session });
+    check(rows.length === ids.length && rows.every(row => canQueue(row, replySource)) &&
+      new Set(rows.map(row => row.email)).size === rows.length,
+    409, "La selección tiene correos inválidos, duplicados, bloqueados, respuestas o contactos de otro lote.");
+    return ids.map(id => rows.find(row => sameId(row._id, id)));
+  }
+
+  function recipientsFor(rows, state) {
+    return rows.map(row => ({ contactId: row._id, email: row.email, state }));
+  }
+
+  async function startBatch(batch, rows, when, approver, session) {
+    check(mail.enabled, 503, "El buzón oficial de campañas aún no está habilitado.");
+    check(when > now(), 409, "La hora propuesta pasó. Pide una fecha nueva antes de aprobar.");
+    batch.set({ status: "scheduled", nextAt: when, approvedBy: approver, approvedAt: now(), revision: null,
+      recipients: recipientsFor(rows, "scheduled") });
+    await batch.save({ session });
+    const patch = { campaign: batch.campaign, batchId: batch._id, queuedBatchId: batch._id };
+    if (!batch.replySource) patch.deliveryStatus = "scheduled";
+    await contacts.updateMany({ _id: { $in: rows.map(row => row._id) } }, { $set: patch }, { session });
+    for (const row of rows) await log(row, "scheduled", batch.subject, session, undefined, batch._id,
+      { actor: batch.preparedBy || approver });
+    return batch;
+  }
+
+  async function schedule(input, owner) {
+    const { ids, ...plan } = batchPlan(input);
     return transaction(async session => {
-      const rows = await contacts.find({ _id: { $in: ids }, city, convertedAt: null }, null, { session });
-      check(rows.length === ids.length &&
-        rows.every(row => validCampaignEmail(row.email || "") && !row.queuedBatchId &&
-          row.blockedEmail !== row.email && !row.needsReview && !["bounced", "replied"].includes(row.deliveryStatus)) &&
-        new Set(rows.map(row => row.email)).size === rows.length,
-      409, "La selección tiene correos inválidos, duplicados, bloqueados o contactos de otro lote.");
-      const [batch] = await batches.create([{
-        city, campaign, subject, message, owner, status: "scheduled", nextAt, intervalMinutes,
-        recipients: ids.map(id => ({
-          contactId: id, email: rows.find(row => sameId(row._id, id)).email, state: "scheduled",
-        })),
-      }], { session });
-      await contacts.updateMany({ _id: { $in: ids } },
-        { $set: { deliveryStatus: "scheduled", campaign, batchId: batch._id, queuedBatchId: batch._id } }, { session });
-      for (const row of rows) await log(row, "scheduled", subject, session, "schedule:" + batch._id + ":" + row._id, batch._id);
-      return batch;
+      const rows = await batchContacts(ids, plan.city, null, session);
+      return startBatch(new batches({ ...plan, owner }), rows, plan.requestedAt, owner, session);
     });
   }
 
-  async function batchAction(id, input) {
+  async function storeDraft(fields, identity, idempotencyScope) {
+    const { ids, ...plan } = fields;
+    const existing = () => batches.findOne({ idempotencyScope });
+    // The caller scopes the key to the authenticated agent and operation.
+    if (idempotencyScope) {
+      const prior = await existing();
+      if (prior) return prior;
+    }
+    try {
+      return await transaction(async session => {
+        const rows = await batchContacts(ids, plan.city, plan.replySource, session);
+        const [batch] = await batches.create([{
+          ...plan, ...identity, status: "draft", revision: randomUUID(), recipients: recipientsFor(rows, "draft"),
+          ...(idempotencyScope && { idempotencyScope }),
+        }], { session });
+        return batch;
+      });
+    } catch (error) {
+      if (idempotencyScope && error.code === 11000) {
+        const prior = await existing();
+        if (prior) return prior;
+      }
+      throw error;
+    }
+  }
+
+  const draftBatch = (input, identity, scope) => storeDraft(batchPlan(input), identity, scope);
+
+  async function draftReply(id, input, identity, scope) {
+    const contact = await readContact(id);
+    const eventId = text(input.replyEventId, 800);
+    const event = await events.findOne({ _id: eventId, contactId: contact._id, kind: "replied" }).lean();
+    check(event?.replySource?.uid, 409, "Elige una respuesta recibida en el buzón y vinculada a esta ficha.");
+    const subject = (event.note || "").replace(/\s*\[CMW-[a-f0-9]{24}\]/ig, "").replace(/[\r\n]+/g, " ").trim();
+    const plan = batchPlan({ ...input, contactIds: [id], city: contact.city, campaign: contact.campaign || "Respuesta de campaña",
+      subject: /^re:/i.test(subject) ? subject : "Re: " + (subject || "Chicago Metal Works") });
+    return storeDraft({ ...plan, replySource: event.replySource }, identity, scope);
+  }
+
+  async function editDraft(id, input, actor) {
+    return transaction(async session => {
+      const batch = await readBatch(id, session);
+      check(batch.status === "draft" && input.revision === batch.revision, 409,
+        "El borrador cambió. Consulta su última versión antes de editarlo.");
+      const original = { city: batch.city, campaign: batch.campaign, subject: batch.subject,
+        contactIds: batch.recipients.map(row => String(row.contactId)), message: batch.message,
+        sendAt: batch.requestedAt.toISOString().replace(/\.\d{3}Z$/, "Z"), intervalMinutes: batch.intervalMinutes };
+      const update = batch.replySource ? { message: input.message ?? original.message, sendAt: input.sendAt ?? original.sendAt } : input;
+      const { ids, ...plan } = batchPlan({ ...original, ...update });
+      const rows = await batchContacts(ids, plan.city, batch.replySource, session);
+      batch.set({ ...plan, preparedBy: actor, revision: randomUUID(), recipients: recipientsFor(rows, "draft") });
+      return batch.save({ session });
+    });
+  }
+
+  async function resumeBatch(batch, date, approver, session) {
+    check(mail.enabled, 503, "El buzón oficial de campañas aún no está habilitado.");
+    check(date > now(), 409, "La hora propuesta pasó. Pide una fecha nueva antes de aprobar.");
+    const pending = batch.recipients.filter(row => row.state === "pending");
+    check(pending.length && !batch.recipients.some(row => row.state === "sending"), 409,
+      "Este lote no tiene pendientes disponibles para reprogramar.");
+    for (const row of pending) row.state = "scheduled";
+    batch.set({ status: "scheduled", nextAt: date, pauseReason: "", requestedAt: null, revision: null,
+      approvedBy: approver, approvedAt: now() });
+    if (!batch.replySource) await contacts.updateMany({
+      _id: { $in: pending.map(row => row.contactId) }, queuedBatchId: batch._id,
+    }, { $set: { deliveryStatus: "scheduled" } }, { session });
+  }
+
+  async function approveBatch(id, revision, approver) {
+    return transaction(async session => {
+      const batch = await readBatch(id, session);
+      check(revision && batch.revision === revision && batch.requestedAt, 409, "El lote cambió. Revisa la versión actual.");
+      if (batch.status === "draft") {
+        const rows = await batchContacts(batch.recipients.map(row => String(row.contactId)), batch.city, batch.replySource, session);
+        check(rows.every((row, i) => row.email === batch.recipients[i].email), 409,
+          "Cambió un destinatario. Pide que actualicen el borrador.");
+        return startBatch(batch, rows, batch.requestedAt, approver, session);
+      }
+      check(batch.status === "paused", 409, "El lote no necesita aprobación.");
+      await resumeBatch(batch, batch.requestedAt, approver, session);
+      return batch.save({ session });
+    });
+  }
+
+  async function batchAction(id, input, actor) {
     return transaction(async session => {
       const batch = await readBatch(id, session);
       if (input.action === "pause" && batch.status === "scheduled") {
-        await pause(batch, "Pausado en el CRM.", session);
+        batch.requestedAt = null;
+        batch.revision = null;
+        await pause(batch, actor ? `Pausado por ${actor}.` : "Pausado en el CRM.", session);
       } else if (input.action === "resume" && batch.status === "paused") {
-        check(mail.enabled, 503, "El buzón oficial de campañas aún no está habilitado.");
+        await resumeBatch(batch, future(input.sendAt), actor, session);
+      } else if (input.action === "request_resume" && batch.status === "paused") {
+        check(batch.recipients.some(row => row.state === "pending"), 409, "El lote no tiene destinatarios pendientes.");
+        batch.set({ requestedAt: future(input.sendAt), revision: randomUUID(), preparedBy: actor });
+      } else if (input.action === "cancel" && ["draft", "paused", "scheduled"].includes(batch.status)) {
         check(!batch.recipients.some(row => row.state === "sending"), 409, "Hay un envío en curso.");
-        const pending = batch.recipients.filter(row => row.state === "pending");
-        check(pending.length, 409, "Este lote ya no tiene destinatarios pendientes.");
-        batch.nextAt = future(input.sendAt);
-        for (const row of pending) row.state = "scheduled";
-        batch.status = "scheduled";
-        batch.pauseReason = "";
-        await contacts.updateMany({ _id: { $in: pending.map(row => row.contactId) }, queuedBatchId: batch._id },
-          { $set: { deliveryStatus: "scheduled" } }, { session });
+        const remaining = batch.recipients.filter(row => ["draft", "pending", "scheduled"].includes(row.state));
+        for (const row of remaining) row.state = "skipped";
+        const filter = { _id: { $in: remaining.map(row => row.contactId) }, queuedBatchId: batch._id };
+        const patch = { queuedBatchId: null, ...(!batch.replySource && { deliveryStatus: "pending" }) };
+        await contacts.updateMany(filter, { $set: patch }, { session });
+        batch.set({ status: "cancelled", nextAt: null, requestedAt: null, revision: null, pauseReason: "" });
       } else {
         check(false, 409, "Ese lote no admite la acción indicada.");
       }
@@ -258,7 +396,7 @@ export function createExpansionService({
     });
   }
 
-  async function recordOutcome(contact, kind, note, session, batch, recipient, key) {
+  async function recordOutcome(contact, kind, note, session, batch, recipient, key, extra) {
     const at = now();
     const current = !batch || sameId(contact.batchId, batch._id);
     if (["accepted", "sent"].includes(kind)) {
@@ -272,7 +410,8 @@ export function createExpansionService({
       contact.temperature = "hot";
     }
     if (current) {
-      contact.deliveryStatus = ["review", "skipped"].includes(kind) ? "pending" : kind;
+      contact.deliveryStatus = batch?.replySource && kind !== "bounced" ? "replied" :
+        ["review", "skipped"].includes(kind) ? "pending" : kind;
       contact.needsReview = kind === "review";
     }
     if (recipient) {
@@ -283,7 +422,7 @@ export function createExpansionService({
     }
     if (batch && sameId(contact.queuedBatchId, batch._id)) contact.queuedBatchId = null;
     await contact.save({ session });
-    await log(contact, kind, note, session, key, batch?._id);
+    await log(contact, kind, note, session, key, batch?._id, extra);
     if (batch && ["bounced", "review"].includes(kind)) {
       await pause(batch, note, session);
     } else if (batch) {
@@ -292,7 +431,7 @@ export function createExpansionService({
     if (batch) await batch.save({ session });
   }
 
-  async function manualOutcome(id, input) {
+  async function manualOutcome(id, input, actor) {
     const status = input.status;
     const note = text(input.note, 1000);
     check(["pending", "sent", "accepted", "bounced", "replied"].includes(status) && note, 400, "Indica el estado y un detalle.");
@@ -303,21 +442,22 @@ export function createExpansionService({
       check(row?.state !== "sending", 409, "Hay un envío en curso. Vuelve a revisar en un momento.");
       if (status === "pending") {
         await releaseRecipient(contact, note, session);
-        await recordOutcome(contact, status, note, session);
+        await recordOutcome(contact, status, note, session, null, null, undefined, { actor });
       } else {
-        await recordOutcome(contact, status, note, session, batch, row);
+        await recordOutcome(contact, status, note, session, batch, row, undefined, { actor });
       }
       return contact;
     });
   }
 
-  async function convert(id, input) {
+  async function convert(id, input, actor) {
     return transaction(async session => {
       const contact = await readContact(id, session);
       if (contact.hotLeadId) return { leadId: String(contact.hotLeadId) };
       const reason = text(input?.reason, 1000);
       check(contact.repliedAt || reason, 409, "Registra la respuesta o indica qué trabajo solicitó.");
-      await releaseRecipient(contact, "El contacto pasó a Leads.", session);
+      const queued = contact.queuedBatchId && await batches.findById(contact.queuedBatchId, "replySource", { session });
+      if (!queued?.replySource) await releaseRecipient(contact, "El contacto pasó a Leads.", session);
       const tag = [contact.city, contact.campaign, contact.website].filter(Boolean).join(" · ");
       const fields = {
         fullName: contact.company, email: contact.email, phone: normalizePhone(contact.phone),
@@ -341,12 +481,12 @@ export function createExpansionService({
       contact.convertedAt = now();
       contact.temperature = "hot";
       await contact.save({ session });
-      await log(contact, "converted", [tag, reason, contact.notes].filter(Boolean).join("\n").slice(0, 6000), session);
+      await log(contact, "converted", [tag, reason, contact.notes].filter(Boolean).join("\n").slice(0, 6000), session, undefined, undefined, { actor });
       return { leadId: String(leadId) };
     });
   }
 
-  async function receive(event, mailKey, subject) {
+  async function receive(event, mailKey, subject, inbound) {
     return transaction(async session => {
       const identifier = event.attemptId;
       const query = identifier ? { "recipients._id": identifier } : {
@@ -365,7 +505,7 @@ export function createExpansionService({
       if (await events.exists({ _id: key }).session(session)) return;
       const contact = await contacts.findById(recipient.contactId, null, { session });
       if (contact) await recordOutcome(contact, event.kind, text(subject, 240) || titles[event.kind],
-        session, batch, recipient, key);
+        session, batch, recipient, key, inbound);
     });
   }
 
@@ -381,7 +521,14 @@ export function createExpansionService({
       if (oldUid != null && (/\[CMW-[a-f0-9]{24}\]/i.test(subject) ||
         /^(mailer-daemon|postmaster)@/.test(sender) || /undeliver|delivery status|mail delivery fail/i.test(subject))) {
         const event = readCampaignMailEvent(message, await mail.source(path, uid));
-        if (event) await receive(event, "hostinger:" + (message.messageId || uid), subject);
+        if (event) {
+          const messageId = text(message.messageId, 500);
+          const inbound = event.kind === "replied" && messageId ? {
+            message: text(await mail.messageText?.(path, uid).catch(() => ""), 8000),
+            replySource: { uid, messageId, email: sender },
+          } : undefined;
+          await receive(event, "hostinger:" + (messageId || uid), subject, inbound);
+        }
       }
       lastUid = uid;
     }
@@ -420,8 +567,10 @@ export function createExpansionService({
         await batch.save({ session });
         return null;
       }
-      if (contact.convertedAt || contact.email !== row.email || contact.blockedEmail === row.email ||
-        contact.repliedAt && contact.repliedAt >= batch.createdAt) {
+      const noLongerEligible = batch.replySource
+        ? contact.email !== batch.replySource.email || contact.needsReview
+        : contact.convertedAt || contact.repliedAt && contact.repliedAt >= (batch.approvedAt || batch.createdAt);
+      if (contact.email !== row.email || contact.blockedEmail === row.email || noLongerEligible) {
         batch.nextAt = new Date(+time + batch.intervalMinutes * 60_000);
         await recordOutcome(contact, "skipped", "El contacto cambió o ya respondió.", session, batch, row, "skip:" + row._id);
         return null;
@@ -458,7 +607,8 @@ export function createExpansionService({
         const row = batch?.recipients.id(job.row._id);
         if (row?.state !== "sending") return;
         const contact = await contacts.findById(row.contactId, null, { session });
-        if (contact) await recordOutcome(contact, result.kind, result.reason || batch.subject, session, batch, row, "send:" + row._id);
+        if (contact) await recordOutcome(contact, result.kind, result.reason || batch.subject, session, batch, row,
+          "send:" + row._id, { actor: batch.preparedBy, ...(result.kind === "accepted" && { message: batch.message }) });
       });
     } catch {
       await state.updateOne({ _id: clockId }, { $set: { inboxError: "No se pudo completar la revisión del buzón." } }).catch(() => {});
@@ -466,5 +616,6 @@ export function createExpansionService({
     } finally { running = false; }
   }
 
-  return { dashboard, detail, importArchived, saveContact, schedule, batchAction, manualOutcome, convert, tick };
+  return { dashboard, detail, readBatch, importArchived, saveContact, addNote, schedule, draftBatch, draftReply,
+    editDraft, approveBatch, batchAction, manualOutcome, convert, tick };
 }

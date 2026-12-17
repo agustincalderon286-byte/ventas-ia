@@ -5,7 +5,7 @@ import express from "express";
 import mongoose from "mongoose";
 import { authenticateMetalworksApiKey, createMetalworksApiKeyToken, hashMetalworksApiKey } from "../src/metalworks-crm/api-keys.js";
 import { expansionCompany, expansionModels } from "../src/metalworks-crm/expansion-model.js";
-import { readCampaignMailEvent } from "../src/metalworks-crm/expansion-mail.js";
+import { createExpansionMail, readCampaignMailEvent } from "../src/metalworks-crm/expansion-mail.js";
 import { createExpansionService } from "../src/metalworks-crm/expansion-service.js";
 import { registerMetalworksExpansion } from "../src/metalworks-crm/expansion-routes.js";
 
@@ -35,12 +35,38 @@ test("recognizes hard delivery failures and human replies and skips automatic re
   assert.equal(readCampaignMailEvent({ subject }, bounce(email).replace("Status: 5.", "Status: 4.")), null);
 });
 
-test("keeps the UI private and grants an authenticated assistant read-only access to campaigns", async () => {
+test("threads replies only when the original mailbox message and sender still match", async () => {
+  const sent = [];
+  let source = { messageId: "<first@example.test>", from: { address: "customer@example.test" } };
+  const mail = createExpansionMail({
+    mongoose: { models: { MetalworksEmailPreference: {
+      findOneAndUpdate: () => ({ lean: async () => ({ token: "fixture" }) }),
+    } } },
+    env: { CMWF_DOCUMENT_MAIL_TOKEN: "fixture", CMWF_FOLLOWUP_POSTAL_ADDRESS: "Fixture address" },
+    fetchImpl: async (url, options) => {
+      if (url.endsWith("/me")) return Response.json({ data: { mailboxes: [{ address: "info@cmwnf.com", resourceId: "mailbox-fixture" }] } });
+      if (url.endsWith("/messages/11")) return Response.json({ data: source });
+      if (url.endsWith("/send")) { sent.push(JSON.parse(options.body)); return new Response(null, { status: 204 }); }
+      throw Error("Unexpected mail API call in test");
+    },
+  });
+  const row = { email: "customer@example.test", _id: "abcdef123456abcdef123456" };
+  const batch = { subject: "Re: Pricing", message: "Fixture reply", replySource: { uid: 11, messageId: source.messageId } };
+  assert.equal((await mail.send(batch, row)).kind, "accepted");
+  assert.deepEqual(sent[0].inReplyTo, { uid: 11, folder: "INBOX" });
+  source = { ...source, messageId: "<changed@example.test>" };
+  assert.equal((await mail.send(batch, row)).kind, "review");
+  assert.equal(sent.length, 1);
+});
+
+test("authenticates agent writes and keeps sending approval in the CRM", async () => {
   const app = express();
   app.use(express.json());
   const getAuth = req => req.get("x-test-internal-user") ? { email: "operator@example.test" } : null;
   const token = createMetalworksApiKeyToken();
   const owner = "operator@example.test";
+  const batch = { _id: "batch", city: "Miami", campaign: "Fixture", message: "Texto", status: "draft", revision: "test-review", recipients: [] };
+  const calls = [];
   const contact = { _id: "fixture", city: "Miami", company: "Taller", deliveryStatus: "pending",
     temperature: "cold", originalLeadId: "private-field", blockedEmail: "private-field", notes: "Nota" };
   registerMetalworksExpansion(app, {
@@ -65,6 +91,9 @@ test("keeps the UI private and grants an authenticated assistant read-only acces
         items: [contact], total: 1, page: 1, pageSize: 60, mailEnabled: true,
         batches: [{ _id: "batch", campaign: "Diciembre", owner: "private-field", recipients: [{ state: "pending" }] }] }),
       detail: () => ({ contact, campaignEvents: [{ kind: "imported", note: "Archivo original" }], priorActivity: [] }),
+      saveContact: (id, input, actor) => { calls.push({ id, actor }); return { ...contact, ...input }; },
+      draftBatch: (input, who) => { calls.push(who); return batch; },
+      approveBatch: () => { calls.push("approved"); return { ...batch, status: "scheduled" }; },
     },
   });
   const server = await new Promise((resolve, reject) => {
@@ -97,7 +126,21 @@ test("keeps the UI private and grants an authenticated assistant read-only acces
     assert.equal(detail.contact.notes, "Nota");
     assert.equal(detail.history[0].kind, "imported");
     assert.equal(detail.contact.originalLeadId, undefined);
-    assert.equal((await fetch(url + v1, { ...assistant, method: "POST" })).status, 404);
+    const post = (endpoint, auth, body = {}) => fetch(url + endpoint, {
+      method: "POST", body: JSON.stringify(body),
+      headers: { ...auth.headers, "Content-Type": "application/json" },
+    });
+    assert.equal((await post(v1 + "/contacts", {}, { company: "Fixture" })).status, 401);
+    const created = await post(v1 + "/contacts", assistant, { company: "Contacto actualizado" });
+    assert.equal((await created.json()).contact.company, "Contacto actualizado");
+    const draft = await post(v1 + "/batches", assistant);
+    assert.equal((await draft.json()).batch.status, "draft");
+    assert.equal((await post(v1 + "/batches/batch/approve", assistant)).status, 404);
+    const approval = "/api/metalworks-crm/campanas/lotes/batch/aprobar";
+    assert.equal((await post(approval, assistant)).status, 403);
+    assert.equal(calls.length, 2);
+    assert.equal((await (await post(approval, authenticated, { revision: "test-review" })).json()).status, "scheduled");
+    assert.equal(calls.at(-1), "approved");
   } finally { await new Promise(resolve => server.close(resolve)); }
 });
 
@@ -128,11 +171,13 @@ test("imports idempotently, isolates a bounced batch, resumes pending contacts, 
         mail: {
           enabled: true,
           async send(batch, row) {
-            transmissions.push({ batchId: String(batch._id), attemptId: String(row._id), email: row.email });
+            transmissions.push({ batchId: String(batch._id), attemptId: String(row._id), email: row.email,
+              replyUid: batch.replySource?.uid });
             return { kind: "accepted" };
           },
           async inbox(after) { return { path: "fixture", messages: mailbox.filter(item => item.uid > (after ?? 0)) }; },
           async source(path, uid) { return mailbox.find(item => item.uid === uid).raw; },
+          async messageText(path, uid) { return mailbox.find(item => item.uid === uid).plain; },
         },
       });
       const old = await leads.create({ fullName: "Houston: Soldaduras A", email: "a@example.test", status: "archived",
@@ -168,7 +213,8 @@ test("imports idempotently, isolates a bounced batch, resumes pending contacts, 
       advance(5);
       await service.tick();
       assert.deepEqual(transmissions.map(row => row.email), ["a@example.test", "c@example.test"]);
-      mailbox.push({ uid: 2, subject: subject(transmissions[1]), from: { address: other.email }, raw: "\r\nSend pricing." });
+      mailbox.push({ uid: 2, messageId: "<reply@example.test>", subject: subject(transmissions[1]),
+        from: { address: other.email }, raw: "\r\nSend pricing.", plain: "Send pricing." });
       await service.tick();
       assert.equal((await models.contacts.findById(other._id)).deliveryStatus, "replied");
       const { leadId } = await service.convert(String(archived._id), { reason: "Pidió cotización por teléfono" });
@@ -181,7 +227,10 @@ test("imports idempotently, isolates a bounced batch, resumes pending contacts, 
       assert.ok(detail.priorActivity.some(record => record.title === "Nota previa"));
       assert.ok(detail.priorActivity.some(record => record.activityType === "campaign_bounced"));
 
-      await service.batchAction(String(first._id), { action: "resume", sendAt: future() });
+      const proposal = await service.batchAction(String(first._id), { action: "request_resume", sendAt: future() }, "Assistant fixture");
+      assert.equal(proposal.status, "paused");
+      assert.equal((await models.contacts.findById(pending._id)).deliveryStatus, "pending");
+      await service.approveBatch(String(first._id), proposal.revision, "operator@example.test");
       advance(5);
       await service.tick();
       assert.deepEqual(transmissions.map(row => row.email), ["a@example.test", "c@example.test", "b@example.test"]);
@@ -190,6 +239,43 @@ test("imports idempotently, isolates a bounced batch, resumes pending contacts, 
       const counts = dashboard.cities.find(row => row.city === "Houston");
       assert.deepEqual([counts.sent, counts.accepted, counts.bounced, counts.converted], [2, 2, 1, 1]);
       assert.equal(dashboard.cities.find(row => row.city === "Miami").replies, 1);
+
+      const agent = { owner: "operator@example.test", preparedBy: "Assistant fixture" };
+      const contact = await service.saveContact(null, { city: "Houston", company: "Nuevo", email: "d@example.test" }, agent.preparedBy);
+      await service.addNote(String(contact._id), { note: "Registrada por el asistente" }, agent.preparedBy);
+      assert.ok((await service.detail(String(contact._id))).campaignEvents.some(event => event.kind === "note"));
+      const draftInput = { city: "Houston", contactIds: [String(contact._id)], campaign: "Siguiente",
+        subject: "Cotización", message: "Mensaje de prueba", sendAt: future() };
+      const draft = await service.draftBatch(draftInput, agent, "scope_test");
+      assert.equal(String((await service.draftBatch(draftInput, agent, "scope_test"))._id), String(draft._id));
+      advance(10);
+      await service.tick();
+      assert.equal(transmissions.length, 3);
+      assert.equal((await models.contacts.findById(contact._id)).deliveryStatus, "pending");
+      const changed = await service.editDraft(String(draft._id), {
+        revision: draft.revision, sendAt: future(), message: "Mensaje corregido",
+      }, agent.preparedBy);
+      await assert.rejects(() => service.approveBatch(String(draft._id), draft.revision, agent.owner), /lote cambió/);
+      await service.approveBatch(String(draft._id), changed.revision, agent.owner);
+      advance(5);
+      await service.tick();
+      assert.equal(transmissions.at(-1).email, contact.email);
+      assert.equal(transmissions.length, 4);
+
+      const incoming = (await service.detail(String(other._id))).campaignEvents.find(event => event.kind === "replied");
+      assert.equal(incoming.message, "Send pricing.");
+      const reply = await service.draftReply(String(other._id), {
+        replyEventId: incoming._id, message: "Detallo la cotización.", sendAt: future(),
+      }, agent);
+      const converted = await service.convert(String(other._id), {}, agent.preparedBy);
+      await service.approveBatch(String(reply._id), reply.revision, agent.owner);
+      advance(5);
+      await service.tick();
+      assert.equal(transmissions.length, 5);
+      assert.equal(transmissions.at(-1).replyUid, 2);
+      assert.equal((await models.contacts.findById(other._id)).deliveryStatus, "replied");
+      const convertedActivity = await activity.find({ leadId: converted.leadId }).lean();
+      assert.ok(convertedActivity.some(record => record.body.includes("Detallo la cotización.")));
     } finally {
       await db.connection.dropDatabase();
       await db.disconnect();

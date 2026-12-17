@@ -71,7 +71,16 @@ export function createExpansionMail({ mongoose, env, fetchImpl = fetch }) {
           { $setOnInsert: { token: randomBytes(32).toString("hex") } }, { upsert: true, new: true }).lean();
         if (pref.optedOutAt) return { kind: "skipped", reason: "El destinatario canceló la suscripción." };
         const optOut = METALWORKS_CRM_ORIGIN + "/metalworks-crm/email-preferences/" + pref.token;
-        const response = await call(await mailboxPath() + "/send", {
+        const mailbox = await mailboxPath();
+        if (batch.replySource) {
+          const response = await call(mailbox + "/folders/INBOX/messages/" + batch.replySource.uid);
+          const { data } = response.ok ? await response.json() : {};
+          if (data?.messageId !== batch.replySource.messageId || campaignEmail(data?.from?.address) !== recipient.email) {
+            return { kind: "review", reason: "El mensaje original cambió o ya no está en el buzón. Revisa la conversación antes de enviar." };
+          }
+        }
+        const response = await call(mailbox + "/send", {
+          ...(batch.replySource && { inReplyTo: { uid: batch.replySource.uid, folder: "INBOX" } }),
           to: [recipient.email], displayName: "Chicago Metal Works & Fencing",
           subject: batch.subject + " [CMW-" + recipient._id + "]",
           text: batch.message + "\n\nChicago Metal Works & Fencing\n" + address + "\nCancelar suscripción: " + optOut,
@@ -94,6 +103,12 @@ export function createExpansionMail({ mongoose, env, fetchImpl = fetch }) {
       const messages = Array.isArray(result?.data) ? result.data : result?.data?.messages;
       if (!Array.isArray(messages)) throw Error("Respuesta inesperada del buzón.");
       return { path, messages: messages.filter(item => Number(item.uid) > (lastUid ?? 0)) };
+    },
+    async messageText(path, uid) {
+      const response = await call(path + "/" + uid + "/text");
+      if (!response.ok) return "";
+      const { data } = await response.json();
+      return typeof data?.text === "string" ? data.text : "";
     },
     async source(path, uid) {
       const response = await call(path + "/" + uid + "/source");

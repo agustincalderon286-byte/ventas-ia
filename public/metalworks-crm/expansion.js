@@ -4,7 +4,8 @@ const statuses = {
   pending: "Pendiente", scheduled: "Programado", sent: "Enviado", accepted: "Aceptado por el proveedor",
   bounced: "Rebotado", replied: "Respondió", sending: "Enviando", skipped: "Omitido", review: "Por verificar",
 };
-const eventTitles = { imported: "Importado desde Leads archivados", converted: "Convertido a lead caliente" };
+const eventTitles = { imported: "Importado desde Leads archivados", converted: "Convertido a lead caliente",
+  note: "Nota de campaña", created: "Contacto creado", updated: "Contacto editado" };
 const temperatures = { cold: "Frío", warm: "Tibio", hot: "Caliente" };
 const selected = new Map();
 let latest;
@@ -18,6 +19,9 @@ const contactDialog = byId("contacto-dialog");
 const batchDialog = byId("lote-dialog");
 const contactForm = byId("contacto-form");
 const batchForm = byId("lote-form");
+const approvalDialog = byId("aprobacion-dialog");
+const approvalForm = byId("aprobacion-form");
+let reviewingBatch;
 const convertForm = byId("convertir-form");
 const dateFormat = new Intl.DateTimeFormat("es-US", { dateStyle: "medium", timeStyle: "short", timeZone: "America/Chicago" });
 const date = value => value && Number.isFinite(+new Date(value)) ? dateFormat.format(new Date(value)) : "—";
@@ -103,7 +107,8 @@ function showBatches(lots) {
   byId("lotes").replaceChildren(...lots.map(lot => {
     const card = element("article", null, { class: "lote" });
     const summary = element("div");
-    const states = { scheduled: "Programado", paused: "Pausado", completed: "Completado" };
+    const states = { draft: "Por aprobar", scheduled: "Programado", paused: lot.revision ? "Reprogramación por aprobar" : "Pausado",
+      completed: "Completado", cancelled: "Cancelado" };
     summary.append(element("strong", lot.campaign + " · " + states[lot.status]));
     summary.append(element("p", lot.pauseReason || [lot.subject, lot.nextAt && date(lot.nextAt)].filter(Boolean).join(" · ")));
     card.append(summary);
@@ -117,6 +122,8 @@ function showBatches(lots) {
           await load();
         } catch (error) { announce(error.message, true); control.disabled = false; }
       }));
+    } else if (lot.revision) {
+      card.append(button("Revisar para aprobar", () => reviewBatch(lot._id), "primary"));
     } else if (lot.status === "paused" && lot.recipients.some(item => item.state === "pending")) {
       const resume = button("Reprogramar pendientes", () => openBatch(lot));
       resume.disabled = !latest.mailEnabled;
@@ -126,7 +133,7 @@ function showBatches(lots) {
     detail.append(element("summary", lot.recipients.length + " destinatarios"));
     const rows = element("ul");
     rows.append(...lot.recipients.map(item => element("li",
-      item.email + " · " + (statuses[item.state] || item.state) + (item.reason ? " · " + item.reason : ""))));
+      item.email + " · " + (item.state === "draft" ? "Por aprobar" : statuses[item.state] || item.state) + (item.reason ? " · " + item.reason : ""))));
     detail.append(rows);
     card.append(detail);
     return card;
@@ -143,7 +150,8 @@ async function load() {
     latest = data;
     city = data.city;
     byId("ciudades").replaceChildren(...data.cities.map(item => {
-      const tab = button(item.city + " (" + (item.total - item.converted) + ")", () => {
+      const badge = item.approvalCount ? " · " + item.approvalCount + " por aprobar" : "";
+      const tab = button(item.city + " (" + (item.total - item.converted) + ")" + badge, () => {
         if (item.city === city) return;
         city = item.city;
         page = 1;
@@ -199,7 +207,8 @@ async function openContact(id) {
       }
       convertForm.elements.reason.required = !currentContact.repliedAt;
       const history = [
-        ...data.campaignEvents.map(item => ({ date: item.at, title: eventTitles[item.kind] || statuses[item.kind] || item.kind, body: item.note })),
+        ...data.campaignEvents.map(item => ({ date: item.at, title: eventTitles[item.kind] || statuses[item.kind] || item.kind,
+          body: [item.note, item.message, item.actor].filter(Boolean).join("\n") })),
         ...data.priorActivity.map(item => ({ date: item.createdAt, title: item.title || item.activityType, body: item.body })),
         ...data.conversation.map(item => ({ date: item.createdAt, title: "Conversación original", body: item.content })),
       ].sort((a, b) => +new Date(b.date) - +new Date(a.date));
@@ -275,6 +284,33 @@ bindForm(batchForm, "lote-error", async input => {
   announce("Lote programado.");
   await load();
 });
+async function reviewBatch(id) {
+  try {
+    const batch = await api("/lotes/" + encodeURIComponent(id));
+    if (!batch.revision) { announce("Este lote ya no está pendiente de aprobación."); return; }
+    reviewingBatch = batch;
+    byId("aprobacion-error").textContent = "";
+    byId("aprobacion-titulo").textContent = batch.type === "reply" ? "Aprobar respuesta" : "Aprobar lote";
+    byId("aprobacion-asunto").textContent = batch.subject;
+    byId("aprobacion-mensaje").textContent = batch.message;
+    byId("aprobacion-hora").textContent = date(batch.requestedAt) + " (Chicago)";
+    const pending = batch.recipients.filter(row => ["draft", "pending"].includes(row.state));
+    byId("aprobacion-destinos").replaceChildren(...pending.map(row => element("li", row.email)));
+    byId("aprobacion-origen").textContent = batch.preparedBy;
+    byId("aprobacion-intervalo").textContent = pending.length > 1 ? batch.intervalMinutes + " minutos entre envíos" : "";
+    byId("aprobacion-confirmar").disabled = !latest.mailEnabled;
+    if (!approvalDialog.open) approvalDialog.showModal();
+  } catch (error) { announce(error.message, true); }
+}
+
+bindForm(approvalForm, "aprobacion-error", async () => {
+  const batch = reviewingBatch;
+  await api("/lotes/" + encodeURIComponent(batch.id) + "/aprobar", { method: "POST", body: { revision: batch.revision } });
+  approvalDialog.close();
+  announce("Aprobado. El correo quedó programado.");
+  await load();
+});
+
 byId("importar").addEventListener("click", async () => {
   importing = true;
   byId("importar").disabled = true;
@@ -314,3 +350,6 @@ setOptions(byId("resultado-form").elements.status, { pending: statuses.pending, 
 byId("nuevo").disabled = true;
 await load();
 byId("nuevo").disabled = !latest;
+
+const reviewId = new URL(location.href).searchParams.get("lote") || "";
+if (latest && /^[a-f0-9]{24}$/i.test(reviewId)) await reviewBatch(reviewId);

@@ -1,4 +1,5 @@
 import path from "node:path";
+import { createHash } from "node:crypto";
 import { METALWORKS_API_V1_PATH } from "./api-keys.js";
 import { expansionModels } from "./expansion-model.js";
 import { createExpansionMail } from "./expansion-mail.js";
@@ -19,11 +20,31 @@ function describeContact(row) {
   };
 }
 
-function describeBatch(row) {
+const actorName = auth => auth.apiKeyLabel ? `${auth.apiKeyLabel} (${auth.email})` : auth.email;
+const batchIdentity = auth => ({ owner: auth.email.trim().toLowerCase(), preparedBy: actorName(auth) });
+
+function draftScope(req, auth) {
+  const header = req.headers?.["idempotency-key"];
+  if (!header) return undefined;
+  if (typeof header !== "string" || !/^[A-Za-z0-9_.:-]{1,100}$/.test(header)) {
+    throw Object.assign(Error("Usa un Idempotency-Key válido de hasta 100 caracteres."), { statusCode: 400 });
+  }
+  return createHash("sha256").update(JSON.stringify([auth.apiKeyId || auth.email, req.path, header])).digest("hex");
+}
+
+function describeBatch(row, detail = false) {
   const recipientCounts = {};
   for (const { state } of row.recipients) recipientCounts[state] = (recipientCounts[state] || 0) + 1;
-  return { id: String(row._id), name: row.campaign, status: row.status, subject: row.subject,
-    nextAt: row.nextAt || null, intervalMinutes: row.intervalMinutes, recipientCounts };
+  const id = String(row._id);
+  return { id, city: row.city, name: row.campaign, status: row.status, subject: row.subject,
+    nextAt: row.nextAt || null, requestedAt: row.requestedAt || null, intervalMinutes: row.intervalMinutes,
+    revision: row.revision || null, recipientCounts, type: row.replySource ? "reply" : "outreach",
+    approvalUrl: row.revision ? page + "?ciudad=" + encodeURIComponent(row.city) + "&lote=" + id : null,
+    ...(detail && { message: row.message, preparedBy: row.preparedBy || row.owner, approvedAt: row.approvedAt || null,
+      recipients: row.recipients.map(item => ({
+        contactId: String(item.contactId), email: item.email, state: item.state, reason: item.reason || "",
+      })) }),
+  };
 }
 
 export function registerMetalworksExpansion(app, {
@@ -52,8 +73,9 @@ export function registerMetalworksExpansion(app, {
       res.set("Cache-Control", "private, no-store");
       const auth = await requireAuth(req, res);
       if (!auth) return;
-      if (!assistant && req.method !== "GET" && !req.is("application/json")) {
-        return res.status(415).json({ error: "Usa application/json." });
+      if (["POST", "PATCH"].includes(req.method) && (!req.is("application/json") ||
+          !req.body || typeof req.body !== "object" || Array.isArray(req.body))) {
+        return res.status(415).json({ error: "Envía un objeto JSON.", ...(assistant && { code: "invalid_json" }) });
       }
       try {
         return res.json(await handler(req, auth));
@@ -61,7 +83,7 @@ export function registerMetalworksExpansion(app, {
         const expected = [400, 404, 409, 503].includes(error.statusCode);
         if (!expected) console.warn("[Metal Works] Operación de Campañas fallida.", error.code || error.name);
         const status = expected ? error.statusCode : 503;
-        const code = { 400: "invalid_request", 404: "campaign_contact_not_found", 409: "conflict", 503: "campaigns_unavailable" };
+        const code = { 400: "invalid_request", 404: "campaign_record_not_found", 409: "conflict", 503: "campaigns_unavailable" };
         return res.status(status).json({
           error: expected ? error.message : "No se pudo completar la operación de Campañas.",
           ...(assistant && { ok: false, code: code[status] }),
@@ -71,14 +93,17 @@ export function registerMetalworksExpansion(app, {
   }
 
   app.get(api, guard(req => service.dashboard(req.query)));
-  app.post(api + "/importar", guard(() => service.importArchived()));
+  app.post(api + "/importar", guard((_req, auth) => service.importArchived(actorName(auth))));
   app.get(api + "/contactos/:id", guard(req => service.detail(req.params.id)));
-  app.post(api + "/contactos", guard(req => service.saveContact(null, req.body)));
-  app.patch(api + "/contactos/:id", guard(req => service.saveContact(req.params.id, req.body)));
-  app.post(api + "/contactos/:id/estado", guard(req => service.manualOutcome(req.params.id, req.body)));
-  app.post(api + "/contactos/:id/convertir", guard(req => service.convert(req.params.id, req.body)));
+  app.post(api + "/contactos", guard((req, auth) => service.saveContact(null, req.body, actorName(auth))));
+  app.patch(api + "/contactos/:id", guard((req, auth) => service.saveContact(req.params.id, req.body, actorName(auth))));
+  app.post(api + "/contactos/:id/estado", guard((req, auth) => service.manualOutcome(req.params.id, req.body, actorName(auth))));
+  app.post(api + "/contactos/:id/convertir", guard((req, auth) => service.convert(req.params.id, req.body, actorName(auth))));
   app.post(api + "/lotes", guard((req, auth) => service.schedule(req.body, auth.email.trim().toLowerCase())));
-  app.post(api + "/lotes/:id", guard(req => service.batchAction(req.params.id, req.body)));
+  app.get(api + "/lotes/:id", guard(async req => describeBatch(await service.readBatch(req.params.id), true)));
+  app.post(api + "/lotes/:id", guard((req, auth) => service.batchAction(req.params.id, req.body, auth.email)));
+  app.post(api + "/lotes/:id/aprobar", guard(async (req, auth) =>
+    describeBatch(await service.approveBatch(req.params.id, req.body.revision, auth.email), true)));
 
   app.get(assistantApi, guard(async req => {
     const data = await service.dashboard(req.query || {});
@@ -94,10 +119,43 @@ export function registerMetalworksExpansion(app, {
     const { contact, campaignEvents, priorActivity } = await service.detail(req.params.id);
     return {
       ok: true, as_of: new Date().toISOString(), contact: { ...describeContact(contact), notes: contact.notes || "" },
-      history: campaignEvents.map(({ kind, note, at }) => ({ kind, note, at })),
+      history: campaignEvents.map(({ _id, kind, note, message, at, actor, replySource }) => ({
+        id: _id, kind, note, message: message || "", at, actor: actor || "", canReply: Boolean(replySource?.uid),
+      })),
       priorActivity: priorActivity.map(({ activityType, title, body, createdAt }) => ({ activityType, title, body, createdAt })),
     };
   }, true));
+
+  const mutate = handler => guard(async (req, auth) => ({ ok: true, ...await handler(req, auth) }), true);
+  app.post(assistantApi + "/import", mutate((_req, auth) => service.importArchived(actorName(auth))));
+  app.post(assistantApi + "/contacts", mutate(async (req, auth) => ({
+    contact: describeContact(await service.saveContact(null, req.body, actorName(auth))),
+  })));
+  app.patch(assistantApi + "/contacts/:id", mutate(async (req, auth) => ({
+    contact: describeContact(await service.saveContact(req.params.id, req.body, actorName(auth))),
+  })));
+  app.post(assistantApi + "/contacts/:id/notes", mutate((req, auth) => service.addNote(req.params.id, req.body, actorName(auth))));
+  app.post(assistantApi + "/contacts/:id/status", mutate(async (req, auth) => ({
+    contact: describeContact(await service.manualOutcome(req.params.id, req.body, actorName(auth))),
+  })));
+  app.post(assistantApi + "/contacts/:id/convert", mutate((req, auth) => service.convert(req.params.id, req.body, actorName(auth))));
+  app.post(assistantApi + "/contacts/:id/replies", mutate(async (req, auth) => ({
+    batch: describeBatch(await service.draftReply(req.params.id, req.body, batchIdentity(auth), draftScope(req, auth)), true),
+  })));
+  app.get(assistantApi + "/batches/:id", mutate(async req => ({
+    batch: describeBatch(await service.readBatch(req.params.id), true),
+  })));
+  app.post(assistantApi + "/batches", mutate(async (req, auth) => ({
+    batch: describeBatch(await service.draftBatch(req.body, batchIdentity(auth), draftScope(req, auth)), true),
+  })));
+  app.patch(assistantApi + "/batches/:id", mutate(async (req, auth) => ({
+    batch: describeBatch(await service.editDraft(req.params.id, req.body, actorName(auth)), true),
+  })));
+  for (const [route, action] of [["pause", "pause"], ["resume", "request_resume"], ["cancel", "cancel"]]) {
+    app.post(assistantApi + "/batches/:id/" + route, mutate(async (req, auth) => ({
+      batch: describeBatch(await service.batchAction(req.params.id, { ...req.body, action }, actorName(auth)), true),
+    })));
+  }
 
   if (env.NODE_ENV !== "test" && !injectedService) setInterval(service.tick, 30_000).unref();
   return service;

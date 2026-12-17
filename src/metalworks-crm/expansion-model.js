@@ -41,19 +41,23 @@ export function expansionModels(mongoose) {
     attemptedAt: Date, sentAt: Date, acceptedAt: Date, bouncedAt: Date, repliedAt: Date,
     reason: String,
   });
+  const replySource = new Schema({ uid: Number, messageId: String, email: String }, { _id: false });
   const batch = new Schema({
     city: { type: String, enum: EXPANSION_CITIES, required: true },
     campaign: { type: String, required: true },
     subject: String, message: String, owner: String,
-    status: { type: String, enum: ["scheduled", "paused", "completed"], default: "scheduled" },
+    status: { type: String, enum: ["draft", "scheduled", "paused", "completed", "cancelled"], default: "scheduled" },
     nextAt: Date, intervalMinutes: Number, pauseReason: String,
+    requestedAt: Date, revision: String, preparedBy: String, approvedBy: String, approvedAt: Date,
+    replySource,
+    idempotencyScope: { type: String, unique: true, sparse: true },
     recipients: [recipient],
   }, options);
   batch.index({ status: 1, nextAt: 1 });
   batch.index({ "recipients._id": 1 });
   const event = new Schema({
     _id: String, contactId: { type: ref, required: true, index: true }, batchId: ref,
-    kind: String, note: String, at: { type: Date, default: Date.now },
+    kind: String, note: String, message: String, replySource, actor: String, at: { type: Date, default: Date.now },
   }, { versionKey: false });
   const state = new Schema({
     _id: String, nextDispatchAt: Date, lastUid: Number, inboxCheckedAt: Date, inboxError: String,

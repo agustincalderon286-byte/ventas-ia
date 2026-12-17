@@ -112,5 +112,20 @@
       <button class="primary" id="lote-confirmar">Programar envíos</button>
     </form>
   </dialog>
+  <dialog id="aprobacion-dialog">
+    <div class="dialog-heading"><h2 id="aprobacion-titulo">Aprobar lote</h2><button data-cerrar="aprobacion-dialog" aria-label="Cerrar">×</button></div>
+    <p class="error" id="aprobacion-error" role="alert"></p>
+    <dl>
+      <dt>Preparado por</dt><dd id="aprobacion-origen"></dd>
+      <dt>Fecha de envío</dt><dd id="aprobacion-hora"></dd>
+      <dt>Destinatarios</dt><dd><ul id="aprobacion-destinos"></ul></dd>
+    </dl>
+    <p id="aprobacion-intervalo"></p>
+    <h3 id="aprobacion-asunto"></h3>
+    <pre id="aprobacion-mensaje" style="white-space: pre-wrap; overflow-wrap: anywhere; font: inherit"></pre>
+    <form id="aprobacion-form">
+      <button class="primary" id="aprobacion-confirmar">Aprobar y programar</button>
+    </form>
+  </dialog>
 </body>
 </html>
