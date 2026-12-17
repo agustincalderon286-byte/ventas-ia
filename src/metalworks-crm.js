@@ -39,6 +39,7 @@ import { registerMetalworksApplicantApiRoutes } from "./metalworks-crm/api-appli
 import { getMasterContextRevisionModel, registerMasterContextRoutes } from "./metalworks-crm/master-context.js";
 import { createMetalworksMediaStore, getMediaKind } from "./metalworks-crm/media.js";
 import { registerMetalworksCrmEntryRedirects } from "./metalworks-crm/origin.js";
+import { getMetalworksPasamanosModel, registerMetalworksPasamanosRoutes } from "./metalworks-crm/pasamanos-routes.js";
 import { registerMetalworksFabrication } from "./metalworks-crm/fabrication-routes.js";
 import {
   createGoogleCalendarConnectionStore,
@@ -15857,6 +15858,13 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     } catch (error) {
       respondError(res, 500, `No pude sincronizar Google Calendar: ${cleanText(error?.message || "", 160)}`);
     }
+  });
+
+  registerMetalworksPasamanosRoutes(app, {
+    requireAuth,
+    Ficha: getMetalworksPasamanosModel(mongoose),
+    mongoose,
+    respondError,
   });
 
   return { adminPasswordRecovery, messageAssistant };

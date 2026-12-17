@@ -1,0 +1,133 @@
+"""Abre en FreeCAD un pasamanos bajado del CRM (archivo .pasamanos.json).
+
+El archivo ya trae la geometría calculada por la ficha: esta macro solo arma un sólido
+por pieza. Para cambiar medidas, cambia la ficha en el CRM y vuelve a bajar el archivo.
+"""
+import json
+import os
+
+import FreeCAD as App
+import Part
+
+MM = 25.4
+
+
+def prisma(puntos, ancho, y0):
+    vertices = [App.Vector(x * MM, y0 * MM, z * MM) for x, z in puntos]
+    vertices.append(vertices[0])
+    return Part.Face(Part.makePolygon(vertices)).extrude(App.Vector(0, ancho * MM, 0))
+
+
+def abrir(ruta):
+    with open(ruta, encoding="utf-8") as archivo:
+        datos = json.load(archivo)
+    if datos.get("formato") != "cmw-pasamanos-1":
+        raise ValueError("Ese archivo no es un pasamanos bajado del CRM.")
+    modelo = datos["modelo"]
+    g, r = modelo["geometria"], modelo["resumen"]
+    doc = App.newDocument("Pasamanos")
+    doc.Label = "Pasamanos recto · " + (modelo.get("nombre") or "sin nombre")
+    grupos = {}
+    for familia, etiqueta in (("Riel superior", "Riel superior"), ("Riel inferior", "Riel inferior"),
+                              ("Poste", "Postes"), ("Barrote", "Barrotes")):
+        grupo = doc.addObject("App::DocumentObjectGroup", "Grupo_" + familia.replace(" ", "_"))
+        grupo.Label = etiqueta
+        grupos[familia] = grupo
+    colores = {"Poste": (0.16, 0.36, 0.53), "Barrote": (0.30, 0.52, 0.70)}
+    solidos = []
+    for q in modelo["piezas"]:
+        # Todas las piezas comparten el eje del pasamanos (y = 0).
+        solido = prisma(q["contorno"], q["seccion"], -q["seccion"] / 2)
+        if q.get("hueco"):
+            interior = q["seccion"] - 2 * q["pared"]
+            solido = solido.cut(prisma(q["hueco"], interior, -interior / 2))
+        if not solido.isValid() or len(solido.Solids) != 1:
+            raise ValueError("Revisar el sólido de " + q["codigo"])
+        pieza = doc.addObject("Part::Feature", "Pieza_" + q["codigo"].replace("-", "_"))
+        pieza.Label = q["codigo"] + " · " + q["familia"]
+        pieza.Shape = solido
+        for nombre, tipo, valor in (
+            ("Perfil", "App::PropertyString", q["perfil"]),
+            ("LargoMaximo", "App::PropertyLength", q["largo"] * MM),
+            ("LargoPulgadas", "App::PropertyString", "%.4f in" % q["largo"]),
+            ("AnguloExtremoA", "App::PropertyAngle", q["ang_a"]),
+            ("ReferenciaExtremoA", "App::PropertyString", q["ref_a"]),
+            ("AnguloExtremoB", "App::PropertyAngle", q["ang_b"]),
+            ("ReferenciaExtremoB", "App::PropertyString", q["ref_b"]),
+            ("Marca", "App::PropertyString", q.get("marca") or ""),
+            ("Estado", "App::PropertyString", "Preliminar"),
+        ):
+            pieza.addProperty(tipo, nombre, "Taller")
+            setattr(pieza, nombre, valor)
+        if getattr(pieza, "ViewObject", None) is not None:
+            pieza.ViewObject.ShapeColor = colores.get(q["familia"], (0.24, 0.48, 0.65))
+        grupos[q["familia"]].addObject(pieza)
+        solidos.append(pieza)
+
+    concreto = doc.addObject("Part::Feature", "Concreto")
+    concreto.Label = "Concreto · referencia de obra"
+    concreto.Shape = prisma(g["concreto"], r["ancho"], -g["poste"] / 2)
+    if getattr(concreto, "ViewObject", None) is not None:
+        concreto.ViewObject.ShapeColor = (0.72, 0.75, 0.78)
+        concreto.ViewObject.Transparency = 60
+
+    hoja = doc.addObject("Spreadsheet::Sheet", "Medidas")
+    filas = [
+        ("Trabajo", modelo.get("nombre") or "Sin nombre"), ("Estado", "PRELIMINAR"),
+        ("Avance (in)", r["avance"]), ("Subida (in)", r["subida"]), ("Huellas", r["huellas"]),
+        ("Subida del piso a la primera huella (in)", r["subida_piso"]), ("Descanso (in)", r["descanso"]),
+        ("Caída del descanso (grados)", round(r["caida_grados"], 4)), ("Caída hacia", r["caida_sentido"]),
+        ("Desnivel del descanso (in)", round(r["desnivel_descanso"], 4)),
+        ("Pendiente de la escalera (grados)", round(r["angulo"], 4)),
+        ("Diagonal nariz a nariz (in)", round(r["diagonal"], 4)),
+        ("Altura final del riel superior (in)", r["altura_final"]),
+        ("Holgura del riel inferior (in)", r["holgura"]),
+        ("Hueco triangular máximo (in)", round(r["hueco"], 4)),
+        ("Apoyos del freno (in)", round(r["apoyos"], 4)), ("Calce del taller (in)", round(r["calce"], 4)),
+        ("Piezas", r["piezas"]),
+        ("Nota", "Para cambiar medidas, edita la ficha en el CRM y vuelve a bajar el archivo."),
+    ]
+    for i, (nombre, valor) in enumerate(filas, 1):
+        hoja.set("A%d" % i, str(nombre))
+        hoja.set("B%d" % i, str(valor))
+
+    despiece = doc.addObject("Spreadsheet::Sheet", "Despiece")
+    titulos = ["Pieza", "Perfil", "Largo máx. (in)", "Ángulo A (°)", "Extremo A", "Ángulo B (°)", "Extremo B", "Marca", "Estado"]
+    for columna, titulo in zip("ABCDEFGHI", titulos):
+        despiece.set(columna + "1", titulo)
+    for fila, q in enumerate(modelo["piezas"], 2):
+        valores = [q["codigo"], q["perfil"], "%.4f" % q["largo"], "%.2f" % q["ang_a"], q["ref_a"],
+                   "%.2f" % q["ang_b"], q["ref_b"], q.get("marca") or "", "Preliminar"]
+        for columna, valor in zip("ABCDEFGHI", valores):
+            despiece.set(columna + str(fila), str(valor))
+    doc.recompute()
+    return doc, len(solidos)
+
+
+def principal():
+    ruta = os.environ.get("PASAMANOS_JSON", "")
+    salida = os.environ.get("PASAMANOS_SALIDA", "")
+    if not ruta:
+        import FreeCADGui as Gui
+        from PySide import QtWidgets
+        ruta, _ = QtWidgets.QFileDialog.getOpenFileName(
+            Gui.getMainWindow(), "Selecciona el pasamanos bajado del CRM", os.path.expanduser("~/Downloads"),
+            "Pasamanos del CRM (*.json)")
+        if not ruta:
+            return
+        try:
+            abrir(ruta)
+        except (KeyError, TypeError, ValueError, OSError, Part.OCCError) as error:
+            QtWidgets.QMessageBox.warning(Gui.getMainWindow(), "Pasamanos", str(error))
+            return
+        vista = Gui.activeDocument().activeView()
+        vista.viewAxonometric()
+        vista.fitAll()
+        return
+    doc, cuantos = abrir(ruta)
+    if salida:
+        doc.saveAs(salida)
+    print("PASAMANOS_OK %d piezas" % cuantos)
+
+
+principal()
