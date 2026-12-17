@@ -117,7 +117,7 @@ export function registerMetalworksCrmLeadOperationRoutes(app, dependencies) {
           .lean(),
       ]);
 
-      if (!leadDoc) {
+      if (!leadDoc || leadDoc.campaignDetachedAt) {
         return respondError(res, 404, "No encontre ese lead.");
       }
 
@@ -151,7 +151,7 @@ export function registerMetalworksCrmLeadOperationRoutes(app, dependencies) {
     try {
       const leadDoc = await MetalworksLead.findById(leadId);
 
-      if (!leadDoc) {
+      if (!leadDoc || leadDoc.campaignDetachedAt) {
         return respondError(res, 404, "No encontre ese lead.");
       }
 

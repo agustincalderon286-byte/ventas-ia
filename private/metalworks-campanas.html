@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#17314d">
+  <title>Campañas / Expansión · Chicago Metal Works</title>
+  <link rel="stylesheet" href="/metalworks-crm/expansion.css">
+  <script type="module" src="/metalworks-crm/expansion.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div>
+      <a href="/metalworks-crm/">← Volver a Leads</a>
+      <span>Chicago Metal Works &amp; Fencing</span>
+    </div>
+  </header>
+  <main>
+    <div class="heading">
+      <h1>Campañas / Expansión</h1>
+      <div class="actions">
+        <button id="importar" disabled>Importar archivados</button>
+        <button class="primary" id="nuevo">Nuevo contacto</button>
+      </div>
+    </div>
+    <p id="mensaje" role="status" aria-live="polite"></p>
+    <div class="cities" id="ciudades" role="group" aria-label="Ciudad"></div>
+    <section aria-labelledby="resumen-titulo">
+      <h2 id="resumen-titulo">Actividad por ciudad</h2>
+      <dl class="metrics" id="resumen"></dl>
+    </section>
+    <section aria-labelledby="contactos-titulo">
+      <div class="heading small">
+        <h2 id="contactos-titulo">Contactos</h2>
+        <button class="primary" id="programar" disabled>Programar lote</button>
+      </div>
+      <div class="filters">
+        <label>Temperatura
+          <select id="temperatura"><option value="">Todas</option></select>
+        </label>
+        <label>Estado de envío
+          <select id="estado"><option value="">Todos</option></select>
+        </label>
+        <p id="seleccion"></p>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th aria-label="Seleccionar" scope="col"></th><th scope="col">Compañía</th>
+            <th scope="col">Contacto</th><th scope="col">Temperatura</th><th scope="col">Envío</th>
+            <th scope="col">Último envío</th><th scope="col">Campaña / lote</th>
+          </tr></thead>
+          <tbody id="contactos"></tbody>
+        </table>
+      </div>
+      <div class="pagination" id="paginas" hidden>
+        <button id="anterior">Anterior</button><span id="pagina"></span><button id="siguiente">Siguiente</button>
+      </div>
+    </section>
+    <section aria-labelledby="lotes-titulo">
+      <div class="heading small"><h2 id="lotes-titulo">Lotes</h2><span id="buzon"></span></div>
+      <div id="lotes"></div>
+    </section>
+  </main>
+
+  <dialog id="contacto-dialog">
+    <div class="dialog-heading"><h2 id="contacto-titulo">Contacto</h2><button data-cerrar="contacto-dialog" aria-label="Cerrar">×</button></div>
+    <p class="error" id="contacto-error" role="alert"></p>
+    <form id="contacto-form">
+      <div class="fields">
+        <label>Ciudad<select name="city" required></select></label>
+        <label>Compañía<input name="company" required maxlength="180"></label>
+        <label>Correo<input type="email" name="email" maxlength="254"></label>
+        <label>Teléfono<input type="tel" name="phone" maxlength="40"></label>
+        <label>Sitio web<input name="website" maxlength="400" placeholder="empresa.com"></label>
+        <label>Tipo<input name="type" maxlength="100"></label>
+        <label>Temperatura<select name="temperature"></select></label>
+        <label>Campaña<input name="campaign" maxlength="120"></label>
+        <label class="wide">Notas<textarea name="notes" rows="3" maxlength="8000"></textarea></label>
+        <label class="check wide"><input type="checkbox" name="archived"> Archivado en campaña</label>
+      </div>
+      <button class="primary">Guardar contacto</button>
+    </form>
+    <div id="contacto-operaciones" hidden>
+      <form id="resultado-form" class="subform">
+        <h3>Registrar resultado</h3>
+        <label>Estado<select name="status"></select></label>
+        <label>Detalle<input name="note" required maxlength="1000" placeholder="Qué se confirmó y cuándo"></label>
+        <button>Registrar</button>
+      </form>
+      <form id="convertir-form" class="subform">
+        <h3>Pasar a Leads</h3>
+        <label>Trabajo que solicitó<input name="reason" maxlength="1000"></label>
+        <button class="primary">Convertir a lead caliente</button>
+      </form>
+      <h3>Historial</h3>
+      <ol id="historial"></ol>
+    </div>
+  </dialog>
+
+  <dialog id="lote-dialog">
+    <div class="dialog-heading"><h2 id="lote-titulo">Programar lote</h2><button data-cerrar="lote-dialog" aria-label="Cerrar">×</button></div>
+    <p class="error" id="lote-error" role="alert"></p>
+    <form id="lote-form">
+      <div id="lote-contenido">
+        <p id="destinos"></p>
+        <label>Nombre de campaña o lote<input name="campaign" required maxlength="120"></label>
+        <label>Asunto<input name="subject" required maxlength="140"></label>
+        <label>Correo<textarea name="message" rows="5" required maxlength="12000"></textarea></label>
+        <label>Minutos entre envíos<input name="intervalMinutes" type="number" min="5" max="1440" value="15" required></label>
+      </div>
+      <label>Fecha y hora de inicio <span id="zona"></span><input name="sendAt" type="datetime-local" required></label>
+      <button class="primary" id="lote-confirmar">Programar envíos</button>
+    </form>
+  </dialog>
+</body>
+</html>

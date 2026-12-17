@@ -1,0 +1,54 @@
+:root{color-scheme:light;--blue:#17314d;--accent:#155f7b;--ink:#172a3d;--quiet:#4d6173;--rule:#cbd8e3;--bg:#f2f6fa;--paper:#fff}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:1rem/1.45 system-ui,sans-serif}
+a{color:var(--accent)}
+.top{background:var(--blue);color:#fff;padding:.85rem 1rem}
+.top div{max-width:76rem;margin:auto;display:flex;gap:1.4rem;align-items:center;flex-wrap:wrap}
+.top a{color:#fff}.top span{color:#d7e6f2}
+main{max-width:78rem;margin:auto;padding:1.1rem clamp(.8rem,2.5vw,2rem) 2rem}
+.heading,.dialog-heading,.actions,.filters,.pagination{display:flex;justify-content:space-between;align-items:center;gap:.75rem;flex-wrap:wrap}
+.heading.small h2,.dialog-heading h2{margin:0}
+h1{margin:.1rem 0;font-size:clamp(1.6rem,4vw,2.3rem);letter-spacing:-.025em}
+h2{margin:0 0 .65rem;font-size:1.18rem}h3{margin:0 0 .5rem;font-size:1.03rem}
+section{margin-top:1rem;background:var(--paper);border:1px solid var(--rule);border-radius:.75rem;padding:1rem}
+button,select,input,textarea{font:inherit}
+button{cursor:pointer;padding:.48rem .75rem;min-height:2.6rem;border:1px solid #9db3c7;border-radius:.4rem;background:#fff;color:var(--blue);font-weight:600}
+button:hover:not(:disabled){background:#eaf3fa}button:disabled{opacity:.48;cursor:default}
+button.primary{background:var(--blue);color:#fff;border-color:var(--blue)}
+button.primary:hover:not(:disabled){background:#245673}
+:focus-visible{outline:3px solid #b65b16;outline-offset:2px}
+.cities{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.65rem}
+.cities button[aria-pressed="true"]{color:#fff;background:var(--accent);border-color:var(--accent)}
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(8rem,1fr));margin:0;gap:.5rem}
+.metrics div{background:var(--bg);border-radius:.4rem;padding:.65rem}
+.metrics dt{color:var(--quiet);font-size:.82rem}.metrics dd{margin:0;font-weight:700;font-size:1.3rem}
+.filters{justify-content:flex-start;margin:.75rem 0}.filters p{margin:.25rem 0;color:var(--quiet)}
+label{display:flex;flex-direction:column;gap:.2rem;font-size:.9rem;font-weight:600}
+input:not([type="checkbox"]),select,textarea{background:#fff;color:var(--ink);border:1px solid #9db3c7;padding:.42rem .5rem;border-radius:.35rem;min-width:0}
+input[type="checkbox"]{width:1.15rem;height:1.15rem;accent-color:var(--accent)}
+.table-wrap{overflow:auto}
+table{border-collapse:collapse;text-align:left;width:100%;font-size:.92rem}
+th,td{border-bottom:1px solid var(--rule);padding:.55rem .45rem;vertical-align:top}
+th{white-space:nowrap;color:var(--quiet);font-size:.78rem}td span{display:block;color:var(--quiet)}
+td button.link{border:0;padding:0;min-height:0;background:transparent;text-decoration:underline;color:var(--accent);text-align:left}
+.pagination{justify-content:center;margin-top:.7rem}
+#mensaje:empty,.error:empty{display:none}#mensaje,.error{margin:.65rem 0}.error,[data-error="true"]{color:#a12222}
+#buzon{color:var(--quiet);font-size:.85rem}
+.lote{display:grid;grid-template-columns:minmax(10rem,1fr) auto;gap:.35rem .65rem;border-top:1px solid var(--rule);margin-top:.65rem;padding-top:.65rem}
+.lote p{margin:.2rem 0;color:var(--quiet);font-size:.87rem}.lote button{align-self:start}
+.lote details{grid-column:1/-1}.lote ul{margin:.35rem 0}
+dialog{border:1px solid var(--rule);border-radius:.65rem;color:var(--ink);max-width:min(46rem,calc(100vw - 1.1rem));width:100%;padding:1rem;max-height:90vh}
+dialog::backdrop{background:#12283cab}
+.dialog-heading{margin-bottom:.7rem}.dialog-heading button{font-size:1.3rem;min-height:2rem;padding:.15rem .6rem}
+.fields,.subform{display:grid;grid-template-columns:1fr 1fr;gap:.6rem}
+.wide,.subform h3{grid-column:1/-1}.check{flex-direction:row;align-items:center}
+form button{margin-top:.65rem}.subform{border-top:1px solid var(--rule);padding:.7rem 0;margin-top:.7rem}
+.subform button{justify-self:start}#lote-form label{margin:.5rem 0}
+#historial small{display:block;color:var(--quiet)}#historial li{margin-bottom:.45rem;overflow-wrap:anywhere}
+@media(max-width:42rem){
+  .heading{align-items:flex-start}.actions{justify-content:flex-start}
+  .filters label{flex:1 1 8rem}.lote{grid-template-columns:1fr}
+  .fields,.subform{grid-template-columns:1fr}.metrics{grid-template-columns:repeat(2,1fr)}
+  .top div{gap:.4rem .9rem}
+}

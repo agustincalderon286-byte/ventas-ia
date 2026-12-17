@@ -549,7 +549,7 @@ export function registerMetalworksCrmApiRoutes(app, dependencies) {
     const auth = await requireAuth(req, res);
     if (!auth) return;
 
-    const query = {};
+    const query = { campaignDetachedAt: null };
     const filtersApplied = {};
     const current = now();
 

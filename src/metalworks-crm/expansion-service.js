@@ -1,0 +1,470 @@
+import { randomUUID } from "node:crypto";
+import {
+  archivedExpansionLeadFilter, closeExpansionBatch, expansionCompany,
+  EXPANSION_CITIES, EXPANSION_DEFAULT_INTERVAL, EXPANSION_MAX_BATCH_SIZE, EXPANSION_MIN_INTERVAL,
+  EXPANSION_STATUSES, EXPANSION_TEMPERATURES, pauseExpansionBatch,
+} from "./expansion-model.js";
+import { campaignEmail, readCampaignMailEvent, validCampaignEmail } from "./expansion-mail.js";
+
+const clockId = "outreach";
+const expiry = 2 * 60_000;
+const zone = "America/Chicago";
+const titles = {
+  imported: "Importado desde Leads archivados", scheduled: "Correo programado", sent: "Correo enviado",
+  accepted: "Correo aceptado por el proveedor", bounced: "Correo rebotado", replied: "Respondió a la campaña",
+  pending: "Envío pendiente", converted: "Convertido a lead caliente", skipped: "Envío omitido",
+  review: "Envío por verificar",
+};
+const objectId = value => typeof value === "string" && /^[a-f0-9]{24}$/i.test(value);
+const text = (value, max) => typeof value === "string" ? value.trim().slice(0, max) : "";
+const sameId = (a, b) => a != null && b != null && String(a) === String(b);
+const cityOf = value => check(EXPANSION_CITIES.includes(value), 400, "Elige una ciudad válida.") && value;
+const check = (condition, statusCode, message) => {
+  if (!condition) throw Object.assign(Error(message), { statusCode });
+  return condition;
+};
+
+function contactFields(input, current = {}) {
+  const data = {
+    city: cityOf(input.city ?? current.city),
+    company: text(input.company ?? current.company, 180),
+    email: campaignEmail(input.email ?? current.email),
+    phone: text(input.phone ?? current.phone, 40),
+    website: text(input.website ?? current.website, 400),
+    type: text(input.type ?? current.type, 100),
+    temperature: input.temperature ?? current.temperature ?? "cold",
+    notes: text(input.notes ?? current.notes, 8000),
+    campaign: text(input.campaign ?? current.campaign, 120),
+  };
+  check(data.company && EXPANSION_TEMPERATURES.includes(data.temperature) &&
+    (!data.email || validCampaignEmail(data.email)), 400, "Revisa la compañía, el correo y la temperatura.");
+  if (data.website) {
+    try {
+      const url = new URL(/^[a-z][\w+.-]*:/i.test(data.website) ? data.website : "https://" + data.website);
+      if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) throw Error();
+      data.website = url.href;
+    } catch { check(false, 400, "Escribe un sitio web con una dirección HTTP o HTTPS."); }
+  }
+  return data;
+}
+
+export function createExpansionService({
+  mongo, contacts, batches, events, state, leads, activity, mail, normalizePhone,
+  getAllowedEmails, parseLocal, now = () => new Date(),
+}) {
+  const transaction = callback => mongo.transaction(callback);
+  const readContact = async (id, session) => {
+    check(objectId(id), 400, "Contacto inválido.");
+    const contact = await contacts.findById(id, null, { session });
+    check(contact, 404, "No encontré el contacto.");
+    return contact;
+  };
+  const readBatch = async (id, session) => {
+    check(objectId(id), 400, "Lote inválido.");
+    const batch = await batches.findById(id, null, { session });
+    check(batch, 404, "No encontré el lote.");
+    return batch;
+  };
+
+  function leadActivity(leadId, record) {
+    return {
+      leadId, externalEventKey: "expansion:" + record._id, activityType: "campaign_" + record.kind,
+      title: titles[record.kind], body: record.note, meta: { campaignContactId: String(record.contactId) },
+      createdAt: record.at,
+    };
+  }
+
+  async function log(contact, kind, note, session, key = randomUUID(), batchId = contact.batchId) {
+    const record = { _id: key, contactId: contact._id, batchId, kind, note, at: now() };
+    const created = await events.updateOne({ _id: key }, { $setOnInsert: record }, { upsert: true, session });
+    if (created.upsertedCount && contact.hotLeadId) await activity.create([leadActivity(contact.hotLeadId, record)], { session });
+  }
+
+  async function pause(batch, reason, session) {
+    const queued = pauseExpansionBatch(batch, reason);
+    if (queued.length) await contacts.updateMany({ _id: { $in: queued }, queuedBatchId: batch._id },
+      { $set: { deliveryStatus: "pending" } }, { session });
+  }
+
+  async function releaseRecipient(contact, reason, session) {
+    if (!contact.queuedBatchId) return;
+    const batch = await batches.findById(contact.queuedBatchId, null, { session });
+    const recipient = batch?.recipients.find(item => sameId(item.contactId, contact._id));
+    check(recipient?.state !== "sending", 409, "El correo ya se está enviando. Vuelve a revisar en un momento.");
+    if (recipient && ["pending", "scheduled"].includes(recipient.state)) {
+      recipient.state = "skipped";
+      recipient.reason = reason;
+      if (!batch.recipients.some(item => ["pending", "scheduled", "sending"].includes(item.state))) {
+        batch.status = "completed";
+        batch.nextAt = null;
+      }
+      await batch.save({ session });
+    }
+    contact.queuedBatchId = null;
+  }
+
+  async function importArchived() {
+    const pending = await leads.find(archivedExpansionLeadFilter).select("_id").sort({ _id: 1 }).limit(25).lean();
+    let imported = 0;
+    for (const { _id } of pending) {
+      imported += await transaction(async session => {
+        const lead = await leads.findOne({ ...archivedExpansionLeadFilter, _id }, null, { session }).lean();
+        if (!lead) return 0;
+        const ident = expansionCompany(lead.fullName);
+        if (!ident) return 0;
+        const last = await activity.findOne({ leadId: _id, activityType: "scheduled_email" }, null, { session })
+          .sort({ createdAt: -1 }).lean();
+        const email = campaignEmail(lead.email);
+        const [contact] = await contacts.create([{
+          ...ident, originalLeadId: _id, email: validCampaignEmail(email) ? email : "",
+          phone: lead.phoneDisplay || lead.phone, type: lead.projectType,
+          website: lead.website || lead.websiteUrl || "", archivedAt: now(),
+          notes: [lead.privateNotes, lead.qualificationNotes, lead.details].filter(Boolean).join("\n\n"),
+          ...(last && { deliveryStatus: "accepted", lastSentAt: last.createdAt, acceptedAt: last.createdAt }),
+        }], { session });
+        await leads.updateOne({ _id }, { $set: { campaignDetachedAt: now() } }, { session });
+        await log(contact, "imported", lead.fullName, session, "import:" + _id);
+        return 1;
+      });
+    }
+    return { imported, remaining: await leads.countDocuments(archivedExpansionLeadFilter) };
+  }
+
+  async function dashboard(query) {
+    const city = cityOf(query.city || EXPANSION_CITIES[0]);
+    const pageSize = 60;
+    const page = Number(query.page || 1);
+    check(Number.isSafeInteger(page) && page > 0 && page <= 10000, 400, "Página inválida.");
+    const filter = { city, convertedAt: null };
+    if (query.temperature) {
+      check(EXPANSION_TEMPERATURES.includes(query.temperature), 400, "Temperatura inválida.");
+      filter.temperature = query.temperature;
+    }
+    if (query.status) {
+      check(EXPANSION_STATUSES.includes(query.status), 400, "Estado inválido.");
+      filter.deliveryStatus = query.status;
+    }
+    const counter = field => ({ $sum: { $cond: [{ $ne: [{ $ifNull: ["$" + field, null] }, null] }, 1, 0] } });
+    const [items, total, stats, lots, mailState, importable] = await Promise.all([
+      contacts.find(filter).select("-notes").sort({ updatedAt: -1, _id: -1 }).skip((page - 1) * pageSize).limit(pageSize).lean(),
+      contacts.countDocuments(filter),
+      contacts.aggregate([{ $group: {
+        _id: "$city", total: { $sum: 1 }, sent: counter("lastSentAt"), accepted: counter("acceptedAt"),
+        bounced: counter("bouncedAt"), replies: counter("repliedAt"), converted: counter("convertedAt"),
+      } }]),
+      batches.find({ city }).sort({ updatedAt: -1 }).limit(30).select("-message").lean(),
+      state.findById(clockId).select("inboxCheckedAt inboxError").lean(),
+      leads.countDocuments(archivedExpansionLeadFilter),
+    ]);
+    return {
+      city, items, total, page, pageSize, batches: lots, importable, mailEnabled: mail.enabled, mailState,
+      cities: EXPANSION_CITIES.map(name => ({
+        city: name, total: 0, sent: 0, accepted: 0, bounced: 0, replies: 0, converted: 0,
+        ...stats.find(item => item._id === name),
+      })),
+    };
+  }
+
+  async function detail(id) {
+    const contact = await readContact(id);
+    const [campaignEvents, priorActivity, original] = await Promise.all([
+      events.find({ contactId: contact._id }).sort({ at: -1, _id: -1 }).limit(100).lean(),
+      contact.originalLeadId ? activity.find({ leadId: contact.originalLeadId }).select("activityType title body createdAt")
+        .sort({ createdAt: -1 }).limit(80).lean() : [],
+      contact.originalLeadId ? leads.findById(contact.originalLeadId).select("conversationHistory").lean() : null,
+    ]);
+    return { contact, campaignEvents, priorActivity, conversation: original?.conversationHistory?.slice(-80) || [] };
+  }
+
+  async function saveContact(id, input) {
+    if (!id) return contacts.create({ ...contactFields(input), ...(input.archived === true && { archivedAt: now() }) });
+    return transaction(async session => {
+      const contact = await readContact(id, session);
+      check(!contact.convertedAt, 409, "Este contacto ya está en Leads.");
+      const data = contactFields(input, contact);
+      check(!contact.queuedBatchId || data.email === contact.email && data.city === contact.city,
+        409, "Retira el contacto del lote antes de cambiar su ciudad o correo.");
+      if (data.email !== contact.email && contact.deliveryStatus === "bounced") contact.deliveryStatus = "pending";
+      contact.set(data);
+      if (typeof input.archived === "boolean") contact.archivedAt = input.archived ? contact.archivedAt || now() : null;
+      return contact.save({ session });
+    });
+  }
+
+  function future(value) {
+    check(typeof value === "string" &&
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:\d{2})$/.test(value),
+    400, "Selecciona una fecha y hora válidas.");
+    const date = parseLocal(value, zone);
+    check(date && date > now(), 400, "La fecha debe ser futura.");
+    return date;
+  }
+
+  async function schedule(input, owner) {
+    check(mail.enabled, 503, "El buzón oficial de campañas aún no está habilitado.");
+    const city = cityOf(input.city);
+    const ids = Array.isArray(input.contactIds) && input.contactIds.length <= EXPANSION_MAX_BATCH_SIZE ?
+      [...new Set(input.contactIds.map(String))] : [];
+    const campaign = text(input.campaign, 120);
+    const subject = text(input.subject, 140);
+    const message = text(input.message, 12_000);
+    const intervalMinutes = input.intervalMinutes ?? EXPANSION_DEFAULT_INTERVAL;
+    check(ids.length && ids.length <= EXPANSION_MAX_BATCH_SIZE && ids.every(objectId),
+      400, "Selecciona de uno a cinco contactos.");
+    check(campaign && subject && !/[\r\n]/.test(subject) && message &&
+      Number.isInteger(intervalMinutes) && intervalMinutes >= EXPANSION_MIN_INTERVAL && intervalMinutes <= 1440,
+    400, "Revisa el asunto, el mensaje y el intervalo mínimo de 5 minutos.");
+    const nextAt = future(input.sendAt);
+    return transaction(async session => {
+      const rows = await contacts.find({ _id: { $in: ids }, city, convertedAt: null }, null, { session });
+      check(rows.length === ids.length &&
+        rows.every(row => validCampaignEmail(row.email || "") && !row.queuedBatchId &&
+          row.blockedEmail !== row.email && !row.needsReview && !["bounced", "replied"].includes(row.deliveryStatus)) &&
+        new Set(rows.map(row => row.email)).size === rows.length,
+      409, "La selección tiene correos inválidos, duplicados, bloqueados o contactos de otro lote.");
+      const [batch] = await batches.create([{
+        city, campaign, subject, message, owner, status: "scheduled", nextAt, intervalMinutes,
+        recipients: ids.map(id => ({
+          contactId: id, email: rows.find(row => sameId(row._id, id)).email, state: "scheduled",
+        })),
+      }], { session });
+      await contacts.updateMany({ _id: { $in: ids } },
+        { $set: { deliveryStatus: "scheduled", campaign, batchId: batch._id, queuedBatchId: batch._id } }, { session });
+      for (const row of rows) await log(row, "scheduled", subject, session, "schedule:" + batch._id + ":" + row._id, batch._id);
+      return batch;
+    });
+  }
+
+  async function batchAction(id, input) {
+    return transaction(async session => {
+      const batch = await readBatch(id, session);
+      if (input.action === "pause" && batch.status === "scheduled") {
+        await pause(batch, "Pausado en el CRM.", session);
+      } else if (input.action === "resume" && batch.status === "paused") {
+        check(mail.enabled, 503, "El buzón oficial de campañas aún no está habilitado.");
+        check(!batch.recipients.some(row => row.state === "sending"), 409, "Hay un envío en curso.");
+        const pending = batch.recipients.filter(row => row.state === "pending");
+        check(pending.length, 409, "Este lote ya no tiene destinatarios pendientes.");
+        batch.nextAt = future(input.sendAt);
+        for (const row of pending) row.state = "scheduled";
+        batch.status = "scheduled";
+        batch.pauseReason = "";
+        await contacts.updateMany({ _id: { $in: pending.map(row => row.contactId) }, queuedBatchId: batch._id },
+          { $set: { deliveryStatus: "scheduled" } }, { session });
+      } else {
+        check(false, 409, "Ese lote no admite la acción indicada.");
+      }
+      return batch.save({ session });
+    });
+  }
+
+  async function recordOutcome(contact, kind, note, session, batch, recipient, key) {
+    const at = now();
+    const current = !batch || sameId(contact.batchId, batch._id);
+    if (["accepted", "sent"].includes(kind)) {
+      if (current && (kind === "sent" || !contact.lastSentAt || recipient && !recipient.sentAt)) contact.lastSentAt = at;
+      if (kind === "accepted") contact.acceptedAt = at;
+    } else if (kind === "bounced") {
+      contact.bouncedAt = at;
+      contact.blockedEmail = recipient?.email || contact.email;
+    } else if (kind === "replied") {
+      contact.repliedAt = at;
+      contact.temperature = "hot";
+    }
+    if (current) {
+      contact.deliveryStatus = ["review", "skipped"].includes(kind) ? "pending" : kind;
+      contact.needsReview = kind === "review";
+    }
+    if (recipient) {
+      recipient.state = kind;
+      recipient.reason = note;
+      if (kind === "accepted" || kind === "sent") recipient.sentAt ||= at;
+      if (["accepted", "bounced", "replied"].includes(kind)) recipient[kind + "At"] = at;
+    }
+    if (batch && sameId(contact.queuedBatchId, batch._id)) contact.queuedBatchId = null;
+    await contact.save({ session });
+    await log(contact, kind, note, session, key, batch?._id);
+    if (batch && ["bounced", "review"].includes(kind)) {
+      await pause(batch, note, session);
+    } else if (batch) {
+      closeExpansionBatch(batch);
+    }
+    if (batch) await batch.save({ session });
+  }
+
+  async function manualOutcome(id, input) {
+    const status = input.status;
+    const note = text(input.note, 1000);
+    check(["pending", "sent", "accepted", "bounced", "replied"].includes(status) && note, 400, "Indica el estado y un detalle.");
+    return transaction(async session => {
+      const contact = await readContact(id, session);
+      const batch = contact.batchId && await batches.findById(contact.batchId, null, { session });
+      const row = batch?.recipients.find(item => sameId(item.contactId, contact._id));
+      check(row?.state !== "sending", 409, "Hay un envío en curso. Vuelve a revisar en un momento.");
+      if (status === "pending") {
+        await releaseRecipient(contact, note, session);
+        await recordOutcome(contact, status, note, session);
+      } else {
+        await recordOutcome(contact, status, note, session, batch, row);
+      }
+      return contact;
+    });
+  }
+
+  async function convert(id, input) {
+    return transaction(async session => {
+      const contact = await readContact(id, session);
+      if (contact.hotLeadId) return { leadId: String(contact.hotLeadId) };
+      const reason = text(input?.reason, 1000);
+      check(contact.repliedAt || reason, 409, "Registra la respuesta o indica qué trabajo solicitó.");
+      await releaseRecipient(contact, "El contacto pasó a Leads.", session);
+      const tag = [contact.city, contact.campaign, contact.website].filter(Boolean).join(" · ");
+      const fields = {
+        fullName: contact.company, email: contact.email, phone: normalizePhone(contact.phone),
+        phoneDisplay: contact.phone, city: contact.city === "Chicago-Daniel" ? "Chicago" : contact.city, projectType: contact.type,
+        status: "contacted", qualificationTier: "hot", campaignDetachedAt: null, campaignConvertedAt: now(),
+        lastContactAt: contact.repliedAt || now(), updatedAt: now(),
+      };
+      let leadId = contact.originalLeadId;
+      if (leadId) {
+        const updated = await leads.updateOne({ _id: leadId }, { $set: fields }, { session });
+        check(updated.matchedCount, 409, "No encontré la ficha histórica de origen.");
+      } else {
+        const [newLead] = await leads.create([{
+          ...fields, sourceType: "campaign_expansion", details: contact.notes, createdAt: now(),
+        }], { session });
+        leadId = newLead._id;
+      }
+      const history = await events.find({ contactId: contact._id }, null, { session }).sort({ at: 1 }).lean();
+      if (history.length) await activity.insertMany(history.map(record => leadActivity(leadId, record)), { session });
+      contact.hotLeadId = leadId;
+      contact.convertedAt = now();
+      contact.temperature = "hot";
+      await contact.save({ session });
+      await log(contact, "converted", [tag, reason, contact.notes].filter(Boolean).join("\n").slice(0, 6000), session);
+      return { leadId: String(leadId) };
+    });
+  }
+
+  async function receive(event, mailKey, subject) {
+    return transaction(async session => {
+      const identifier = event.attemptId;
+      const query = identifier ? { "recipients._id": identifier } : {
+        recipients: { $elemMatch: { email: { $in: event.emails }, state: { $in: ["sending", "accepted", "sent", "review"] },
+          attemptedAt: { $gte: new Date(+now() - 30 * 86_400_000) } } },
+      };
+      const candidates = await batches.find(query, null, { session }).limit(2);
+      if (candidates.length !== 1) return;
+      const [batch] = candidates;
+      const attempts = batch.recipients.filter(row => (!identifier || sameId(row._id, identifier)) &&
+        event.emails.includes(row.email) && ["sending", "accepted", "sent", "review", "replied"].includes(row.state));
+      if (attempts.length !== 1) return;
+      const [recipient] = attempts;
+      // A retry of an already recorded mailbox message must not reorder the timeline.
+      const key = mailKey + ":" + recipient._id;
+      if (await events.exists({ _id: key }).session(session)) return;
+      const contact = await contacts.findById(recipient.contactId, null, { session });
+      if (contact) await recordOutcome(contact, event.kind, text(subject, 240) || titles[event.kind],
+        session, batch, recipient, key);
+    });
+  }
+
+  async function scanInbox(current) {
+    const oldUid = current.lastUid;
+    const { path, messages } = await mail.inbox(oldUid);
+    let lastUid = oldUid ?? 0;
+    for (const message of messages.sort((a, b) => Number(a.uid) - Number(b.uid))) {
+      const uid = Number(message.uid);
+      if (!Number.isSafeInteger(uid) || uid <= lastUid) continue;
+      const subject = text(message.subject, 500);
+      const sender = campaignEmail(message.from?.address);
+      if (oldUid != null && (/\[CMW-[a-f0-9]{24}\]/i.test(subject) ||
+        /^(mailer-daemon|postmaster)@/.test(sender) || /undeliver|delivery status|mail delivery fail/i.test(subject))) {
+        const event = readCampaignMailEvent(message, await mail.source(path, uid));
+        if (event) await receive(event, "hostinger:" + (message.messageId || uid), subject);
+      }
+      lastUid = uid;
+    }
+    await state.updateOne({ _id: clockId }, { $max: { lastUid }, $set: { inboxCheckedAt: now(), inboxError: "" } });
+    return messages.length < 50;
+  }
+
+  async function recover() {
+    const due = new Date(+now() - expiry);
+    const stuck = await batches.findOne({ recipients: { $elemMatch: { state: "sending", attemptedAt: { $lte: due } } } })
+      .select("_id").lean();
+    if (!stuck) return;
+    await transaction(async session => {
+      const batch = await batches.findById(stuck._id, null, { session });
+      const row = batch?.recipients.find(item => item.state === "sending" && item.attemptedAt <= due);
+      if (!row) return;
+      const contact = await contacts.findById(row.contactId, null, { session });
+      if (contact) await recordOutcome(contact, "review", "El envío quedó sin confirmación. Revisa el buzón antes de continuar.",
+        session, batch, row, "timeout:" + row._id);
+    });
+  }
+
+  async function claim() {
+    return transaction(async session => {
+      const time = now();
+      const clock = await state.findById(clockId, null, { session });
+      if (clock.nextDispatchAt > time) return null;
+      const batch = await batches.findOne({
+        status: "scheduled", nextAt: { $lte: time }, "recipients.state": "scheduled",
+      }, null, { session }).sort({ nextAt: 1, _id: 1 });
+      if (!batch) return null;
+      const row = batch.recipients.find(item => item.state === "scheduled");
+      const contact = await contacts.findById(row.contactId, null, { session });
+      if (!contact || !getAllowedEmails().map(campaignEmail).includes(batch.owner)) {
+        await pause(batch, "El lote requiere revisión de un operador.", session);
+        await batch.save({ session });
+        return null;
+      }
+      if (contact.convertedAt || contact.email !== row.email || contact.blockedEmail === row.email ||
+        contact.repliedAt && contact.repliedAt >= batch.createdAt) {
+        batch.nextAt = new Date(+time + batch.intervalMinutes * 60_000);
+        await recordOutcome(contact, "skipped", "El contacto cambió o ya respondió.", session, batch, row, "skip:" + row._id);
+        return null;
+      }
+      row.state = "sending";
+      row.attemptedAt = time;
+      // Serialize new sends across server instances, while keeping each batch isolated.
+      clock.nextDispatchAt = new Date(+time + EXPANSION_MIN_INTERVAL * 60_000);
+      batch.nextAt = new Date(+time + batch.intervalMinutes * 60_000);
+      await clock.save({ session });
+      await batch.save({ session });
+      return { batch, row };
+    });
+  }
+
+  let running = false;
+  async function tick() {
+    if (running || !mail.enabled || mongo.readyState !== 1) return;
+    running = true;
+    try {
+      const active = await batches.exists({
+        $or: [{ status: "scheduled" }, { "recipients.attemptedAt": { $gte: new Date(+now() - 30 * 86_400_000) } }],
+      });
+      if (!active) return;
+      await state.updateOne({ _id: clockId }, { $setOnInsert: { nextDispatchAt: new Date(0) } }, { upsert: true });
+      await recover();
+      const clock = await state.findById(clockId).lean();
+      if (!await scanInbox(clock)) return;
+      const job = await claim();
+      if (!job) return;
+      const result = await mail.send(job.batch, job.row);
+      await transaction(async session => {
+        const batch = await batches.findById(job.batch._id, null, { session });
+        const row = batch?.recipients.id(job.row._id);
+        if (row?.state !== "sending") return;
+        const contact = await contacts.findById(row.contactId, null, { session });
+        if (contact) await recordOutcome(contact, result.kind, result.reason || batch.subject, session, batch, row, "send:" + row._id);
+      });
+    } catch {
+      await state.updateOne({ _id: clockId }, { $set: { inboxError: "No se pudo completar la revisión del buzón." } }).catch(() => {});
+      console.warn("[Metal Works] No se pudo procesar Campañas / Expansión.");
+    } finally { running = false; }
+  }
+
+  return { dashboard, detail, importArchived, saveContact, schedule, batchAction, manualOutcome, convert, tick };
+}
