@@ -31,6 +31,7 @@ body{background:#e6edf3}.shell{max-width:1140px;margin:0 auto;background:var(--p
 <button id="chooseGate" type="button" aria-pressed="false">Portón</button>
 </div>
 <select id="type" aria-label="Tipo de pieza" hidden><option value="stair">Pasamanos recto de escalera</option><option value="gate">Portón batiente de una hoja</option><option value="panel">Panel de cerca nivelado</option></select>
+<label id="landingShapeRow">Forma del descanso<select id="landingShape"><option value="straight">En línea con la escalera</option><option value="lateral">Con retorno en L</option></select></label>
 <div class="subviews" id="diagramViews" role="group" aria-label="Parte de la pieza"></div>
 <div class="drawing-header"><h3 id="preview">Cotas del pasamanos</h3><small>Esquema sin escala</small></div>
 <div class="drawing-frame">
@@ -49,7 +50,7 @@ body{background:#e6edf3}.shell{max-width:1140px;margin:0 auto;background:var(--p
 <label id="basisRow" hidden>Referencia del ancho del portón<select id="basis"><option value="faces">Entre caras interiores de postes</option><option value="centers">Entre centros de postes</option></select></label>
 <div class="actions"><button id="sample" class="secondary" type="button">Cargar ejemplo</button><button id="clearExample" class="secondary" type="button">Empezar en blanco</button></div>
 <div id="fields" hidden></div>
-<p id="exampleNotes" class="capture-notes subtle" hidden>Ejemplo con cinco subidas de 7″, cuatro huellas de 11″ y un descanso de 48″ hasta la pared. El poste delantero queda a 4″ de la nariz, medidos hasta la cara del tubo. El poste trasero queda a 8″ de la pared y el extremo del pasamanos a 6″. Son medidas de ejemplo para el dibujo.</p>
+<p id="exampleNotes" class="capture-notes subtle" hidden>Ejemplo con 55″ de avance y 35″ de subida entre narices, cinco huellas de 11″ y un descanso de 50″ con una caída de 1°.</p>
 <p id="cadCaseLink" class="capture-notes"><a href="caso-cad/Vista-del-barandal.html">Ver la prueba CAD del hueco triangular en el caso de 55″ de avance y 35″ de subida</a></p>
 <p id="guidance" class="capture-notes subtle"></p>
 <div id="results" aria-live="polite"></div>
@@ -78,13 +79,14 @@ body{background:#e6edf3}.shell{max-width:1140px;margin:0 auto;background:var(--p
 <summary>Configurar perfiles, postes y barras</summary>
 <p class="subtle">Introduce los perfiles y largos que ofrece tu proveedor. Se acepta 36, 3′ o 3′ 2 3/8″.</p>
 <div class="fields">
-<label id="stairModeRow" hidden>Conjunto de escalera<select id="stairMode"><option value="rail">Solo pasamanos recto</option><option value="guard">Barandal inclinado con barrotes verticales</option></select></label>
-<label>Postes del trabajo<select id="postMode"><option value="none">Usar postes existentes o sin postes</option><option value="new">Incluir dos postes nuevos</option></select></label>
+<label id="stairModeRow" hidden>Conjunto de escalera<select id="stairMode"><option value="auto">Barandal con barrotes desde el concreto</option><option value="rail">Solo pasamanos</option><option value="guard">Barandal con cotas de taller manuales</option></select></label>
+<label id="postModeRow">Postes del trabajo<select id="postMode"><option value="none">Usar postes existentes o sin postes</option><option value="new">Incluir dos postes nuevos</option></select></label>
 </div>
 <div class="fields" id="shopFields"></div>
 </details>
 <div id="shopResults" aria-live="polite"></div>
 <div class="actions"><button id="shopCsv" type="button" disabled>Descargar corte, compra y marcas (CSV)</button></div>
+<div id="freecadActions" class="actions" hidden><button id="freecadModel" type="button" disabled>Descargar modelo para FreeCAD</button> <a href="Caso-CAD-barandal.zip">Descargar macro de FreeCAD</a></div>
 </section>
 <footer>Guardar ficha descarga las medidas, fotos y notas de esta captura en un archivo JSON. Puedes abrirlo de nuevo desde aquí. Para fabricar, revisa el despiece con el plano aprobado.</footer>
 </main>
@@ -95,14 +97,15 @@ const get = id => document.getElementById(id);
 const templates = {
   stair: {
     title: 'Barandal de escalera y descanso',
-    help: 'Mide el avance y la subida desde la primera nariz hasta la nariz del descanso. En Descanso y Arranque puedes capturar la posición de los postes y los extremos del riel.',
+    help: 'Mide el avance y la subida de nariz a nariz y cuenta las huellas entre esos puntos. En Descanso, registra el fondo y la caída del concreto. Las cotas del barandal se ajustan en Descanso, Arranque y Configurar perfiles.',
     fields: [['run','Avance horizontal'],['rise','Subida vertical del tramo inclinado'],['height','Altura vertical prevista del pasamanos'],
       ['landing','Largo horizontal directo (fichas anteriores)'],['steps','Número de subidas'],
       ['landingDepth','Fondo del descanso: nariz a pared'],['wallRail','Extremo del riel superior a pared'],
       ['topPostSetback','Nariz a cara del poste delantero'],['wallPostGap','Pared a cara del poste trasero'],
       ['bottomExtension','Extensión inclinada inferior en proyección horizontal'],['bottomPostSetback','Primera nariz a cara del poste inferior'],
-      ['landingAngle','Caída del descanso en grados'],['landingDrop','Desnivel medido con cinta'],['landingGaugeRun','Distancia horizontal de la medición']],
-    sample: ['44','28','36','','5','48','6','4','8','11','6','1'],
+      ['landingAngle','Caída del descanso en grados'],['landingDrop','Desnivel medido con cinta'],['landingGaugeRun','Distancia horizontal de la medición'],
+      ['treadIntervals','Huellas de la primera nariz al descanso']],
+    sample: ['55','35','','','','50','','','','','','1','','','5'],
     review: ['Confirmar que el tramo y sus escalones siguen una misma pendiente.', 'En el hueco triangular entre huella, contrahuella y riel inferior, comprobar que no pase la esfera de 6″. Meta de taller de 5½″.', 'Definir retornos, extensiones, soportes y material de anclaje.', 'Verificar si además se requiere un barandal de protección.']
   },
   gate: {
@@ -120,10 +123,18 @@ const templates = {
     review: ['Verificar el hueco arriba y abajo, el desnivel del terreno y el tipo de conexión.', 'Confirmar la luz libre de diseño según el uso. El ejemplo solo distribuye barrotes verticales.', 'Comprobar perfiles, espesor, postes, placas y anclajes en el plano del taller.']
   }
 };
-const state = { type: 'stair', basis:'faces', result: null, photos: [], drafts: {}, shop:{}, lists:null, stairExample:false };
+const state = { type: 'stair', basis:'faces', result: null, photos: [], drafts: {}, shop:{}, lists:null, stairExample:false, landingShape:'straight' };
+const stairDefaults={height:37,wallRail:3,topPostSetback:4,wallPostGap:3,bottomExtension:0,bottomPostSetback:4};
+const lateralFields=[
+  ['stairWidth','Ancho de la escalera'],['leftReturn','Retorno izquierdo'],['rightReturn','Retorno derecho'],
+  ['rightDepth','Fondo derecho hasta la pared'],['rightDepthDrop','Desnivel del fondo derecho'],['edgeInset','Retiro del eje al borde lateral'],
+  ['leftReturnDrop','Desnivel del retorno izquierdo'],['rightReturnDrop','Desnivel del retorno derecho']
+];
+const stairMode=()=>state.type==='stair'&&state.landingShape==='lateral'?'auto':state.shop.stairMode??'auto';
 
 function currentFields() {
   const fields=templates[state.type].fields;
+  if(state.type==='stair') return [...fields,...lateralFields];
   if(state.type!=='gate'||state.basis!=='centers') return fields;
   return [
     ['top','Entre centros arriba'],['middle','Entre centros al centro'],['bottom','Entre centros abajo'],
@@ -151,7 +162,8 @@ function calculate(type, m) {
     const geometry={slopeLength,angle:Math.atan2(m.rise,m.run)*180/Math.PI};
     const lowerLength=(m.bottomExtension??0)*slopeLength/m.run;
     if(lowerLength>0) geometry.bottomSlopeLength=lowerLength;
-    if(m.landingDepth!=null&&m.wallRail!=null&&m.wallRail>=m.landingDepth){
+    const wallRail=m.wallRail??stairDefaults.wallRail;
+    if(state.landingShape==='straight'&&m.landingDepth!=null&&wallRail>=m.landingDepth){
       throw new Error('El espacio a la pared debe ser menor que el fondo del descanso.');
     }
     if(m.landingAngle!=null&&m.landingDrop!=null) throw new Error('Usa grados o desnivel medido con cinta. Guarda una de las dos medidas en Descanso.');
@@ -164,7 +176,17 @@ function calculate(type, m) {
     if(landingSlope!=null&&m.landingDepth!=null&&gaugeRun!==m.landingDepth){
       geometry.landingFullDrop=m.landingDepth*landingSlope;
     }
-    const upperRun=m.landingDepth!=null ? (m.wallRail==null?null:m.landingDepth-m.wallRail) : (m.landing??0);
+    if(state.landingShape==='lateral'){
+      for(const [key,span,drop] of [
+        ['leftReturnLength',m.leftReturn,m.leftReturnDrop],['rightReturnLength',m.rightReturn,m.rightReturnDrop],
+        ['leftDepthLength',m.landingDepth,landingSlope==null?null:m.landingDepth*landingSlope],
+        ['rightDepthLength',m.rightDepth,m.rightDepthDrop]
+      ]){
+        if(span>0) geometry[key]=Math.hypot(span,drop??0);
+      }
+      return geometry;
+    }
+    const upperRun=m.landingDepth!=null ? m.landingDepth-wallRail : (m.landing??0);
     const upperLength=upperRun==null?null:Math.hypot(upperRun,upperRun*(landingSlope??0));
     if(upperLength>0) geometry.landingLength=upperLength;
     if(upperLength!=null&&(upperLength>0||lowerLength>0)) geometry.totalRoute=slopeLength+lowerLength+upperLength;
@@ -189,6 +211,8 @@ const outputs = {
   landingAngle:['Caída del descanso','deg'],landingMeasuredDrop:['Desnivel en la distancia medida','in'],
   landingFullDrop:['Desnivel de pared a nariz del descanso','in'],
   landingLength:['Riel superior del descanso hasta su extremo','in'],
+  leftReturnLength:['Retorno izquierdo del concreto','in'],rightReturnLength:['Retorno derecho del concreto','in'],
+  leftDepthLength:['Costado izquierdo del concreto','in'],rightDepthLength:['Costado derecho del concreto','in'],
   bottomSlopeLength:['Extensión inclinada por debajo de la primera nariz','in'],
   totalRoute:['Recorrido del riel superior sin retornos','in'],
   opening:['Hueco limitante','in'],leafWidth:['Ancho preliminar de hoja','in'],openingVariation:['Variación entre las tres medidas','in'],
@@ -198,7 +222,7 @@ const outputs = {
 const display = (v, u) => u === 'qty' ? String(v) : u === 'deg' ? v.toFixed(2)+'°' : v.toFixed(3)+'″';
 const fieldId = k => 'measure-'+k;
 const optionalStairMeasures=new Set(['landing','steps','landingDepth','wallRail','topPostSetback','wallPostGap','bottomExtension','bottomPostSetback',
-  'landingAngle','landingDrop','landingGaugeRun']);
+  'landingAngle','landingDrop','landingGaugeRun','height','treadIntervals',...lateralFields.map(([key])=>key)]);
 function element(tag, value) {
   const el = document.createElement(tag);
   el.textContent = value;
@@ -207,9 +231,13 @@ function element(tag, value) {
 function renderFields(values = {}) {
   const template = templates[state.type];
   get('basisRow').hidden=state.type!=='gate';
+  get('landingShapeRow').hidden=state.type!=='stair';
+  get('landingShape').value=state.landingShape;
   get('guidance').textContent = state.type==='gate'&&state.basis==='centers'
     ? 'Para postes rectos con caras paralelas, indica el ancho exterior de cada poste en dirección al hueco. Se resta medio ancho de cada poste.'
-    : template.help;
+    : state.type==='stair'&&state.landingShape==='lateral'
+      ? 'Captura avance, subida y huellas en Escalera. En Planta, mide cada retorno, cada fondo, sus desniveles y la distancia del borde lateral al eje de los postes.'
+      : template.help;
   const fields = get('fields');
   fields.replaceChildren();
   for (const [key,label] of currentFields()) {
@@ -237,13 +265,14 @@ function refresh() {
     if(optionalStairMeasures.has(key)&&!raw.trim()) continue;
     const value=readDimension(key,raw);
     if (!validMeasure(key,value)) missing.push(label);
-    m[key] = value;
+    else m[key] = value;
   }
   const result = get('results');
   result.replaceChildren();
+  state.measured = m;
   state.result = null;
   if (missing.length) {
-    result.append(element('p',missing.length===1?'Falta una medida del croquis.':'Faltan '+missing.length+' medidas del croquis.'));
+    result.append(element('p','Revisa estas cotas: '+missing.join(', ')+'.'));
   } else {
     try {
       const calculated = calculate(state.type,m);
@@ -260,7 +289,7 @@ function refresh() {
   }
   get('csv').disabled = !state.result;
   get('exampleNotes').hidden=state.type!=='stair'||!state.stairExample;
-  get('cadCaseLink').hidden=state.type!=='stair'||!state.stairExample;
+  get('cadCaseLink').hidden=state.type!=='stair'||state.landingShape!=='straight';
   syncPointValues();
   updateWorkshop();
 }
@@ -282,6 +311,12 @@ function diagramPoints() {
     ]:[];
   }
   if(state.type==='stair'){
+    if(diagramView==='landing'&&state.landingShape==='lateral') return [
+      ['stairWidth','Ancho de escalera',210,44],['leftReturn','Retorno izq.',65,150],['rightReturn','Retorno der.',355,150],
+      ['landingDepth','Fondo izq.',62,240],['rightDepth','Fondo der.',358,240],
+      ['landingAngle','Fondo izq. (°)'],['landingDrop','Fondo izq. (″)'],['landingGaugeRun','Distancia medida'],
+      ['rightDepthDrop','Nivel fondo der.'],['leftReturnDrop','Nivel retorno izq.'],['rightReturnDrop','Nivel retorno der.'],['edgeInset','Borde a eje']
+    ];
     if(diagramView==='landing') return [
       ['landingDepth','Fondo total',200,33],['wallRail','Riel a pared',327,79],
       ['topPostSetback','Nariz a poste',100,285],['wallPostGap','Poste a pared',329,285],
@@ -290,10 +325,10 @@ function diagramPoints() {
     ];
     if(diagramView==='start') return [
       ['bottomExtension','Extensión',83,88],['bottomPostSetback','Nariz a poste',286,313],
-      ['picketHeight','Entre rieles',332,122,'shop']
+      ...(stairMode()==='guard'?[['picketHeight','Entre rieles',332,122,'shop']]:[])
     ];
     return [['run','Avance',161,327],['rise','Subida',330,216],
-      ['height','Altura',90,93],['steps','Subidas',326,300]];
+      ['height','Altura del riel',90,93],['treadIntervals','Huellas',326,300]];
   }
   if(state.type==='gate') {
     return diagramView==='detail'?[
@@ -319,15 +354,24 @@ const pointHints={
   landingAngle:'Apoya el nivel en la dirección de la caída, de la pared hacia el frente. Registra la lectura en grados o usa Desnivel para medir con cinta.',
   landingDrop:'Apoya un extremo del nivel en el punto alto. Lleva el nivel a cero y mide en vertical desde el concreto hasta la cara inferior del nivel en el punto bajo. Anota la separación en pulgadas.',
   landingGaugeRun:'Mide la distancia horizontal entre los dos puntos de la lectura. Si mediste de la pared a la nariz, puedes dejarla en blanco y usar el fondo total del descanso.',
+  stairWidth:'Mide el ancho libre del concreto entre los dos bordes de la escalera.',
+  leftReturn:'Mirando desde el piso hacia la casa, mide desde el borde izquierdo de la escalera hasta la esquina exterior del descanso. Anota 0 si ese lado queda en línea.',
+  rightReturn:'Mirando desde el piso hacia la casa, mide desde el borde derecho de la escalera hasta la esquina exterior del descanso. Anota 0 si ese lado queda en línea.',
+  rightDepth:'Mide el costado derecho desde la esquina del descanso hasta la pared.',
+  edgeInset:'Mide en planta desde el borde lateral del concreto al eje de los postes. Usa el mismo retiro en escalera y costados para este modelo.',
+  rightDepthDrop:'Con el nivel a cero, mide el desnivel en pulgadas de pared hacia el frente por el costado derecho.',
+  leftReturnDrop:'Mide la caída del retorno izquierdo desde la esquina exterior hacia la escalera. Usa un signo menos si baja hacia la esquina exterior.',
+  rightReturnDrop:'Mide la caída del retorno derecho desde la esquina exterior hacia la escalera. Usa un signo menos si baja hacia la esquina exterior.',
   wallRail:'Mide desde esa pared hasta el extremo horizontal del riel. La separación lateral de agarre es otra cota.',
   topPostSetback:'Mide desde la nariz hasta la cara más cercana del poste delantero. Verifica por separado la placa y los anclajes.',
   wallPostGap:'Mide desde la pared de frente hasta la cara más cercana del poste trasero.',
   bottomExtension:'Mide horizontalmente desde la primera nariz hacia el piso inferior. El riel en esa longitud continúa en pendiente.',
-  bottomPostSetback:'Mide desde la primera nariz hacia el piso inferior hasta la cara más cercana del poste de arranque.',
+  bottomPostSetback:'Mide desde la primera nariz hacia dentro de la primera huella hasta la cara más cercana del poste. El valor de taller inicial es 4″.',
   landingInfill:'Mide en horizontal entre las caras interiores de los dos postes del descanso.',
   landingPicketHeight:'Mide el hueco vertical entre la cara inferior del riel superior y la cara superior del riel inferior en el descanso.',
   picketHeight:'Mide el hueco en vertical entre la cara inferior del riel superior y la cara superior del riel inferior inclinado.',
   steps:'Cuenta las subidas desde el piso inferior hasta el descanso. Este número se usa en el dibujo.',
+  treadIntervals:'Cuenta las huellas entre la primera nariz y la nariz del descanso. En el ejemplo de 55″ con huellas de 11″ son cinco.',
   height:'Mide en vertical.',
   top:'Mide el ancho cerca de la parte superior.',
   middle:'Mide el ancho a media altura.',
@@ -348,9 +392,11 @@ const pointHints={
   leftBelow:'Ingresa el tramo enterrado previsto en el plano.',
   rightBelow:'Ingresa el tramo enterrado previsto en el plano.'
 };
-const zeroMeasures=new Set(['hinge','latch','ground','left','right','leftBelow','rightBelow','landing','wallRail','bottomExtension','landingDrop']);
+const signedMeasures=new Set(['rightDepthDrop','leftReturnDrop','rightReturnDrop']);
+const zeroMeasures=new Set(['hinge','latch','ground','left','right','leftBelow','rightBelow','landing','wallRail','bottomExtension','landingDrop','leftReturn','rightReturn']);
 function readDimension(key,raw) {
-  if(key==='steps') return /^\d+$/.test(raw.trim())?Number(raw.trim()):NaN;
+  if(key==='steps'||key==='treadIntervals') return /^\d+$/.test(raw.trim())?Number(raw.trim()):NaN;
+  if(signedMeasures.has(key)&&raw.trim().startsWith('-')) return -parseInches(raw.trim().slice(1));
   if(key==='landingAngle'){
     const degrees=raw.trim().replace(/\s*°$/,'');
     return /^(?:\d+(?:[.,]\d+)?|[.,]\d+)$/.test(degrees)?Number(degrees.replace(',','.')):NaN;
@@ -359,6 +405,8 @@ function readDimension(key,raw) {
 }
 function validMeasure(key,value) {
   if(key==='steps') return Number.isInteger(value)&&value>=2&&value<=30;
+  if(key==='treadIntervals') return Number.isInteger(value)&&value>=1&&value<=30;
+  if(signedMeasures.has(key)) return Number.isFinite(value)&&Math.abs(value)<=12000;
   if(key==='landingAngle') return Number.isFinite(value)&&value>=0&&value<90;
   return Number.isFinite(value)&&value<=12000&&(value>0||value===0&&zeroMeasures.has(key));
 }
@@ -380,8 +428,9 @@ function selectDimension(point) {
   const basis=state.type==='gate'&&['top','middle','bottom'].includes(key)
     ? (state.basis==='centers'?' Entre los centros de los postes.':' Entre las caras interiores.'):'';
   get('dimensionHelp').textContent=pointHints[key]+basis;
-  get('dimensionValue').placeholder=key==='steps'?'Ej. 5':key==='landingAngle'?'Ej. 0.65°':'Ej. 37 1/2';
-  get('dimensionValue').inputMode=key==='steps'?'numeric':key==='landingAngle'?'decimal':'text';
+  const isCount=key==='steps'||key==='treadIntervals';
+  get('dimensionValue').placeholder=isCount?'Ej. 5':key==='landingAngle'?'Ej. 0.65°':'Ej. 37 1/2';
+  get('dimensionValue').inputMode=isCount?'numeric':key==='landingAngle'?'decimal':'text';
   get('dimensionValue').value=input.value;
   get('dimensionError').textContent='';
   get('dimensionForm').hidden=false;
@@ -394,9 +443,14 @@ function syncPointValues() {
     const button=get('point-'+point[0]);
     const input=dimensionInput(point);
     if(!button||!input) continue;
-    const value=readDimension(point[0],input.value);
+    const key=point[0];
+    const legacyCount=key==='treadIntervals'?readDimension('steps',get(fieldId('steps')).value):NaN;
+    const raw=input.value.trim();
+    const defaultValue=stairDefaults[key];
+    const value=raw?readDimension(key,raw):Number.isFinite(legacyCount)?legacyCount-1:defaultValue;
     const filled=validMeasure(point[0],value);
-    const caption=filled?(point[0]==='steps'?String(value):point[0]==='landingAngle'?value+'°':shopLength(value)):'Añadir';
+    const caption=filled?(key==='steps'||key==='treadIntervals'?String(value):key==='landingAngle'?value+'°':
+      (value<0?'−':'')+shopLength(Math.abs(value)))+(!raw&&defaultValue!=null&&key!=='treadIntervals'?' taller':''):'Añadir';
     get('point-value-'+point[0]).textContent=caption;
     button.setAttribute('data-filled',String(filled));
     button.setAttribute('aria-pressed',String(activeDimension?.[0]===point[0]));
@@ -409,7 +463,7 @@ function renderDiagramControls() {
     get(id).setAttribute('aria-pressed',String(key===state.type));
   }
   const tabs=diagramViews[state.type].map(([key,label])=>{
-    const button=element('button',label);
+    const button=element('button',key==='landing'&&state.landingShape==='lateral'?'Planta':label);
     button.type='button';
     button.setAttribute('aria-pressed',String(key===diagramView));
     button.addEventListener('click',()=>{
@@ -424,7 +478,7 @@ function renderDiagramControls() {
   });
   get('diagramViews').replaceChildren(...tabs);
   get('preview').textContent=diagramView==='posts'?'Cotas de los postes':
-    diagramView==='landing'?'Postes y pared del descanso':
+    diagramView==='landing'?(state.landingShape==='lateral'?'Descanso con retornos en L · planta':'Postes y pared del descanso'):
     diagramView==='start'?'Extensión y poste de arranque':
     diagramView==='detail'?(state.type==='gate'?'Holguras del portón':'Ancho y separación de barrotes'):
     state.type==='stair'?'Escalera y descanso':'Cotas del '+pieceNames[state.type];
@@ -499,16 +553,51 @@ function draw() {
   if(state.type==='stair'){
     const measured=key=>readDimension(key,get(fieldId(key)).value);
     const finiteOr=(value,fallback)=>Number.isFinite(value)?value:fallback;
-    const m=state.result?.m||{};
+    const m={...stairDefaults,...state.measured};
     const landingTilt=Math.min(26,(state.result?.calculated.landingAngle??0)*8);
     const riseTowardWall=(x,nose,wall)=>landingTilt*(x-nose)/(wall-nose);
     const landingDepth=m.landingDepth??m.landing??48;
     const scaleRatio=(value,total)=>Math.max(0,Math.min(1,value/Math.max(1,total)));
     const frontRatio=scaleRatio(m.topPostSetback??4,landingDepth);
     const rearRatio=1-scaleRatio(m.wallPostGap??8,landingDepth);
-    const endRatio=1-scaleRatio(m.wallRail??0,landingDepth);
-    const showUpper=(m.landingDepth??m.landing??0)>0;
-    const guard=state.shop.stairMode==='guard';
+    const endRatio=1-scaleRatio(m.wallRail,landingDepth);
+    const showUpper=(m.landingDepth??m.landing??0)>0&&state.landingShape==='straight';
+    const guard=stairMode()!=='rail';
+    if(diagramView==='landing'&&state.landingShape==='lateral'){
+      const left=m.leftReturn??24,right=m.rightReturn??24,stair=m.stairWidth??42;
+      const leftDepth=m.landingDepth??50,rightDepth=m.rightDepth??leftDepth;
+      const run=m.run??55,scale=Math.min(300/(left+stair+right),245/(Math.max(leftDepth,rightDepth)+run));
+      const wall=300,stairLeft=210+scale*(left-stair-right)/2,stairRight=stairLeft+stair*scale;
+      const nose=wall-Math.max(leftDepth,rightDepth)*scale,near=stairLeft-left*scale,far=stairRight+right*scale;
+      const padX=(near+far)/2;
+      box(stairLeft,nose-run*scale,stairRight-stairLeft,run*scale,concrete,'#e4edf3');
+      const count=m.treadIntervals??(m.steps!=null?m.steps-1:5);
+      for(let step=1;step<count;step++) line(stairLeft,nose-run*scale*step/count,stairRight,nose-run*scale*step/count,concrete);
+      const leftWall=nose+leftDepth*scale,rightWall=nose+rightDepth*scale;
+      ctx.fillStyle='#dce7ee';ctx.beginPath();ctx.moveTo(near,nose);ctx.lineTo(far,nose);ctx.lineTo(far,rightWall);
+      ctx.lineTo(near,leftWall);ctx.closePath();ctx.fill();
+      line(near,leftWall,far,rightWall,concrete,5);
+      const plan=state.lists?.plan;
+      if(plan){
+        const onSheet=([x,y])=>[stairLeft+(x+stair/2)*scale,nose+(y-run)*scale];
+        for(const route of plan){
+          const points=route.points.map(onSheet);
+          points.slice(1).forEach((b,i)=>line(...points[i],...b,steel,4));
+          for(const support of route.posts){
+            const [x,y]=onSheet(support);
+            box(x-3,y-3,6,6,steel,'#fff');
+          }
+          ctx.font='600 12px system-ui';ctx.fillStyle=steel;
+          points.slice(1,-1).forEach(([x,y],i)=>ctx.fillText(route.id+'-'+(i+1),x+(route.id==='I'?-24:6),y-7));
+        }
+      }else{
+        line(stairLeft,nose-run*scale,stairLeft,nose,steel,4);line(stairRight,nose-run*scale,stairRight,nose,steel,4);
+        line(stairLeft,nose,near,nose,steel,4);line(stairRight,nose,far,nose,steel,4);
+        line(near,nose,near,leftWall,steel,4);line(far,nose,far,rightWall,steel,4);
+      }
+      ctx.font='600 14px system-ui';ctx.fillStyle=steel;ctx.fillText('Pared',padX-19,Math.max(leftWall,rightWall)+22);
+      return;
+    }
     const post=(x,y,base,w=7)=>{
       if(base<=y) return;
       box(x-w/2,y,w,base-y,steel,'#a8c0d2');
@@ -555,10 +644,10 @@ function draw() {
         line(xx,yy,xx+tread,yy,concrete,4);line(xx+tread,yy,xx+tread,yy-drop,concrete,4);
       }
       line(end,endY,nose+3*tread,railY-3*drop,steel,7);
-      const offset=finiteOr(measured('bottomPostSetback'),0);
-      const foot=nose-Math.min(extPx,offset*9)-4;
-      if(offset>0&&extPx>0) post(foot,railY+(nose-foot)*drop/tread,256);
-      if(guard) infill(nose,nose+3*tread,railY,railY-3*drop,66,4);
+      const offset=m.bottomPostSetback,stepWidth=m.run/(m.treadIntervals??(m.steps!=null?m.steps-1:5));
+      const foot=nose+Math.min(tread-5,Number.isFinite(stepWidth)?offset*tread/stepWidth:offset*4)+4;
+      const footTop=railY-(foot-nose)*drop/tread;
+      if(guard){post(foot,footTop,228);infill(foot+3,nose+3*tread,footTop,railY-3*drop,66,4);}
       dimension(end,112,nose,112);
       dimension(foot+4,312,nose,312);
       line(foot+4,260,foot+4,316,'#b89e80',1);
@@ -566,8 +655,7 @@ function draw() {
       return;
     }
     const x=67,y=260,w=166,h=100,wall=382,railHeight=82;
-    const steps=measured('steps');
-    const intervals=(validMeasure('steps',steps)?steps:5)-1;
+    const intervals=m.treadIntervals??(m.steps!=null?m.steps-1:5);
     const dx=w/intervals,dy=h/intervals,nose=x+w,topY=y-h-railHeight;
     const lowerRun=finiteOr(measured('bottomExtension'),0);
     const lowerPx=Math.min(48,lowerRun*w/Math.max(1,m.run??44));
@@ -584,19 +672,28 @@ function draw() {
     line(nose,y-h,wall,y-h-levelAt(wall),concrete,3);
     if(showUpper&&m.landingDepth!=null) box(wall,49,12,y-h-levelAt(wall)-49,concrete,'#dce7ee');
     line(lowerEnd,lowerTop,nose,topY,steel,7);
-    const bottomPost=finiteOr(measured('bottomPostSetback'),0);
-    if(bottomPost>0&&lowerPx>0){
-      const foot=x-Math.min(lowerPx,bottomPost*w/Math.max(1,m.run??44))-4;
-      post(foot,y-railHeight+(x-foot)*h/w,y+dy);
-    }
-    if(guard) infill(x,nose,y-railHeight,topY,60,state.lists?.layout?.count);
+    const foot=x+Math.min(Math.max(0,dx-7),m.bottomPostSetback*w/Math.max(1,m.run??55))+3;
+    const footTop=y-railHeight-(foot-x)*h/w;
+    if(guard) post(foot,footTop,y);
     if(showUpper){
       const front=nose+(wall-nose)*frontRatio+4,rear=nose+(wall-nose)*rearRatio-4;
       const end=nose+(wall-nose)*endRatio;
       line(nose,topY,end,topY-levelAt(end),steel,7);
-      if(m.topPostSetback!=null) post(front,topY-levelAt(front),y-h-levelAt(front));
-      if(m.wallPostGap!=null) post(rear,topY-levelAt(rear),y-h-levelAt(rear));
-      if(guard) infill(front+4,rear-4,topY-levelAt(front+4),topY-levelAt(rear-4),60,state.lists?.landingLayout?.count);
+      if(guard){
+        post(front,topY-levelAt(front),y-h-levelAt(front));
+        post(rear,topY-levelAt(rear),y-h-levelAt(rear));
+        const bendY=y-h-3,lowerStartY=y-9,left=foot+4,right=front-4;
+        line(left,lowerStartY,nose,bendY,steel,4);line(nose,bendY,right,bendY-levelAt(right),steel,4);
+        const count=Math.min(state.lists?.layout?.count??9,24);
+        for(let i=1;i<=count;i++){
+          const xx=left+(right-left)*i/(count+1);
+          const low=xx<=nose?lowerStartY+(bendY-lowerStartY)*(xx-left)/(nose-left):bendY-levelAt(xx);
+          line(xx,xx<=nose?topY+(nose-xx)*h/w:topY-levelAt(xx),xx,low,'#799ab2',2);
+        }
+        infill(front+4,rear-4,topY-levelAt(front+4),topY-levelAt(rear-4),railHeight-9,state.lists?.landingLayout?.count);
+      }
+    }else if(guard){
+      infill(foot+4,nose,footTop-(4*h/w),topY,60,state.lists?.layout?.count);
     }
     dimension(x,327,nose,327);
     dimension(329,y,329,y-h);
@@ -677,7 +774,11 @@ function workshopFields() {
   const profile=(key,label)=>fields.push([key+'Profile',label+' · perfil y pared','text'],[key+'Stock',label+' · largo útil de barra','optional']);
   if(state.type==='stair') {
     profile('rail','Riel');
-    if(state.shop.stairMode==='guard') {
+    if(stairMode()==='auto'){
+      profile('post','Poste');
+      fields.push(['fieldRailSize','Peralte del riel (base de taller: 1″)','optional'],
+        ['fieldPostSize','Ancho del poste (base de taller: 1″)','optional']);
+    } else if(stairMode()==='guard') {
       fields.push(['clearRun','Luz horizontal de la sección inclinada'],
         ['picketHeight','Altura libre vertical entre rieles inclinados'],
         ['railFace','Peralte del riel perpendicular a la pendiente']);
@@ -695,11 +796,13 @@ function workshopFields() {
     fields.push(['railFace','Altura frontal de cada travesaño']);
     if(state.type==='gate') fields.push(['stileFace','Ancho frontal de cada montante']);
   }
-  if(state.type==='gate'||state.type==='stair'&&state.shop.stairMode==='guard') {
-    fields.push(['picketWidth','Ancho frontal del barrote'],['picketGap','Luz libre máxima de diseño']);
+  if(state.type==='gate'||state.type==='stair'&&stairMode()!=='rail') {
+    const kind=state.type==='stair'&&stairMode()==='auto'?'optional':undefined;
+    fields.push(['picketWidth',kind?'Ancho del barrote (base de taller: ¾″)':'Ancho frontal del barrote',kind],
+      ['picketGap',kind?'Luz entre barrotes (base de taller: 3¾″)':'Luz libre máxima de diseño',kind]);
   }
-  if(state.type!=='stair'||state.shop.stairMode==='guard') profile('picket','Barrotes');
-  if(state.shop.postMode==='new') {
+  if(state.type!=='stair'||stairMode()!=='rail') profile('picket','Barrotes');
+  if(state.shop.postMode==='new'&&!(state.type==='stair'&&stairMode()==='auto')) {
     profile('post','Postes');
     fields.push(['leftAbove','Poste izquierdo · sobre el piso'],['leftBelow','Poste izquierdo · tramo enterrado','zero'],
       ['rightAbove','Poste derecho · sobre el piso'],['rightBelow','Poste derecho · tramo enterrado','zero']);
@@ -709,8 +812,9 @@ function workshopFields() {
 }
 
 function renderWorkshop() {
-  get('stairModeRow').hidden=state.type!=='stair';
-  get('stairMode').value=state.shop.stairMode==='guard'?'guard':'rail';
+  get('stairModeRow').hidden=state.type!=='stair'||state.landingShape==='lateral';
+  get('postModeRow').hidden=state.type==='stair'&&stairMode()==='auto';
+  get('stairMode').value=stairMode();
   get('postMode').value=state.shop.postMode==='new'?'new':'none';
   const container=get('shopFields');
   container.replaceChildren();
@@ -751,15 +855,288 @@ function measureShop() {
   return data;
 }
 
+const vector = {
+  add:(a,b)=>a.map((v,i)=>v+b[i]),
+  sub:(a,b)=>a.map((v,i)=>v-b[i]),
+  mul:(a,k)=>a.map(v=>v*k),
+  dot:(a,b)=>a.reduce((sum,v,i)=>sum+v*b[i],0),
+  cross:(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]
+};
+const {add:plus,sub:minus,mul:times,dot,cross}=vector;
+const length3=a=>Math.hypot(...a);
+function direction(v) {
+  const length=length3(v);
+  if(length<1e-7) throw new Error('Hay dos uniones superpuestas. Revisa la longitud de los tramos.');
+  return times(v,1/length);
+}
+const degrees=rad=>rad*180/Math.PI;
+const levelDirection=v=>direction([v[0],v[1],0]);
+const worldUp=[0,0,1];
+const squareCorners=[[-1,-1],[1,-1],[1,1],[-1,1]];
+
+function tubePath(points, size, label, endPlanes={}) {
+  const axes=points.slice(1).map((point,i)=>direction(minus(point,points[i])));
+  const normals=[endPlanes.start??levelDirection(axes[0]),
+    ...axes.slice(1).map((axis,i)=>direction(plus(axes[i],axis))),
+    endPlanes.end??levelDirection(axes.at(-1))];
+  let u=direction(cross(worldUp,axes[0]));
+  const parts=axes.map((axis,i)=>{
+    const a=points[i],b=points[i+1],start=normals[i],end=normals[i+1],v=cross(axis,u);
+    const half=size/2;
+    const offsets=squareCorners.map(([su,sv])=>plus(times(u,su*half),times(v,sv*half)));
+    const face=(normal,center)=>offsets.map(offset=>{
+      const shift=-dot(normal,offset)/dot(normal,axis);
+      return {shift,point:plus(center,plus(offset,times(axis,shift)))};
+    });
+    const first=face(start,a),last=face(end,b),center=length3(minus(b,a));
+    const edges=first.map((edge,k)=>center+last[k].shift-edge.shift);
+    if(Math.min(...edges)<=1e-7) throw new Error(label+': los cortes se cruzan. Aumenta la longitud útil del tramo o revisa el perfil.');
+    const referenceU=direction(cross(worldUp,axis)),referenceV=cross(axis,referenceU);
+    const angles=normal=>[degrees(Math.atan2(dot(normal,u),dot(normal,axis))),
+      degrees(Math.atan2(dot(normal,v),dot(normal,axis)))];
+    const part={
+      name:label+'-'+(i+1),a,b,start,end,axis,u,v,center,edges,
+      startAngles:angles(start),endAngles:angles(end),
+      startEdges:first.map(edge=>edge.shift),endEdges:last.map(edge=>center+edge.shift),
+      roll:degrees(Math.atan2(dot(u,referenceV),dot(u,referenceU))),
+      blank:center+Math.max(...last.map(edge=>edge.shift))-Math.min(...first.map(edge=>edge.shift)),
+      vertices:[...first.map(edge=>edge.point),...last.map(edge=>edge.point)],
+      planes:[
+        [times(start,-1),-dot(start,a)],[end,dot(end,b)],
+        ...[u,v].flatMap(normal=>[[normal,dot(normal,a)+half],[times(normal,-1),-dot(normal,a)+half]])
+      ]
+    };
+    // Reflect the section across the joint plane so both cut faces share the same four vertices.
+    u=minus(u,times(end,2*dot(u,end)));
+    return part;
+  });
+  return {parts,points};
+}
+
+function verticalContact(parts, x, y, face) {
+  const contacts=[];
+  for(const part of parts){
+    let bottom=-Infinity,top=Infinity,inside=true;
+    for(const [normal,offset] of part.planes){
+      const available=offset-normal[0]*x-normal[1]*y;
+      if(Math.abs(normal[2])<1e-9){
+        if(available < -1e-7) inside=false;
+      }else if(normal[2]>0) top=Math.min(top,available/normal[2]);
+      else bottom=Math.max(bottom,available/normal[2]);
+    }
+    if(inside&&top+1e-7>=bottom) contacts.push(face==='top'?top:bottom);
+  }
+  if(contacts.length===0) return null;
+  return face==='top'?Math.max(...contacts):Math.min(...contacts);
+}
+
+function lateralWorkshop(m,dims,data,cut) {
+  const required=[
+    ['stairWidth','ancho de la escalera'],['leftReturn','retorno izquierdo'],['rightReturn','retorno derecho'],
+    ['landingDepth','fondo izquierdo'],['rightDepth','fondo derecho'],['rightDepthDrop','desnivel del fondo derecho'],
+    ['edgeInset','retiro del eje al borde lateral']
+  ];
+  if(m.leftReturn>0) required.push(['leftReturnDrop','desnivel del retorno izquierdo']);
+  if(m.rightReturn>0) required.push(['rightReturnDrop','desnivel del retorno derecho']);
+  const missing=required.filter(([key])=>m[key]==null).map(([,name])=>name);
+  if(dims.landingAngle==null) missing.push('desnivel del fondo izquierdo');
+  const count=m.treadIntervals??(m.steps!=null?m.steps-1:null);
+  if(count==null) missing.push('número de huellas');
+  if(missing.length) throw new Error('Para calcular los cortes de la L, captura: '+missing.join(', ')+'. Indica 0 cuando un tramo esté a nivel o cuando no haya retorno de ese lado.');
+  if(!m.leftReturn&&!m.rightReturn) throw new Error('Para el descanso con retorno indica un ala a la izquierda o a la derecha.');
+  const {run,rise,stairWidth,edgeInset,height,topPostSetback,wallPostGap,wallRail,bottomExtension,bottomPostSetback}={...stairDefaults,...m};
+  const rail=data.fieldRailSize??1,post=data.fieldPostSize??1,bar=data.picketWidth??0.75,maxGap=data.picketGap??3.75;
+  if(edgeInset<Math.max(rail,post)/2||2*edgeInset+Math.max(rail,post)>=stairWidth) throw new Error('El retiro lateral debe dejar los perfiles dentro del concreto y espacio libre entre los dos lados.');
+  if(bar>rail||maxGap>=4) throw new Error('Revisa los perfiles. Usa un barrote que quepa en la cara del riel y una luz de diseño menor de 4″.');
+  const gapBelow=3.5,gapAtNose=0.75,gapLanding=3;
+  const firstFace=bottomPostSetback+post,front=run+topPostSetback+post/2;
+  const stairSlope=rise/run,lowerSlope=(rise+gapAtNose-gapBelow)/(run-firstFace);
+  if(firstFace>=run/count||lowerSlope<=0) throw new Error('El poste delantero debe quedar completamente sobre la primera huella y dejar libre la diagonal.');
+  const noseGaps=Array.from({length:count},(_,i)=>gapAtNose+(lowerSlope-stairSlope)*(run*(i+1)/count-run));
+  if(Math.min(...noseGaps)<=1e-7) throw new Error('El riel inferior del arreglo de taller toca una nariz. Revisa las posiciones de los postes y el perfil de escalones.');
+  const largestGap=Math.max(...noseGaps);
+  const opening=2*Math.max(largestGap,(rise/count+largestGap)/(1+lowerSlope+Math.hypot(1,lowerSlope)));
+  if(opening>5.5) throw new Error('El hueco triangular estimado excede la meta de taller de 5½″. Revisa las huellas y la posición del riel inferior.');
+  const joints=[],railDetails=[],sideMarks=[],plan=[],solids=[],checks=[{title:'Hueco triangular de la escalera',inches:opening}];
+  for(const side of [
+    {id:'I',name:'Izquierda',sign:-1,wing:m.leftReturn,depth:m.landingDepth,grade:Math.tan(dims.landingAngle*Math.PI/180),across:m.leftReturnDrop??0},
+    {id:'D',name:'Derecha',sign:1,wing:m.rightReturn,depth:m.rightDepth,grade:m.rightDepthDrop/m.rightDepth,across:m.rightReturnDrop??0}
+  ]){
+    const {id,sign,wing,depth,grade}=side;
+    const across=wing>0?side.across:0;
+    const innerX=sign*(stairWidth/2-edgeInset),outerX=innerX+sign*wing;
+    const wall=run+depth,rear=wall-wallPostGap-post/2,endY=wall-wallRail;
+    if(front+post>=rear||rear+post/2>endY||wing>0&&wing<=post||grade>=lowerSlope){
+      throw new Error(side.name+': revisa el retiro a pared y el espacio para los postes y los giros.');
+    }
+    const innerFloor=rise+(front-run)*grade,outerFloor=innerFloor+across;
+    const rearFloor=rise+(rear-run)*grade+across;
+    const centerHeight=height-rail/2;
+    const topPoints=[
+      [innerX,-bottomExtension,centerHeight-bottomExtension*stairSlope],
+      [innerX,run,rise+centerHeight]
+    ];
+    if(wing>0) topPoints.push([innerX,front,innerFloor+centerHeight],[outerX,front,outerFloor+centerHeight]);
+    topPoints.push([outerX,endY,rise+(endY-run)*grade+across+centerHeight]);
+    const top=tubePath(topPoints,rail,id+'-RS');
+    const lowerHalf=rail/2,stairNormal=Math.hypot(1,lowerSlope),landingNormal=Math.hypot(1,grade);
+    const mergeY=run+lowerHalf*(landingNormal-stairNormal)/(lowerSlope-grade);
+    const frontFace=front-post/2;
+    if(mergeY<=firstFace||mergeY>=frontFace) throw new Error(side.name+': la unión del riel inferior queda fuera de su tramo.');
+    const stairLower=tubePath([
+      [innerX,firstFace,gapBelow+lowerHalf*stairNormal],
+      [innerX,mergeY,rise+gapAtNose+(mergeY-run)*grade+lowerHalf*landingNormal],
+      [innerX,frontFace,rise+gapAtNose+(frontFace-run)*grade+lowerHalf*landingNormal]
+    ],rail,id+'-RI-E');
+    const bays=[{name:'Escalera',a:[innerX,firstFace],b:[innerX,frontFace],rail:stairLower}];
+    if(wing>0){
+      const wingNormal=Math.hypot(1,across/wing);
+      const atPost=post/(2*wing);
+      const r=tubePath([
+        [innerX+sign*post/2,front,innerFloor+across*atPost+gapLanding+lowerHalf*wingNormal],
+        [outerX-sign*post/2,front,outerFloor-across*atPost+gapLanding+lowerHalf*wingNormal]
+      ],rail,id+'-RI-R');
+      bays.push({name:'Retorno',a:r.points[0].slice(0,2),b:r.points[1].slice(0,2),rail:r});
+    }
+    const costado=tubePath([
+      [outerX,front+post/2,outerFloor+grade*post/2+gapLanding+lowerHalf*landingNormal],
+      [outerX,rear-post/2,rearFloor-grade*post/2+gapLanding+lowerHalf*landingNormal]
+    ],rail,id+'-RI-C');
+    bays.push({name:'Costado',a:costado.points[0].slice(0,2),b:costado.points[1].slice(0,2),rail:costado});
+    const routes=[{route:top,labels:wing>0?['Cambio de pendiente','Giro interior','Giro exterior']:['Cambio de pendiente']},
+      ...bays.map(bay=>({route:bay.rail,labels:bay.name==='Escalera'?['Cambio de pendiente del riel inferior']:[]}))];
+    const lowerParts=bays.flatMap(bay=>bay.rail.parts);
+    for(const {route,labels} of routes){
+      route.parts.forEach((member,i)=>{
+        const descriptions=route===top
+          ? wing>0?['Escalera','Hasta el primer giro','Retorno','Costado']:['Escalera','Costado']
+          : route===stairLower?['Escalera','Tramo corto del descanso']:['Entre caras de postes'];
+        const name=member.name+' · '+side.name+' · '+descriptions[i];
+        const endLabel=i<route.parts.length-1?'Inglete con '+route.parts[i+1].name:
+          route===top?'Remate hacia la pared':'Corte vertical al poste';
+        cut(name,'rail',1,Math.max(...member.edges),endLabel+'. Ver cotas A/B.',member.blank);
+        railDetails.push({...member,label:name});
+        solids.push({name:member.name,label:name,vertices:member.vertices,cut:{
+          length:Math.max(...member.edges),blank:member.blank,edges:member.edges,roll:member.roll,
+          startAngles:member.startAngles,endAngles:member.endAngles,startEdges:member.startEdges,endEdges:member.endEdges
+        }});
+      });
+      labels.forEach((label,i)=>{
+        const before=route.parts[i],after=route.parts[i+1];
+        joints.push({id:before.name+' / '+after.name,side:side.name,label,
+          point:route.points[i+1],plan:degrees(Math.acos(Math.max(-1,Math.min(1,dot(levelDirection(before.axis),levelDirection(after.axis)))))),
+          spatial:degrees(Math.acos(Math.max(-1,Math.min(1,dot(before.axis,after.axis))))),
+          before,after});
+      });
+    }
+    const supports=[
+      [innerX,bottomPostSetback+post/2,0,0,0,'Primera huella'],
+      [innerX,front,innerFloor,wing>0?across/wing*sign:0,grade,'Esquina interior'],
+      ...(wing>0?[[outerX,front,outerFloor,across/wing*sign,grade,'Esquina exterior']]:[]),
+      [outerX,rear,rearFloor,wing>0?across/wing*sign:0,grade,'Junto a pared']
+    ];
+    const verticalMember=(name,label,xy,size,base,cap,group)=>{
+      const points=squareCorners.map(([u,v])=>[xy[0]+u*size/2,xy[1]+v*size/2]);
+      const low=points.map(([x,y])=>base(x,y)),high=points.map(([x,y])=>cap(x,y));
+      if(low.some((z,i)=>high[i]<=z)) throw new Error(label+': altura de corte inválida.');
+      const edges=high.map((z,i)=>z-low[i]),blank=Math.max(...high)-Math.min(...low);
+      cut(label,group,1,Math.max(...edges),'Aristas SO/SE/NE/NO: '+edges.map(shopLength).join(' / ')+'. Ver contorno en FreeCAD.',blank);
+      solids.push({name,label,vertices:[...points.map(([x,y],i)=>[x,y,low[i]]),...points.map(([x,y],i)=>[x,y,high[i]])],
+        cut:{length:Math.max(...edges),blank,edges}});
+    };
+    supports.forEach(([x,y,z,sx,sy,place],i)=>{
+      const name=id+'-P'+(i+1);
+      const footing=(xx,yy)=>z+(xx-x)*sx+(yy-y)*sy;
+      const centerCap=verticalContact(top.parts,x,y,'bottom');
+      if(centerCap==null) throw new Error(side.name+': un poste queda fuera del riel superior.');
+      verticalMember(name,name+' · '+side.name+' · '+place,[x,y],post,footing,
+        (xx,yy)=>verticalContact(top.parts,xx,yy,'bottom')??centerCap,'post');
+    });
+    for(const [index,bay] of bays.entries()){
+      const width=length3(minus(bay.b,bay.a));
+      if(width<=maxGap) continue;
+      const layout=spacing(width,bar,maxGap);
+      const marks=[];
+      const axis=times(minus(bay.b,bay.a),1/width);
+      for(let i=0;i<layout.count;i++){
+        const left=layout.gap+i*layout.pitch,center=left+bar/2,xy=plus(bay.a,times(axis,center));
+        marks.push({number:i+1,left,center,right:left+bar});
+        const name=id+'-B'+(index+1)+'-'+(i+1);
+        const lowerCenter=verticalContact(lowerParts,...xy,'top'),upperCenter=verticalContact(top.parts,...xy,'bottom');
+        if(lowerCenter==null||upperCenter==null) throw new Error(side.name+': un barrote queda fuera de los rieles en '+bay.name.toLowerCase()+'.');
+        verticalMember(name,name+' · '+side.name+' · '+bay.name,xy,bar,
+          (x,y)=>verticalContact(bay.rail.parts,x,y,'top')??lowerCenter,
+          (x,y)=>verticalContact(top.parts,x,y,'bottom')??upperCenter,'picket');
+      }
+      sideMarks.push({side:side.name,name:bay.name,layout,marks,from:bay.a});
+    }
+    plan.push({side:side.name,id,points:top.points,posts:supports.map(p=>p.slice(0,3))});
+  }
+  return {joints,railDetails,sideMarks,plan,solids,checks};
+}
+
 function buildWorkshop(type, m, dims, data, options) {
   const cuts=[];
   const cut=(part,key,qty,length,note='A escuadra',blank=length)=>{
     if(length<=0 || blank<=0) throw new Error('El marco o los rieles dejan una longitud de corte inválida.');
     cuts.push({part,group:key,qty,length,note,blank,profile:data[key+'Profile'],stock:data[key+'Stock']});
   };
+  if(type==='stair'&&state.landingShape==='lateral'){
+    const lateral=lateralWorkshop(m,dims,data,cut);
+    return {...lateral,cuts,purchase:planPurchase(cuts,data.kerf),marks:[],landingMarks:[]};
+  }
   let layout,landingLayout;
   if(type==='stair') {
-    if(options.stairMode==='guard') {
+    if((options.stairMode??'auto')==='auto'){
+      const run=m.run,rise=m.rise,depth=m.landingDepth,count=m.treadIntervals??(m.steps!=null?m.steps-1:null);
+      if(!depth||!count) throw new Error('Para estimar el despiece, completa el número de huellas y el fondo del descanso.');
+      if(dims.landingAngle==null) throw new Error('Captura la caída del descanso en grados o en pulgadas. Si está a nivel, indica 0.');
+      const design={...stairDefaults,...m};
+      const post=data.fieldPostSize??1,rail=data.fieldRailSize??1,bar=data.picketWidth??0.75,maxGap=data.picketGap??3.75;
+      if(maxGap>=4) throw new Error('Para este barandal usa una luz de diseño entre barrotes menor de 4″.');
+      const front=run+design.topPostSetback,rear=run+depth-design.wallPostGap-post;
+      const first=design.bottomPostSetback+post,wallEnd=run+depth-design.wallRail;
+      if(first>=run/count||front+post>=rear||rear+post>wallEnd) throw new Error('Revisa las posiciones de los postes respecto a la primera huella, el descanso y la pared.');
+      const landingSlope=Math.tan(dims.landingAngle*Math.PI/180), stairSlope=rise/run;
+      const lowerSlope=(rise+0.75-3.5)/(run-first);
+      const topNormal=Math.hypot(1,stairSlope),landingNormal=Math.hypot(1,landingSlope),lowerNormal=Math.hypot(1,lowerSlope);
+      const noseGaps=Array.from({length:count},(_,i)=>0.75+(lowerSlope-stairSlope)*(run*(i+1)/count-run));
+      if(Math.min(...noseGaps)<=0||lowerSlope<=landingSlope||stairSlope<=landingSlope){
+        throw new Error('El riel inferior del ejemplo no libra el perfil uniforme de estos escalones. Revisa el perfil con las huellas reales.');
+      }
+      const gap=Math.max(...noseGaps);
+      const opening=2*Math.max(gap,(rise/count+gap)/(1+lowerSlope+lowerNormal));
+      if(opening>5.5) throw new Error('El hueco triangular estimado es de hasta '+shopLength(opening)+'. Revisa el detalle del riel inferior para alcanzar la meta de 5½″.');
+      const topAt=x=>design.height+rise+(x-run)*(x<=run?stairSlope:landingSlope);
+      function jointX(offset,slope,normal){
+        return run+offset*(landingNormal-normal)/(slope-landingSlope);
+      }
+      const topJoint=jointX(-rail,stairSlope,topNormal),lowerJoint=jointX(rail,lowerSlope,lowerNormal);
+      if(first>=lowerJoint||topJoint>=wallEnd) throw new Error('Revisa el peralte del riel y el espacio disponible para las juntas.');
+      const topUnder=x=>design.height+rise+(topJoint-run)*landingSlope-rail*landingNormal+(x-topJoint)*(x<=topJoint?stairSlope:landingSlope);
+      const lowerOver=x=>rise+0.75+(lowerJoint-run)*landingSlope+rail*landingNormal+(x-lowerJoint)*(x<=lowerJoint?lowerSlope:landingSlope);
+      const lowerLanding=x=>rise+3+(x-run)*landingSlope+rail*landingNormal;
+      const topRailLength=(run+design.bottomExtension)*topNormal,topLandingLength=(wallEnd-run)*landingNormal;
+      cut('Riel superior inclinado','rail',1,topRailLength,'Cara superior hasta el cambio de pendiente. Revisar inglete.',topRailLength+rail*stairSlope);
+      cut('Riel superior del descanso','rail',1,topLandingLength,'Cara superior desde el cambio de pendiente. Revisar inglete.',topLandingLength+rail*stairSlope);
+      cut('Riel inferior inclinado','rail',1,(run-first)*lowerNormal,'Cara inferior desde el poste hasta la nariz.',(run-first)*lowerNormal+rail*lowerSlope);
+      cut('Riel inferior corto','rail',1,(front-run)*landingNormal,'Cara inferior desde la nariz hasta el poste.',(front-run)*landingNormal+rail*lowerSlope);
+      cut('Riel inferior del descanso','rail',1,(rear-front-post)*landingNormal,'Cara inferior entre postes.',(rear-front-post)*landingNormal+rail*landingSlope);
+      cut('Poste sobre primera huella','post',1,topUnder(design.bottomPostSetback),'Cara larga. Detallar placa base.');
+      cut('Postes del descanso','post',2,design.height-rail*landingNormal+post*landingSlope,'Largo máximo. Detallar placas base.');
+      layout=spacing(front-first,bar,maxGap);
+      landingLayout=spacing(rear-front-post,bar,maxGap);
+      for(let i=0;i<layout.count;i++){
+        const x=first+layout.gap+i*layout.pitch;
+        const edges=[x,x+bar,...[topJoint,lowerJoint].filter(point=>x<point&&point<x+bar)];
+        const partLength=Math.max(...edges.map(point=>topUnder(point)-lowerOver(point)));
+        const blank=Math.max(...edges.map(topUnder))-Math.min(...edges.map(lowerOver));
+        cut('Barrote inclinado '+(i+1),'picket',1,partLength,'Largo vertical máximo. Revisar perfil de los extremos.',blank);
+      }
+      const firstLandingBar=front+post+landingLayout.gap;
+      const landingBarHeight=topUnder(firstLandingBar)-lowerLanding(firstLandingBar);
+      cut('Barrote del descanso','picket',landingLayout.count,landingBarHeight,'Largo vertical entre rieles.',landingBarHeight+bar*landingSlope);
+    } else if(options.stairMode==='guard') {
       const slope=m.rise/m.run;
       const angle=dims.angle.toFixed(2)+'° fuera de escuadra en ambos extremos, cortes paralelos.';
       layout=spacing(data.clearRun,data.picketWidth,data.picketGap);
@@ -799,7 +1176,7 @@ function buildWorkshop(type, m, dims, data, options) {
     cut('Travesaño entre montantes','rail',2,inner);
     cut('Barrote vertical','picket',layout.count,m.height-2*data.railFace);
   }
-  if(options.postMode==='new') {
+  if(options.postMode==='new'&&(state.type!=='stair'||(options.stairMode??'auto')!=='auto')) {
     cut('Poste izquierdo','post',1,data.leftAbove+data.leftBelow,'Sobre piso '+shopLength(data.leftAbove)+' + enterrado '+shopLength(data.leftBelow));
     cut('Poste derecho','post',1,data.rightAbove+data.rightBelow,'Sobre piso '+shopLength(data.rightAbove)+' + enterrado '+shopLength(data.rightBelow));
   }
@@ -866,6 +1243,9 @@ function updateWorkshop() {
   const target=get('shopResults');
   target.replaceChildren();
   get('shopCsv').disabled=true;
+  const lateral=state.type==='stair'&&state.landingShape==='lateral';
+  get('freecadActions').hidden=!lateral;
+  get('freecadModel').disabled=true;
   state.lists=null;
   if(!get('shop-'+workshopFields()[0][0]) || !state.result) {draw();return;}
   try {
@@ -883,6 +1263,25 @@ function updateWorkshop() {
         row.name,String(row.pieces.length),shopLength(row.total),row.stock?shopLength(row.stock):'—',
         row.count===null?row.status:String(row.count)
       ])));
+    if(lateral){
+      const angleText=value=>Math.abs(value)<0.005?'0.00°':value.toFixed(2)+'°';
+      const endText=angles=>angles.map(angleText).join(' / ');
+      const pointText=point=>point.map(value=>value.toFixed(3)).join(' / ');
+      const edgesText=edges=>edges.map(value=>value.toFixed(3)).join(' / ');
+      target.append(element('h3','Uniones de los rieles'),
+        element('p','Cada fila identifica dos extremos que se juntan. Los giros se miden en planta y en el espacio. Las cotas X/Y/Z se miden desde el centro de la primera nariz, con Y hacia la pared.'),
+        shopTable(['Unión','Ubicación','Giro en planta','Giro real','Centro X/Y/Z · pulg'],lists.joints.map(j=>[
+          j.id,j.side+' · '+j.label,angleText(j.plan),angleText(j.spatial),pointText(j.point)
+        ])),
+        element('h3','Caras y aristas de corte'),
+        element('p','A es el extremo hacia el inicio del recorrido y B hacia la pared. U es el lado izquierdo mirando de A a B y V hacia arriba, ambos siguiendo el giro del tubo indicado. Las inclinaciones U/V se miden por separado respecto a un corte a escuadra. Las cuatro cotas siguen el orden −U/−V, +U/−V, +U/+V, −U/+V. Se miden sobre el largo de la pieza desde la marca de centro de A.'),
+        shopTable(['Pieza','Giro del tubo','Corte A U/V','Corte B U/V','Marcas en A · pulg','Marcas en B · pulg','Largos de aristas · pulg'],lists.railDetails.map(p=>[
+          p.name,angleText(p.roll),endText(p.startAngles),endText(p.endAngles),edgesText(p.startEdges),edgesText(p.endEdges),edgesText(p.edges)
+        ])),
+        element('p','Hueco triangular estimado en la escalera: hasta '+shopLength(lists.checks[0].inches)+' con huellas uniformes. Para confirmar el armado, revisa las uniones y las huellas reales en el plano de taller.')
+      );
+      get('freecadModel').disabled=false;
+    }
     const renderMarks=(layout,marks,caption)=>{
       const marksBox=element('details','');
       marksBox.open=true;
@@ -894,11 +1293,14 @@ function updateWorkshop() {
       target.append(marksBox);
     };
     if(layout) renderMarks(layout,marks,landingLayout?' de la escalera':'');
+    for(const section of lists.sideMarks??[]) renderMarks(section.layout,section.marks,' · '+section.side+' · '+section.name);
     if(landingLayout) {
       renderMarks(landingLayout,landingMarks,' del descanso');
       if(!data.railCut||!data.landingCut) target.append(element('p','Completa los largos finales del riel superior para incluirlos en corte y compra. El recorrido geométrico está arriba.'));
     }
-    target.append(element('p','Las alturas enterradas se toman del dato que ingresaste. Revisa herrajes, profundidad, anclajes, tolerancias y acabados con el plano antes de comprar o cortar.'));
+    target.append(element('p',state.type==='stair'&&(stairMode()==='auto'||lateral)
+      ? 'Despiece preliminar con huellas uniformes y placas base. Confirma las huellas reales, los perfiles, las uniones y las aberturas en el plano antes de cortar.'
+      : 'Las alturas enterradas se toman del dato que ingresaste. Revisa herrajes, profundidad, anclajes, tolerancias y acabados con el plano antes de comprar o cortar.'));
     get('shopCsv').disabled=false;
   } catch(error) {
     target.append(element('p',error.message));
@@ -929,12 +1331,13 @@ function choosePiece(type) {
   if(type===state.type) return;
   closeDimension();
   diagramView='main';
-  state.drafts[state.type]={measures:writtenMeasures(),shop:state.shop,stairExample:state.stairExample};
+  state.drafts[state.type]={measures:writtenMeasures(),shop:state.shop,stairExample:state.stairExample,landingShape:state.landingShape};
   state.type=type;
   get('type').value=type;
   const draft=state.drafts[state.type];
   state.shop=draft?.shop||{};
   state.stairExample=Boolean(draft?.stairExample);
+  state.landingShape=draft?.landingShape??'straight';
   renderFields(draft?.measures);
   renderWorkshop();
 }
@@ -949,7 +1352,7 @@ get('dimensionForm').addEventListener('submit',event=>{
   const value=get('dimensionValue').value;
   const clearsOptional=optionalStairMeasures.has(key)&&!value.trim();
   if(!clearsOptional&&!validMeasure(key,readDimension(key,value))){
-    get('dimensionError').textContent=key==='steps'?'Escribe una cantidad entera de 2 a 30.':
+    get('dimensionError').textContent=key==='steps'||key==='treadIntervals'?'Escribe el número entero de huellas o subidas.':
       key==='landingAngle'?'Ingresa una lectura en grados, como 0.65° o 0.':'Revisa la medida. Puedes usar 37.5, 37 1/2 o 3′ 1/2″.';
     get('dimensionValue').focus();
     return;
@@ -987,6 +1390,14 @@ get('basis').addEventListener('change',()=>{
   tell('Vuelve a capturar los tres anchos con la referencia seleccionada.');
 });
 get('fields').addEventListener('input',refresh);
+get('landingShape').addEventListener('change',()=>{
+  closeDimension();
+  state.landingShape=get('landingShape').value;
+  state.stairExample=false;
+  diagramView='landing';
+  renderFields(writtenMeasures());
+  renderWorkshop();
+});
 function loadExample(notify) {
   closeDimension();
   diagramView='main';
@@ -998,9 +1409,13 @@ function loadExample(notify) {
   loadWorkshopSample();
   state.stairExample=state.type==='stair';
   if(state.stairExample) Object.assign(state.shop,{
-    postMode:'none',stairMode:'guard',railCut:'',landingCut:'',
-    clearRun:'44',picketHeight:'28',landingInfill:'32',landingPicketHeight:'28'
+    postMode:'none',stairMode:'auto',railProfile:'Tubo de 1″ · espesor por definir',
+    postProfile:'Tubo de 1″ · espesor por definir'
   });
+  if(state.stairExample&&state.landingShape==='lateral'){
+    Object.assign(values,{stairWidth:'42',leftReturn:'18',rightReturn:'24',rightDepth:'50',rightDepthDrop:'7/8',
+      leftReturnDrop:'3/8',rightReturnDrop:'1/2',edgeInset:'2'});
+  }
   renderFields(values);
   renderWorkshop();
   if(notify) tell('Ejemplo cargado. Las medidas de esta pieza se sustituyeron por valores de muestra.');
@@ -1023,17 +1438,35 @@ for(const control of ['postMode','stairMode']) {
 }
 get('shopCsv').addEventListener('click',()=>{
   if(!state.lists) return;
-  const {cuts,purchase,marks,landingMarks}=state.lists;
+  const {cuts,purchase,marks,landingMarks,sideMarks=[],joints=[],railDetails=[]}=state.lists;
   const number=n=>n==null?'':Number(n.toFixed(8));
   const rows=[
     ['Sección','Descripción','Perfil','Cantidad','Largo de corte in','Largo de bruto por pieza in','Total bruto in','Largo barra in','Barras','Marca cara izquierda in','Marca centro in','Marca cara derecha in','Nota'],
     ...cuts.map(row=>['Corte',row.part,row.profile,row.qty,number(row.length),number(row.blank),'','','','','','',row.note]),
     ...purchase.map(row=>['Compra','',row.name,row.pieces.length,'','',number(row.total),number(row.stock),row.count??'','','','',row.status]),
     ...marks.map(row=>['Marcas','Barrote '+row.number,'',1,'','','','','',number(row.left),number(row.center),number(row.right),'Desde la cara interior izquierda en horizontal']),
-    ...landingMarks.map(row=>['Marcas descanso','Barrote '+row.number,'',1,'','','','','',number(row.left),number(row.center),number(row.right),'Desde la cara interior del poste de inicio del descanso'])
+    ...landingMarks.map(row=>['Marcas descanso','Barrote '+row.number,'',1,'','','','','',number(row.left),number(row.center),number(row.right),'Desde la cara interior del poste de inicio del descanso']),
+    ...sideMarks.flatMap(section=>section.marks.map(row=>['Marcas '+section.side+' · '+section.name,'Barrote '+row.number,'',1,'','','','','',number(row.left),number(row.center),number(row.right),'Desde X/Y '+section.from.map(number).join(' / ')+' en dirección del tramo'])),
+    ...(joints.length?[
+      [],
+      ['Unión','Costado','Ubicación','Giro en planta grados','Giro real grados','X in','Y in','Z in'],
+      ...joints.map(j=>[j.id,j.side,j.label,number(j.plan),number(j.spatial),...j.point.map(number)]),
+      [],
+      ['Riel','Giro del tubo grados','A inclinación U grados','A inclinación V grados','B inclinación U grados','B inclinación V grados',
+        'A 1 in','A 2 in','A 3 in','A 4 in','B 1 in','B 2 in','B 3 in','B 4 in','Arista 1 in','Arista 2 in','Arista 3 in','Arista 4 in'],
+      ...railDetails.map(p=>[p.name,...[p.roll,...p.startAngles,...p.endAngles,...p.startEdges,...p.endEdges,...p.edges].map(number)])
+    ]:[])
   ];
   download('taller-'+state.type+'.csv','text/csv;charset=utf-8','\ufeff'+rows.map(row=>row.map(csvValue).join(',')).join('\r\n')+'\r\n');
   tell('Lista preliminar de taller descargada.');
+});
+get('freecadModel').addEventListener('click',()=>{
+  const lists=state.lists;
+  if(!lists?.solids) return;
+  const model={format:'cmw-fabricacion-3d',version:1,units:'in',measurements:writtenMeasures(),solids:lists.solids,
+    joints:lists.joints.map(({id,label,side,point,plan,spatial})=>({id,label,side,point,plan,spatial}))};
+  download('barandal-en-L-freecad.json','application/json',JSON.stringify(model,null,2));
+  tell('Modelo descargado. Ábrelo con la macro Abrir-en-FreeCAD.');
 });
 get('photos').addEventListener('change',async event=>{
   if (photosPending) return;
@@ -1056,7 +1489,7 @@ get('photos').addEventListener('change',async event=>{
 get('save').addEventListener('click',()=>{
   download('ficha-fabricacion.json','application/json',JSON.stringify({
     version:1,type:state.type,job:get('job').value,municipality:get('municipality').value,
-    basis:state.basis,materials:get('materials').value,notes:get('notes').value,
+    basis:state.basis,landingShape:state.landingShape,materials:get('materials').value,notes:get('notes').value,
     measurements:writtenMeasures(),shop:state.shop,photos:state.photos
   },null,2));
   tell('Ficha descargada con los datos de esta captura.');
@@ -1075,6 +1508,7 @@ get('loadFile').addEventListener('change',async event=>{
       p.data.length>Math.ceil(maxPhotoBytes/3)*4+40 || !allowed.test(p.data))) throw new Error();
     closeDimension();diagramView='main';state.stairExample=false;
     state.drafts={};state.type=saved.type;get('type').value=saved.type;
+    state.landingShape=saved.landingShape==='lateral'?'lateral':'straight';
     state.shop=saved.shop&&typeof saved.shop==='object'&&!Array.isArray(saved.shop)?saved.shop:{};
     state.basis=saved.basis==='centers'?'centers':'faces';get('basis').value=state.basis;
     for(const key of ['job','municipality','materials','notes']){
@@ -1089,7 +1523,7 @@ get('csv').addEventListener('click',()=>{
   const rows=['parameter,source,unit,value,mm'];
   for(const [k,value] of Object.entries(state.result.m)){
     const key=state.type==='gate'&&['top','middle','bottom'].includes(k)?state.basis+'_'+k:k;
-    const unit=k==='steps'?'qty':k==='landingAngle'?'deg':'in';
+    const unit=k==='steps'||k==='treadIntervals'?'qty':k==='landingAngle'?'deg':'in';
     rows.push(key+',field,'+unit+','+value+','+(unit==='in'?(value*25.4).toFixed(6):''));
   }
   for(const [k,value] of Object.entries(state.result.calculated)){
