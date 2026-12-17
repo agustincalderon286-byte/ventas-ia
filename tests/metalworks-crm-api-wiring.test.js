@@ -74,6 +74,11 @@ test("the CRM registers the API and keeps keys away from the screen routes", asy
     ["get", "/api/metalworks-crm/v1/agenda"],
     ["get", "/api/metalworks-crm/v1/metrics"],
     ["get", "/api/metalworks-crm/v1/guide"],
+    ["get", "/api/metalworks-crm/v1/campaigns"],
+    ["get", "/api/metalworks-crm/v1/campaigns/contacts/:id"],
+    ["get", "/api/metalworks-crm/v1/team/sms"],
+    ["post", "/api/metalworks-crm/v1/team/sms"],
+    ["post", "/api/metalworks-crm/v1/leads/:leadId/customer-sms"],
     ["get", "/api/metalworks-crm/v1/applicants"],
     ["get", "/api/metalworks-crm/v1/applicants/:applicantId"],
     ["post", "/api/metalworks-crm/v1/applicants"],
@@ -96,6 +101,7 @@ test("the CRM registers the API and keeps keys away from the screen routes", asy
   for (const [method, path] of [
     ["get", "/api/metalworks-crm/dashboard"],
     ["delete", "/api/metalworks-crm/leads/:leadId"],
+    ["get", "/api/metalworks-crm/campanas"],
     ["post", "/api/metalworks-crm/api-keys"],
   ]) {
     const res = fakeResponse();
@@ -117,7 +123,7 @@ test("the CRM registers the API and keeps keys away from the screen routes", asy
   const guide = fakeResponse();
   await find("get", "/api/metalworks-crm/v1/guide").handler({ headers: {} }, guide);
   assert.match(guide.body, /Dirección base/);
-  for (const endpoint of ["GET /master-context", "PUT /master-context/base", "POST /master-context/entries", "GET /master-context/history"]) {
+  for (const endpoint of ["GET /master-context", "PUT /master-context/base", "POST /master-context/entries", "GET /master-context/history", "GET /campaigns", "GET /campaigns/contacts/{id}"]) {
     assert.ok(guide.body.includes(`\`${endpoint}\``), `guide documents ${endpoint}`);
   }
 });

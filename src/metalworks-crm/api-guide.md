@@ -1,6 +1,6 @@
 # API del CRM de Chicago Metal Works — guía para asistentes
 
-Esta API es para el asistente digital de cada persona del equipo. Con ella el asistente ve y trabaja los leads sin usar la pantalla.
+Esta API es para el asistente digital de cada persona del equipo. Permite trabajar los leads y consultar Campañas / Expansión.
 
 ## Reglas para el asistente
 
@@ -19,7 +19,7 @@ Esta API es para el asistente digital de cada persona del equipo. Con ella el as
 
 ## Cómo conectarse
 
-- Dirección base: `https://totalelitecoaching.com/api/metalworks-crm/v1`
+- Dirección base: `https://crm.chicagometalworksandfencing.com/api/metalworks-crm/v1`
 - Encabezado: `Authorization: Bearer cmw_...`
 - Mandar y recibir JSON (`Content-Type: application/json`).
 - Límite: 120 peticiones por minuto por clave.
@@ -42,7 +42,7 @@ En JSON: `{ "error": "explicación", "code": "codigo" }`. Muchas veces también 
 ## Operaciones
 
 ### Quién soy
-`GET /me` — tu cuenta, el equipo (los nombres que valen para «asignado»), los estados y la zona horaria.
+`GET /me` — tu cuenta, nombre de la clave, equipo, estados, zona horaria y rutas de Campañas y SMS. Comprueba primero que el nombre de la clave sea el de tu asistente.
 
 ### Archivo Maestro Universal
 
@@ -52,6 +52,13 @@ Las cuatro rutas requieren la clave API personal. El servidor toma el autor de l
 - `PUT /master-context/base` recibe `{ "content": "# Manual del taller\n\n..." }`. Admite hasta 256 KiB de Markdown UTF-8. Devuelve `201` con versión, autor y fecha. Solo se puede sembrar una vez. Si ya hay base, devuelve `409 base_already_seeded`. Se puede sembrar después de las primeras entradas y se conservan todas.
 - `POST /master-context/entries` recibe, por ejemplo, `{ "section": "Cotizaciones", "text": "Confirmar el acabado antes de calcular materiales.", "source": "Reunión de taller" }`. La sección y el texto son obligatorios. La fuente es opcional. Los límites en UTF-8 son 160 bytes para la sección, 16 KiB para el texto y 512 bytes para la fuente. Un campo vacío o fuera de límite devuelve `422`. La respuesta `201` trae `version` y `entry` con autor, sección, texto, fuente, versión, fecha ISO (`createdAt`) y hora legible de Chicago (`createdAtChicago`).
 - `GET /master-context/history` devuelve `entries` con las entradas agregadas, de mayor a menor versión. Si se interrumpe la conexión durante un POST, consulta el historial antes de repetirlo para evitar duplicados.
+
+### Campañas / Expansión
+
+- `GET /campaigns` devuelve los conteos de las seis ciudades, los contactos de la ciudad seleccionada y sus últimos lotes. Por defecto muestra los contactos de Houston. Usa `city=Houston|Austin|Birmingham|Prescott|Miami|Chicago-Daniel`, `temperature=cold|warm|hot`, `status=pending|scheduled|sent|accepted|bounced|replied` y `page`. Sigue `nextPage` hasta que sea nulo.
+- Por ejemplo, `GET /campaigns?city=Austin&status=pending` muestra los pendientes de Austin. Los conteos por ciudad incluyen los contactos ya convertidos. `accepted` significa que el proveedor aceptó el correo para envío. `bounced` registra un rebote.
+- `GET /campaigns/contacts/{id}` consulta la ficha, notas, historial del envío e historial de actividades anterior a la importación. Si se convirtió, `hotLeadId` enlaza su ficha en Leads.
+- Ambas rutas usan la clave API personal y son de lectura. Para importar, programar un lote o convertir un contacto, abre Campañas / Expansión en el CRM.
 
 ### Leads
 `GET /leads` — lista paginada. Filtros, todos opcionales:
@@ -126,11 +133,11 @@ Los textos salen por la línea de Twilio del negocio y quedan en la misma conver
 
 `POST /leads/{id}/sms` — `{ "message": "...", "recipient": "<el recipient del GET>", "requestId": "<UUID nuevo por mensaje>" }`.
 - Antes de mandar, enséñale el texto a la persona y espera su sí.
-- Si se repite con el mismo `requestId`, no se manda dos veces.
+- Si se repite con el mismo `requestId`, no se manda dos veces. También puedes poner el UUID en el encabezado `Idempotency-Key`. `invalid_request_id` indica que falta el UUID o que su formato es incorrecto.
 - `409` si el cliente no ha autorizado textos (`hasConsent: false`), si mandó STOP o si cambió su teléfono.
 - El cliente da permiso de una de estas tres formas: escribe primero a la línea, marca la casilla de textos en el formulario de la página (`formConsentAt` dice cuándo) o manda START. Son las que aprobó la campaña de Twilio.
 - Una llamada no cuenta como permiso, aunque el cliente haya llamado al negocio. No intentes contestarle por texto. Que el equipo le pida, en la llamada o cuando la regrese, que mande un texto al (708) 340-6162 (por ejemplo, fotos del trabajo); con ese primer texto ya se le puede contestar.
-- El mensaje queda firmado con el nombre de tu clave.
+- El mensaje queda identificado en el CRM con el nombre de tu clave. Si recibes `status: "unknown"`, consulta la conversación antes de intentar mandarlo de nuevo.
 
 ### El equipo y los textos al equipo
 El equipo son **Agustín Calderón**, **Rigoberto Calderón** (Rigo) y **Daniel Calderón**, los administradores del CRM. No son clientes.
@@ -139,13 +146,15 @@ El equipo son **Agustín Calderón**, **Rigoberto Calderón** (Rigo) y **Daniel 
 
 `GET /leads/{leadId}/sms` con ese `leadId` — toda la conversación con esa persona. Ahí ves sus respuestas: si le recordaste algo y contestó, revisa esa conversación antes de volver a escribirle y actúa según lo que dijo.
 
+`GET /team/sms?to=Rigo` — comprueba si se le puede enviar un SMS, sin mandar nada. Devuelve `canSend` y `reason`. Si omites `to`, utiliza la persona dueña de tu clave si es integrante del equipo.
+
 `POST /team/sms` — `{ "to": "Rigo", "message": "Ya pasó la visita con Maria Lopez. Anota en el CRM cómo te fue.", "leadId": "<id del lead del cliente, opcional>" }`.
-- Sirve para recordarle a Agustín, Rigoberto o Daniel algo del CRM, por ejemplo un seguimiento vencido. Para saber a quién, usa `assignedTo` del lead; si no tiene, pregúntale a la persona.
+- Acepta el nombre, el alias o el teléfono que devuelve `GET /team` para Agustín, Rigoberto o Daniel. Sirve para recordarle a alguien del equipo algo del CRM, por ejemplo un seguimiento vencido. Para saber a quién, usa `assignedTo` del lead; si no tiene, pregúntale a la persona.
 - No necesita su permiso antes de cada texto: cuántas veces y cuándo escribir lo decide cada persona contigo.
 - Sale por la línea de textos del negocio, (708) 340-6162, con la misma regla que los clientes: le llega solo si esa persona mandó START o le escribió una vez a esa línea. Si no, contesta `409` con lo que tiene que hacer.
 - Lo que el equipo le escriba a esa línea no crea leads ni avisos.
 - Hasta 1450 caracteres por texto.
-- El texto siempre queda en la conversación de esa persona. Con `leadId`, además queda anotado en el historial de ese lead.
+- El texto queda en la conversación de esa persona. Con `leadId`, `activityRecorded` indica si también quedó en el historial del cliente. `status: "accepted"` confirma que Twilio recibió la solicitud. Si recibes `send_status_unknown`, consulta la conversación antes de repetir el envío.
 - Nunca se usa para escribirle a clientes.
 
 ### Candidatos: personas que buscan trabajo

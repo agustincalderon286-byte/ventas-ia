@@ -108,6 +108,18 @@ test("customer SMS sends only with CRM session, enabled sender, matching phone a
   assert.equal(preview[1].$set.lastSmsText, "Your railing estimate is ready.");
 });
 
+test("both assistant SMS paths require the verified number and a separate request identifier", async () => {
+  const { invoke, sent } = setup({ contact: { optInAt: new Date() } });
+  const path = "/api/metalworks-crm/v1/leads/:leadId/sms";
+  const alias = "/api/metalworks-crm/v1/leads/:leadId/customer-sms";
+  const body = { recipient, message: "Fixture" };
+  assert.equal((await invoke("post " + path, { body }, true)).body.code, "invalid_request_id");
+  assert.equal((await invoke("post " + alias, { body: { message: "Fixture" } }, true)).body.code, "recipient_required");
+  assert.equal(sent.length, 0);
+  assert.equal((await invoke("post " + alias, { body, headers: { "idempotency-key": requestId } }, true)).body.status, "accepted");
+  assert.equal(sent.length, 1);
+});
+
 test("photos texted in are copied into the lead and linked to the message", async () => {
   const saved = [];
   const activity = [];
