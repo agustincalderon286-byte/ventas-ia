@@ -9,7 +9,10 @@ const publicPath = "/chicago-metalworks/texts/";
 const brand = "Chicago Metal Works & Fencing";
 const emptyTwiml = "<Response/>";
 const validSid = /^(?:SM|MM)[a-f\d]{32}$/i;
-const apiLeadPath = "/api/metalworks-crm/v1/leads/:leadId/sms";
+const apiLeadPaths = [
+  "/api/metalworks-crm/v1/leads/:leadId/sms",
+  "/api/metalworks-crm/v1/leads/:leadId/customer-sms",
+];
 const maxIncomingMedia = 10;
 const validRequest = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
 const statusOrder = ["sending", "accepted", "queued", "sent", "delivered"];
@@ -100,7 +103,7 @@ export function registerMetalworksCustomerSms(app, {
   const { contacts, messages } = defineModels(mongoose);
   const parseForm = express.urlencoded({ extended: false, limit: "16kb" });
   const leadPath = "/api/metalworks-crm/leads/:leadId/customer-sms";
-  const error = (res, status, message) => res.status(status).json({ error: message });
+  const error = (res, status, message, code) => res.status(status).json({ error: message, ...(code && { code }) });
   const empty = (res) => res.type("text/xml").send(emptyTwiml);
 
   app.get(publicPath, (_req, res) => config ? res.type("html").send(publicSmsPage(config.phone, config.replyToInbound)) : res.sendStatus(404));
@@ -273,18 +276,23 @@ export function registerMetalworksCustomerSms(app, {
   async function sendToLead(req, res) {
     const auth = await requireAuth(req, res);
     if (!auth) return;
-    if (!config?.canSend) return error(res, 503, "El envío de SMS espera la activación de la campaña de Twilio.");
+    if (!config?.canSend) return error(res, 503, "El envío de SMS espera la activación de la campaña de Twilio.", "sending_disabled");
     const phone = await leadPhone(req, res);
     if (!phone) return;
-    if (req.body?.recipient !== phone) return error(res, 409, "Cambió el teléfono del cliente. Abre la ficha y revísalo antes de enviar.");
-    const id = req.body?.requestId;
+    if (!req.body?.recipient) return error(res, 400, "Incluye recipient tal como lo devuelve el GET de la conversación.", "recipient_required");
+    if (req.body.recipient !== phone) return error(res, 409, "El teléfono no coincide con la ficha. Consulta el GET de la conversación.", "recipient_changed");
+    const id = req.body?.requestId ?? req.headers?.["idempotency-key"];
+    if (typeof id !== "string" || !validRequest.test(id)) {
+      return error(res, 400, "Incluye un UUID en requestId o en Idempotency-Key. Usa el mismo UUID al repetir la petición.", "invalid_request_id");
+    }
     const text = messageText(req.body?.message);
-    if (typeof id !== "string" || !validRequest.test(id) || !text || text.length > 1450) return error(res, 400, "Escribe entre 1 y 1450 caracteres para el SMS.");
+    if (!text || text.length > 1450) return error(res, 400, "Escribe entre 1 y 1450 caracteres para el SMS.", "invalid_message");
     const contact = await contacts.findById(phone).lean();
+    if (contact?.optedOut) return error(res, 409, "Este número canceló los textos. El destinatario debe mandar START para volver a recibirlos.", "opted_out");
     if (!canText(contact, config.replyToInbound)) {
       return error(res, 409, config.replyToInbound
         ? "Este cliente todavía no ha escrito a la línea del negocio ni ha dado permiso para recibir textos."
-        : "El cliente debe enviar START a la línea del negocio para autorizar los SMS.");
+        : "El cliente debe enviar START a la línea del negocio para autorizar los SMS.", "no_consent");
     }
     const track = { _id: id, phone, direction: "outgoing", text, actor: auth.email };
     const agent = req.metalworksApiKey?.label || auth.apiKeyLabel || "";
@@ -293,7 +301,7 @@ export function registerMetalworksCustomerSms(app, {
     } catch (err) {
       if (err?.code !== 11000) throw err;
       const prior = await messages.findOne(track).select("status").lean();
-      return prior ? res.json({ status: prior.status }) : error(res, 409, "No pude validar la referencia del SMS.");
+      return prior ? res.json({ status: prior.status }) : error(res, 409, "Ese UUID ya corresponde a otro SMS.", "idempotency_conflict");
     }
 
     const body = new URLSearchParams({ From: config.phone, To: phone, MessagingServiceSid: config.serviceSid,
@@ -321,16 +329,21 @@ export function registerMetalworksCustomerSms(app, {
     }
     const status = response.status >= 400 && response.status < 500 ? "failed" : "unknown";
     await messages.updateOne({ _id: id, status: "sending" }, { $set: { status } });
-    if (Number(result.code) === 21610) await contacts.updateOne({ _id: phone }, { $set: { optedOut: true } });
-    if (status === "failed") return error(res, 502, "Twilio rechazó el SMS. Revisa el estado de la línea o del destinatario.");
+    if (Number(result.code) === 21610) {
+      await contacts.updateOne({ _id: phone }, { $set: { optedOut: true } });
+      return error(res, 409, "El destinatario canceló los textos. Debe mandar START para volver a recibirlos.", "opted_out");
+    }
+    if (status === "failed") return error(res, 502, "Twilio rechazó el SMS. Revisa el estado de la línea o del destinatario.", "twilio_rejected");
     return res.json({ status });
   }
 
   // The CRM screen and the assistants (personal API key, /v1/) read and write the same thread.
   app.get(leadPath, readThread);
   app.post(leadPath, sendToLead);
-  app.get(apiLeadPath, readThread);
-  app.post(apiLeadPath, sendToLead);
+  for (const apiLeadPath of apiLeadPaths) {
+    app.get(apiLeadPath, readThread);
+    app.post(apiLeadPath, sendToLead);
+  }
 
   // The website quote form's text-message box. The exact wording, date and page are kept
   // in the history; a customer who texted STOP stays opted out (only START undoes it).
@@ -416,11 +429,17 @@ export function registerMetalworksCustomerSms(app, {
     }).catch(() => null);
     const result = response ? await response.json().catch(() => ({})) : {};
     if (response?.ok && validSid.test(result.sid || "")) {
-      await messages.updateOne({ _id: id }, { $set: { twilioSid: result.sid, status: "accepted" } });
+      await messages.updateOne({ _id: id, status: { $in: ["sending", "unknown"] } },
+        { $set: { twilioSid: result.sid, status: "accepted" } });
       return { ok: true, sid: result.sid };
     }
-    await messages.updateOne({ _id: id }, { $set: { status: response ? "failed" : "unknown" } });
-    if (Number(result.code) === 21610) await contacts.updateOne({ _id: phone }, { $set: { optedOut: true } });
+    const unknown = !response || response.status >= 500 || response.ok;
+    await messages.updateOne({ _id: id, status: "sending" }, { $set: { status: unknown ? "unknown" : "failed" } });
+    if (Number(result.code) === 21610) {
+      await contacts.updateOne({ _id: phone }, { $set: { optedOut: true } });
+      return { ok: false, reason: "opted_out" };
+    }
+    if (unknown) return { ok: false, reason: "send_status_unknown" };
     throw new Error("twilio_rejected");
   }
 
@@ -464,7 +483,8 @@ export function registerMetalworksCustomerSms(app, {
       }
       return { ok: true, sid: result.sid };
     }
-    await messages.updateOne({ _id: id }, { $set: { status: response ? "failed" : "unknown" } });
+    const unknown = !response || response.status >= 500 || response.ok;
+    await messages.updateOne({ _id: id, status: "sending" }, { $set: { status: unknown ? "unknown" : "failed" } });
     if (Number(result.code) === 21610) await contacts.updateOne({ _id: phone }, { $set: { optedOut: true } });
     return { ok: false, reason: Number(result.code) === 21610 ? "opted_out" : "failed" };
   }

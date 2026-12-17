@@ -190,6 +190,7 @@ function registerWithFakes(overrides = {}) {
 function fakeResponse() {
   return {
     statusCode: 200,
+    set() { return this; },
     body: null,
     status(code) {
       this.statusCode = code;
@@ -341,6 +342,34 @@ test("assistants can text only Agustín, Rigoberto or Daniel, and it is noted on
   answer = { ok: true };
   // No daily limit: how often to remind is agreed between each person and their assistant.
   for (let i = 1; i <= 20; i += 1) assert.equal((await post({ to: "Rigoberto", message: `Recordatorio ${i}` })).statusCode, 200);
+});
+
+test("the assistant can check Rigo's SMS status and use the listed team number", async () => {
+  const checks = [];
+  const sends = [];
+  const { routes, lead } = registerWithFakes({
+    teamTextStatus: async (phone) => { checks.push(phone); return { canText: true, reason: "" }; },
+    textTeamMember: async (phone, message, actor) => { sends.push({ phone, message, actor }); return { ok: true }; },
+    appendActivity: async () => { throw Error("Test logging failure"); },
+  });
+  const invoke = async (method, req) => {
+    const route = routes.find((item) => item.method === method && String(item.path).endsWith("/team/sms"));
+    const res = fakeResponse();
+    await route.handler({ headers: {}, params: {}, metalworksApiKey: { label: "Goku Blue fixture" }, ...req }, res);
+    return res;
+  };
+  const preflight = await invoke("get", { query: { to: "Rigo" } });
+  assert.equal(preflight.body.canSend, true);
+  assert.equal(preflight.body.to, "Rigoberto");
+  assert.deepEqual(checks, ["+17087316762"]);
+  assert.equal(sends.length, 0);
+  const accepted = await invoke("post", { body: { recipient: "+17087316762", message: "Hola", leadId: lead._id } });
+  assert.equal(accepted.statusCode, 200);
+  assert.equal(accepted.body.status, "accepted");
+  assert.equal(accepted.body.activityRecorded, false);
+  assert.equal(sends[0].actor.agent, "Goku Blue fixture");
+  assert.equal((await invoke("post", { body: { recipient: "+13125550100", message: "Hola" } })).statusCode, 422);
+  assert.equal(sends.length, 1);
 });
 
 test("without the assistant line the team text route says it is not ready", async () => {

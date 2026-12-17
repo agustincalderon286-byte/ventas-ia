@@ -320,6 +320,7 @@ export function registerMetalworksCrmApiRoutes(app, dependencies) {
     mediaStore = null,
     mergeAssistantUniqueValues = (...lists) => [...new Set(lists.flat().filter(Boolean))],
     textTeamMember = null,
+    teamTextStatus = null,
   } = dependencies;
 
   const now = () => new Date();
@@ -540,6 +541,11 @@ export function registerMetalworksCrmApiRoutes(app, dependencies) {
       statuses: statusOptions.map((status) => ({ value: status, label: labelStatus(status) })),
       timeZone,
       guide: `${V1}/guide`,
+      endpoints: {
+        campaigns: `${V1}/campaigns`,
+        teamSms: `${V1}/team/sms`,
+        leadSms: `${V1}/leads/{leadId}/sms`,
+      },
     });
   });
 
@@ -1002,21 +1008,54 @@ export function registerMetalworksCrmApiRoutes(app, dependencies) {
     return handlers.handleLeadPatch(req, withApiResponse(res, detailPayload));
   });
 
-  // A reminder text to someone on the team (for example, to write down how a visit went),
-  // from the business line. Only Agustín, Rigoberto and Daniel can receive these, and only
-  // after they sent START or texted the line, like a customer.
+  const smsTeam = Object.values(CALL_STAFF);
+  const smsStaffNames = smsTeam.map(({ name }) => name);
+  function readSmsTeamRecipient(value) {
+    const input = typeof value === "string" ? value.trim() : "";
+    const digits = /^[+()\d. -]+$/.test(input) ? input.replace(/\D/g, "") : "";
+    const phone = digits.length === 10 ? "+1" + digits : "+" + digits;
+    const name = matchTeamMember(input, smsStaffNames);
+    return smsTeam.find(member => member.phone === phone || member.name === name);
+  }
+
+  function unknownSmsRecipient(res) {
+    return apiError(res, 422, "unknown_team_member", "Selecciona a un integrante del equipo.", {
+      field: "to", allowed: smsStaffNames,
+    });
+  }
+
+  const smsReasonText = (name, reason) => ({
+    no_consent: `${name} todavía no le ha escrito a la línea del negocio. Que mande START al (708) 340-6162.`,
+    opted_out: `${name} mandó STOP. Para volver a recibir recordatorios, que mande START al (708) 340-6162.`,
+    sending_disabled: "El envío de textos de la línea del negocio está apagado.",
+    not_configured: "La línea de textos del negocio no está configurada.",
+  })[reason] || "";
+
+  app.get(`${V1}/team/sms`, async (req, res) => {
+    res.set("Cache-Control", "private, no-store");
+    const auth = await requireAuth(req, res);
+    if (!auth) return;
+    const member = readSmsTeamRecipient(req.query?.to || getMetalworksCrmProfile(auth.email)?.displayName);
+    if (!member) return unknownSmsRecipient(res);
+    if (!teamTextStatus) return apiError(res, 503, "team_sms_unavailable", "La línea de textos del negocio no está lista.");
+    try {
+      const status = await teamTextStatus(member.phone);
+      return res.json({ ok: true, as_of: now().toISOString(), to: member.name,
+        canSend: status.canText, reason: status.reason || "", detail: smsReasonText(member.name, status.reason) });
+    } catch {
+      return apiError(res, 503, "team_sms_unavailable", "No pude comprobar si la línea de textos está lista.");
+    }
+  });
+
+  // Reminders go only to the confirmed team numbers and use the same opt-in as the CRM.
   app.post(`${V1}/team/sms`, async (req, res) => {
     const auth = await requireAuth(req, res);
     if (!auth) return;
 
     const body = req.body || {};
-    const staffNames = Object.values(CALL_STAFF).map((item) => item.name);
-    const wanted = String(body.to || body.assignedTo || "").trim();
-    const name = matchTeamMember(wanted, staffNames);
-    if (!name) {
-      return apiError(res, 422, "unknown_team_member", wanted ? `No hay nadie del equipo llamado ${wanted}.` : "Falta a quién va el texto.", { field: "to", allowed: staffNames });
-    }
-    const staff = Object.values(CALL_STAFF).find((item) => item.name === name);
+    const staff = readSmsTeamRecipient(body.to || body.recipient || body.assignedTo);
+    if (!staff) return unknownSmsRecipient(res);
+    const { name } = staff;
     const text = String(body.message || body.text || "").trim().slice(0, 1450);
     if (!text) {
       return apiError(res, 422, "missing_message", "Falta el texto.", { field: "message" });
@@ -1037,29 +1076,32 @@ export function registerMetalworksCrmApiRoutes(app, dependencies) {
     try {
       result = await textTeamMember(staff.phone, text, { actor: auth.email, agent: req.metalworksApiKey?.label || auth.apiKeyLabel || "" });
     } catch {
-      return apiError(res, 502, "twilio_rejected", "Twilio no aceptó el texto. Intenta más tarde.");
+      return apiError(res, 502, "twilio_rejected", "Twilio rechazó el texto. Revisa el estado de la línea o del destinatario.");
     }
     if (!result?.ok) {
-      const reasons = {
-        no_consent: `${name} todavía no le ha escrito a la línea del negocio. Que mande START (o cualquier texto) una vez al (708) 340-6162.`,
-        opted_out: `${name} mandó STOP a la línea del negocio. Para volver a recibir recordatorios, que mande START al (708) 340-6162.`,
-        sending_disabled: "El envío de textos de la línea del negocio está apagado.",
-      };
-      return apiError(res, 409, result?.reason || "team_sms_refused", reasons[result?.reason] || `No se pudo mandar el texto a ${name}.`);
+      const reason = result?.reason || "team_sms_refused";
+      if (reason === "send_status_unknown") {
+        return apiError(res, 502, reason, "Twilio no confirmó el resultado. Consulta la conversación del destinatario antes de volver a enviar.");
+      }
+      return apiError(res, 409, reason, smsReasonText(name, reason) || `No se pudo mandar el texto a ${name}.`);
     }
 
     const sentAt = now();
+    let activityRecorded = null;
     if (leadDoc) {
-      await appendActivity({
-        leadId: leadDoc._id,
-        activityType: "team_sms",
-        title: `Texto a ${name}`,
-        body: text,
-        meta: { adminEmail: auth.email },
-        req,
-      });
+      try {
+        await appendActivity({
+          leadId: leadDoc._id, activityType: "team_sms", title: `Texto a ${name}`, body: text,
+          meta: { adminEmail: auth.email }, req,
+        });
+        activityRecorded = true;
+      } catch {
+        console.warn("[Metal Works] El proveedor aceptó un texto al equipo, pero falló el historial del lead.");
+        activityRecorded = false;
+      }
     }
-    return res.json({ ok: true, as_of: sentAt.toISOString(), to: name, sentAt: sentAt.toISOString() });
+    return res.json({ ok: true, as_of: sentAt.toISOString(), to: name, sentAt: sentAt.toISOString(),
+      status: "accepted", activityRecorded });
   });
 
   // Merge a duplicate into the lead that stays. Without confirm:true it only previews.
@@ -1381,9 +1423,9 @@ export function registerMetalworksCrmApiRoutes(app, dependencies) {
 
     try {
       const [createdDocs, wonDocs, openDocs] = await Promise.all([
-        MetalworksLead.find({ createdAt: { $gte: start, $lt: end } }).select("-conversationHistory").lean(),
-        MetalworksLead.find({ status: "won", soldAt: { $gte: start, $lt: end } }).select("estimateAmount invoiceDepositAmount").lean(),
-        MetalworksLead.find({ status: { $nin: closedStatuses } }).select("status nextActionAt appointmentAssignedTo").lean(),
+        MetalworksLead.find({ campaignDetachedAt: null, createdAt: { $gte: start, $lt: end } }).select("-conversationHistory").lean(),
+        MetalworksLead.find({ campaignDetachedAt: null, status: "won", soldAt: { $gte: start, $lt: end } }).select("estimateAmount invoiceDepositAmount").lean(),
+        MetalworksLead.find({ campaignDetachedAt: null, status: { $nin: closedStatuses } }).select("status nextActionAt appointmentAssignedTo").lean(),
       ]);
       const countBy = (items, pick) =>
         items.reduce((counts, item) => {
@@ -1406,7 +1448,7 @@ export function registerMetalworksCrmApiRoutes(app, dependencies) {
           newLeads: "Leads creados entre from y to (dias de Chicago), en cualquier estado actual.",
           byStatusNow: "Estado que tienen HOY los leads creados en el rango.",
           won: "Leads en estado Ganado cuya fecha de venta (soldAt) cae en el rango. amount = suma de totales; collected = suma de lo cobrado anotado.",
-          openNow: "Todos los leads abiertos hoy (sin ganados, perdidos ni archivados), sin importar el rango. Incluye los de campanas de correo (Atlas).",
+          openNow: "Todos los leads abiertos hoy (sin ganados, perdidos ni archivados), sin importar el rango. Los contactos trasladados a Campañas / Expansión se consultan en GET /campaigns.",
           overdueNow: "Leads abiertos hoy con seguimiento cuya fecha ya paso, por persona asignada.",
         },
         period: {

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import test from "node:test";
 import express from "express";
 import mongoose from "mongoose";
+import { authenticateMetalworksApiKey, createMetalworksApiKeyToken, hashMetalworksApiKey } from "../src/metalworks-crm/api-keys.js";
 import { expansionCompany, expansionModels } from "../src/metalworks-crm/expansion-model.js";
 import { readCampaignMailEvent } from "../src/metalworks-crm/expansion-mail.js";
 import { createExpansionService } from "../src/metalworks-crm/expansion-service.js";
@@ -34,18 +35,37 @@ test("recognizes hard delivery failures and human replies and skips automatic re
   assert.equal(readCampaignMailEvent({ subject }, bounce(email).replace("Status: 5.", "Status: 4.")), null);
 });
 
-test("protects the campaign page and API with the existing session gate", async () => {
+test("keeps the UI private and grants an authenticated assistant read-only access to campaigns", async () => {
   const app = express();
   app.use(express.json());
   const getAuth = req => req.get("x-test-internal-user") ? { email: "operator@example.test" } : null;
+  const token = createMetalworksApiKeyToken();
+  const owner = "operator@example.test";
+  const contact = { _id: "fixture", city: "Miami", company: "Taller", deliveryStatus: "pending",
+    temperature: "cold", originalLeadId: "private-field", blockedEmail: "private-field", notes: "Nota" };
   registerMetalworksExpansion(app, {
     privateDir: new URL("../private", import.meta.url).pathname, getAuth,
-    requireAuth(req, res) {
+    async requireAuth(req, res) {
+      if (req.headers.authorization) {
+        const check = await authenticateMetalworksApiKey({
+          req, normalizeEmail: text => text, getAllowedEmails: () => [owner],
+          ApiKey: { findOne: async ({ keyHash }) => keyHash === hashMetalworksApiKey(token) ?
+            { _id: "key", ownerEmail: owner, lastUsedAt: new Date() } : null },
+        });
+        if (check.ok) return check.auth;
+        res.status(check.status).json({ code: check.code });
+        return null;
+      }
       const auth = getAuth(req);
       if (!auth) res.status(401).json({ error: "Session required" });
       return auth;
     },
-    service: { dashboard: ({ city }) => ({ city }) },
+    service: {
+      dashboard: ({ city }) => ({ city, cities: [{ _id: city, city, total: 1 }],
+        items: [contact], total: 1, page: 1, pageSize: 60, mailEnabled: true,
+        batches: [{ _id: "batch", campaign: "Diciembre", owner: "private-field", recipients: [{ state: "pending" }] }] }),
+      detail: () => ({ contact, campaignEvents: [{ kind: "imported", note: "Archivo original" }], priorActivity: [] }),
+    },
   });
   const server = await new Promise((resolve, reject) => {
     const listener = app.listen(0, "127.0.0.1", () => resolve(listener));
@@ -59,7 +79,25 @@ test("protects the campaign page and API with the existing session gate", async 
     assert.equal((await fetch(url + page, { redirect: "manual" })).status, 302);
     assert.match(await (await fetch(url + page, authenticated)).text(), /Campañas \/ Expansión/);
     assert.equal((await fetch(url + api)).status, 401);
-    assert.deepEqual(await (await fetch(url + api, authenticated)).json(), { city: "Miami" });
+    assert.equal((await (await fetch(url + api, authenticated)).json()).city, "Miami");
+
+    const v1 = "/api/metalworks-crm/v1/campaigns";
+    const assistant = { headers: { authorization: "Bearer " + token } };
+    assert.equal((await fetch(url + v1)).status, 401);
+    assert.equal((await fetch(url + api, assistant)).status, 403);
+    const response = await fetch(url + v1 + "?city=Miami&status=pending", assistant);
+    assert.equal(response.headers.get("Cache-Control"), "private, no-store");
+    const campaigns = await response.json();
+    assert.equal(campaigns.city, "Miami");
+    assert.equal(campaigns.contacts[0].company, "Taller");
+    assert.equal(campaigns.contacts[0].notes, undefined);
+    assert.equal(campaigns.batches[0].recipientCounts.pending, 1);
+    assert.equal(campaigns.batches[0].owner, undefined);
+    const detail = await (await fetch(url + v1 + "/contacts/fixture", assistant)).json();
+    assert.equal(detail.contact.notes, "Nota");
+    assert.equal(detail.history[0].kind, "imported");
+    assert.equal(detail.contact.originalLeadId, undefined);
+    assert.equal((await fetch(url + v1, { ...assistant, method: "POST" })).status, 404);
   } finally { await new Promise(resolve => server.close(resolve)); }
 });
 
