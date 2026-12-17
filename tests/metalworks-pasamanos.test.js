@@ -246,3 +246,9 @@ test("the phone page talks only to the CRM routes and sends people without a ses
   const macro = readFileSync(new URL("../public/metalworks-crm/assets/pasamanos/Abrir-pasamanos.FCMacro", import.meta.url), "utf8");
   assert.match(macro, /cmw-pasamanos-1/);
 });
+
+test("the CRM's Más menu opens the handrail sheet", () => {
+  const shell = readFileSync(new URL("../private/metalworks-crm.html", import.meta.url), "utf8");
+  const menu = shell.slice(shell.indexOf("crm-header-menu-list"));
+  assert.match(menu, /href="\/metalworks-crm\/pasamanos\.html">\s*Pasamanos\s*<\/a>/);
+});
