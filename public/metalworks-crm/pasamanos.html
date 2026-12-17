@@ -218,6 +218,7 @@
     <section>
       <h2>Despiece preliminar <span id="cuenta"></span></h2>
       <div class="tabla"><table id="despiece"></table></div>
+      <p class="aviso-chico">«Sobre riel»: con la cinta a lo largo del tubo, hasta la cara del barrote o poste del lado de la calle. «A nivel»: en horizontal desde la cara del poste (en los postes, desde la primera nariz).</p>
     </section>
     <section>
       <h2>Pendiente de definir en obra</h2>
@@ -323,15 +324,23 @@ async function calcula() {
   lista($("#revision"), r.comprobaciones.map(c => [c.estado, c.nombre, c.texto]));
   lista($("#pendientes"), r.pendientes.map(p => ["aviso", `${p.concepto}${/^\d/.test(p.cantidad) ? " · " + p.cantidad : ""}`, p.nota]));
   const t = $("#despiece"); t.textContent = "";
-  const cab = crea("tr"); ["Pieza", "Perfil", "Largo", "Largo (in)", "Extremo A", "Extremo B", "Marca"].forEach(x => cab.append(crea("th", x))); t.append(cab);
+  const cab = crea("tr"); ["Pieza", "Perfil", "Largo", "Largo (in)", "Sobre riel inferior", "Sobre riel superior", "A nivel", "Extremo A", "Extremo B"].forEach(x => cab.append(crea("th", x))); t.append(cab);
   r.piezas.forEach(q => {
     const f = crea("tr");
     f.append(crea("td", q.codigo), crea("td", q.perfil), crea("td", q.largo_fraccion, "n"), crea("td", q.largo.toFixed(3), "n"),
-      crea("td", `${q.ang_a.toFixed(2)}° · ${q.ref_a}`, "ref"), crea("td", `${q.ang_b.toFixed(2)}° · ${q.ref_b}`, "ref"), crea("td", q.marca || q.nota || "", "ref"));
+      crea("td", marca(q.marca_inf)), crea("td", marca(q.marca_sup)), crea("td", q.nivel == null ? "" : q.nivel.toFixed(3) + "″", "n"),
+      crea("td", `${q.ang_a.toFixed(2)}° · ${q.ref_a}`, "ref"), crea("td", `${q.ang_b.toFixed(2)}° · ${q.ref_b}${q.nota ? " · " + q.nota : ""}`, "ref"));
     t.append(f);
   });
 }
 function quita(n) { return (+n.toFixed(3)).toString(); }
+function dieciseisavos(v) {
+  const p = Math.round(v * 16), e = Math.floor(p / 16); let r = p % 16, d = 16;
+  if (!r) return e + "″";
+  while (r % 2 === 0) { r /= 2; d /= 2; }
+  return (e ? e + " " : "") + r + "/" + d + "″";
+}
+function marca(m) { return m ? `${m.pieza} · ${dieciseisavos(m.dist)} (${m.dist.toFixed(3)})` : ""; }
 function lista(ul, filas) {
   ul.textContent = "";
   filas.forEach(([clase, titulo, texto]) => { const li = crea("li", null, clase); li.append(crea("b", titulo), document.createTextNode(texto)); ul.append(li); });

@@ -380,6 +380,17 @@ export function calcularPasamanos(ficha) {
       tramo: "descanso", ...corteRiel(contornoC, direccionDescanso),
     });
 
+  // Marks for laying out with the tape on the tube, not level: measured along the rail face
+  // where the picket sits, up to the street-side face of the picket.
+  const marcaSuperior = (x) => (x <= quiebreSup + EPS
+    ? { pieza: "RS-A", dist: (x - inicio) * normal }
+    : { pieza: "RS-B", dist: (x - quiebreSup) * ln });
+  const marcaInferior = (x, grupo) => {
+    if (grupo === "D") return { pieza: "RI-C", dist: (x - (frente + poste)) * ln };
+    if (x <= quiebreInf + EPS) return { pieza: "RI-A", dist: (x - (primero + poste)) * normal };
+    return { pieza: "RI-B", dist: (x - quiebreInf) * ln };
+  };
+
   const vertical = (x0, x1, abajo, arriba, quiebres) => ({
     ang_a: grados(Math.atan(Math.abs(abajo(x1) - abajo(x0)) / (x1 - x0))),
     ang_b: grados(Math.atan(Math.abs(arriba(x1) - arriba(x0)) / (x1 - x0))),
@@ -397,6 +408,7 @@ export function calcularPasamanos(ficha) {
     agrega(codigo, "Poste", poste, pt, entre(x, x + poste, base, bajoSuperior, [], [quiebreSup]), [0, 1],
       entre(x + pt, x + poste - pt, base, bajoSuperior, [], [quiebreSup]), {
         ref_a: refA, ref_b: "Bajo el riel superior, soldado", tramo: abajo ? "escalera" : "descanso",
+        nivel: x, marca_sup: marcaSuperior(x), marca_inf: null,
         ...vertical(x, x + poste, base, bajoSuperior, [quiebreSup]),
       });
   }
@@ -418,6 +430,7 @@ export function calcularPasamanos(ficha) {
       const datos = vertical(x, x + barrote, pie, bajoSuperior, [quiebreInf, quiebreSup]);
       agrega(`${grupo}${String(i + 1).padStart(2, "0")}`, "Barrote", barrote, bt, contorno, [0, 1], hueco, {
         ref_a: "Sobre el riel inferior", ref_b: "Bajo el riel superior", tramo: nombre,
+        nivel: x - izq, marca_sup: marcaSuperior(x), marca_inf: marcaInferior(x, grupo),
         ...datos,
         marca: `${fraccion(x - izq)} (${(x - izq).toFixed(3)}″) desde la cara del poste, lado de la calle`,
         nota: datos.cruza ? "Cruza el cambio de pendiente: copiar el extremo del dibujo" : "",
@@ -582,21 +595,30 @@ export function despieceCsv(modelo) {
   fila("Pieza", "Familia", "Tramo", "Cantidad", "Perfil", "Sección exterior in", "Espesor de pared in",
     "Largo máximo in", "Largo máximo fracción", "Largo máximo mm", "Lado 1", "Largo lado 1 in", "Lado 2", "Largo lado 2 in",
     "Extremo A ángulo respecto a escuadra (grados)", "Extremo A referencia",
-    "Extremo B ángulo respecto a escuadra (grados)", "Extremo B referencia", "Marca de posición", "Estado", "Notas");
+    "Extremo B ángulo respecto a escuadra (grados)", "Extremo B referencia", "Marca de posición a nivel",
+    "Riel inferior: pieza", "Riel inferior: marca sobre el riel in", "Riel inferior: marca fracción",
+    "Riel superior: pieza", "Riel superior: marca sobre el riel in", "Riel superior: marca fracción",
+    "Estado", "Notas");
+  const marcaCsv = (marca) => (marca ? [marca.pieza, marca.dist.toFixed(4), fraccion(marca.dist).replace("″", "")] : ["", "", ""]);
   for (const q of modelo.piezas) {
     fila(q.codigo, q.familia, q.tramo, 1, q.perfil, decimal(q.seccion, 4), q.pared ? decimal(q.pared, 4) : "macizo",
       q.largo.toFixed(4), fraccion(q.largo).replace("″", ""), (q.largo * MM).toFixed(2),
       q.lado1_nombre, q.lado1.toFixed(4), q.lado2_nombre, q.lado2.toFixed(4),
-      q.ang_a.toFixed(2), q.ref_a, q.ang_b.toFixed(2), q.ref_b, q.marca, "Preliminar", q.nota);
+      q.ang_a.toFixed(2), q.ref_a, q.ang_b.toFixed(2), q.ref_b, q.marca,
+      ...marcaCsv(q.marca_inf), ...marcaCsv(q.marca_sup), "Preliminar", q.nota);
   }
   fila();
   fila("Detalles de obra pendientes");
-  fila("Clave", "Concepto", "", "Cantidad", ...Array(15).fill(""), "Estado", "Notas");
-  for (const q of modelo.pendientes) fila(q.codigo, q.concepto, "", q.cantidad, ...Array(15).fill(""), "Pendiente de obra", q.nota);
+  fila("Clave", "Concepto", "", "Cantidad", ...Array(21).fill(""), "Estado", "Notas");
+  for (const q of modelo.pendientes) fila(q.codigo, q.concepto, "", q.cantidad, ...Array(21).fill(""), "Pendiente de obra", q.nota);
   fila();
   fila("Material por perfil (suma de largos máximos, sin desperdicio)");
   fila("Perfil", "Piezas", "Largo total in", "Largo total pies");
   for (const t of modelo.totales) fila(t.perfil, t.piezas, t.largo.toFixed(2), (t.largo / 12).toFixed(2));
+  fila();
+  fila("Marcas sobre el riel", "Se miden con la cinta a lo largo del tubo hasta la cara del barrote o poste del lado de la calle. "
+    + "RI-A y RI-C: desde el corte contra el poste, por la cara superior. RI-B y RS-B: desde el inglete. "
+    + "RS-A: desde el extremo de abajo, por la cara inferior.");
   fila();
   fila("Comprobaciones geométricas");
   for (const c of modelo.comprobaciones) fila(c.nombre, c.estado.toUpperCase(), c.texto);

@@ -342,6 +342,89 @@ export function laminaSvg(modelo, fecha = "") {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${ancho} ${alto}"><rect width="${ancho}" height="${alto}" fill="#ffffff"/>${aSvg(lamina(modelo, fecha), false)}</svg>`;
 }
 
+// --- Shop layout sheet: one row per piece, with the marks measured along the rails -----
+
+const COLUMNAS = [0, 46, 150, 254, 310, 366, 476, 614]; // x of each column inside a 760-wide block
+const FILAS_POR_COLUMNA = 37;
+
+function filasDeMarcas(modelo) {
+  const medida = (v) => `${fraccion(v)} (${v.toFixed(3)})`;
+  const marca = (m) => (m ? `${m.pieza} · ${fraccion(m.dist)} (${m.dist.toFixed(3)})` : "");
+  const angulo = (v) => `${v.toFixed(2)}°`;
+  const filas = [];
+  const grupo = (titulo, cabecera, piezas, celdas) => {
+    if (!piezas.length) return;
+    filas.push({ titulo }, { cabecera });
+    for (const q of piezas) filas.push({ celdas: celdas(q), nota: q.cruza });
+  };
+  const de = (familia, tramo) => modelo.piezas.filter((q) => q.familia === familia && (!tramo || q.tramo === tramo));
+  grupo("Rieles", ["Pieza", "Cara inferior", "Cara superior", "Corte A", "Corte B", "Largo máximo", "", ""],
+    modelo.piezas.filter((q) => q.familia.startsWith("Riel")),
+    (q) => [q.codigo, medida(q.lado1), medida(q.lado2), angulo(q.ang_a), angulo(q.ang_b), medida(q.largo), "", ""]);
+  const verticales = ["Pieza", "Lado calle", "Lado pared", "Abajo", "Arriba", "A nivel", "Sobre riel inferior", "Sobre riel superior"];
+  const vertical = (q) => [q.codigo, medida(q.lado1), medida(q.lado2), angulo(q.ang_a), angulo(q.ang_b), medida(q.nivel), marca(q.marca_inf), marca(q.marca_sup)];
+  grupo("Postes · «a nivel» desde la primera nariz", verticales, de("Poste"), vertical);
+  for (const t of modelo.tramos) {
+    const barrotes = de("Barrote", t.nombre);
+    // Along the tube the marks repeat at this step (face to face of consecutive pickets).
+    const [a, b] = barrotes;
+    const paso = b && a.marca_sup.pieza === b.marca_sup.pieza ? ` · sobre el riel se repite cada ${medida(b.marca_sup.dist - a.marca_sup.dist)}` : "";
+    grupo(`Barrotes ${t.nombre === "escalera" ? "de la escalera" : "del descanso"} · ${t.cuenta} · espacios iguales de ${medida(t.luz)} a nivel${paso}`,
+      verticales, barrotes, vertical);
+  }
+  return filas;
+}
+
+function hojasDeMarcas(modelo, fecha = "") {
+  const { ancho: W, alto: H } = HOJA;
+  const filas = filasDeMarcas(modelo);
+  const porHoja = FILAS_POR_COLUMNA * 2;
+  const hojas = [];
+  for (let inicio = 0; inicio < filas.length; inicio += porHoja) {
+    const p = [];
+    const t = (x, y, s, { tam = 12, ancla = "start", color = TEXTO, negrita = false } = {}) =>
+      p.push({ t: "texto", x, y, s: String(s), tam, ancla, color, negrita, giro: null });
+    const raya = (xa, ya, xb, yb, grosor = 0.6) => p.push({ t: "linea", a: [xa, ya], b: [xb, yb], trazo: COTA, grosor });
+    p.push({ t: "poli", pts: [[28, 28], [W - 28, 28], [W - 28, H - 28], [28, H - 28]], trazo: COTA, relleno: "none", grosor: 1 });
+    raya(28, 118, W - 28, 118, 1);
+    t(52, 62, "CHICAGO METAL WORKS AND FENCING", { color: COTA });
+    t(52, 98, `Hoja de marcas y cortes${modelo.nombre ? ` · ${modelo.nombre.slice(0, 60)}` : ""}`, { tam: 26 });
+    t(W - 52, 72, "PRELIMINAR · NO LIBERAR A TALLER SIN REVISIÓN", { tam: 13, ancla: "end", color: ALERTA, negrita: true });
+    t(W - 52, 98, `${fecha}${hojas.length ? ` · hoja ${hojas.length + 2}` : ""}`, { ancla: "end", color: TENUE });
+    t(52, 142, "«Sobre riel»: con la cinta a lo largo del tubo, hasta la cara del barrote o poste del lado de la calle. «A nivel»: en horizontal desde la cara del poste.",
+      { tam: 12.5 });
+    t(52, 160, "RI-A y RI-C se miden desde el corte contra el poste, por la cara superior. RI-B y RS-B, desde el inglete. RS-A, desde el extremo de abajo, por la cara inferior.",
+      { tam: 12.5 });
+    t(52, 178, "Largos geométricos de punta a punta, sin descuento por soldadura ni disco. Cortes en grados respecto a escuadra. Entre paréntesis, pulgadas decimales.",
+      { tam: 12.5, color: TENUE });
+    filas.slice(inicio, inicio + porHoja).forEach((fila, i) => {
+      const x = 52 + Math.floor(i / FILAS_POR_COLUMNA) * 782;
+      const y = 214 + (i % FILAS_POR_COLUMNA) * 21;
+      if (fila.titulo) {
+        t(x, y, fila.titulo, { tam: 13, negrita: true });
+      } else {
+        const celdas = fila.cabecera || fila.celdas;
+        celdas.forEach((celda, c) => t(x + COLUMNAS[c], y, celda, {
+          tam: fila.cabecera ? 10.5 : 11, color: fila.cabecera ? TENUE : TEXTO, negrita: !fila.cabecera && c === 0,
+        }));
+        if (fila.nota) t(x + 756, y, "*", { tam: 14, color: ALERTA, negrita: true });
+        raya(x, y + 6, x + 752, y + 6, fila.cabecera ? 0.9 : 0.3);
+      }
+    });
+    if (filas.some((fila) => fila.nota)) {
+      t(52, H - 42, "* Cruza el cambio de pendiente: copiar la forma del extremo del dibujo.", { tam: 11.5, color: ALERTA });
+    }
+    hojas.push(p);
+  }
+  return hojas;
+}
+
+export function hojaDeMarcasSvg(modelo, fecha = "") {
+  const { ancho, alto } = HOJA;
+  return hojasDeMarcas(modelo, fecha).map((hoja) =>
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${ancho} ${alto}"><rect width="${ancho}" height="${alto}" fill="#ffffff"/>${aSvg(hoja, false)}</svg>`);
+}
+
 // --- PDF ---------------------------------------------------------------------------
 
 function color(hex) {
@@ -350,7 +433,7 @@ function color(hex) {
 }
 
 // The built-in PDF fonts cover Latin-1 only.
-const SIN_GLIFO = { "″": '"', "…": "...", "≈": "aprox.", "—": "-", "−": "-" };
+const SIN_GLIFO = { "″": '"', "…": "...", "≈": "aprox.", "—": "-", "−": "-", "‹": "<" };
 
 function textoPdf(s, fuente) {
   return Array.from(String(s), (letra) => {
@@ -365,7 +448,7 @@ export async function laminaPdf(modelo, fecha = "") {
   const doc = await PDFDocument.create();
   doc.setTitle(`Pasamanos ${modelo.nombre || ""}`.trim());
   doc.setAuthor("Chicago Metal Works & Fencing");
-  const pagina = doc.addPage([HOJA.ancho * escala, alto]);
+  let pagina = null;
   const normal = await doc.embedFont(StandardFonts.Helvetica);
   const negrita = await doc.embedFont(StandardFonts.HelveticaBold);
   const X = (x) => x * escala;
@@ -404,6 +487,9 @@ export async function laminaPdf(modelo, fecha = "") {
       }
     }
   };
-  dibuja(lamina(modelo, fecha));
+  for (const hoja of [lamina(modelo, fecha), ...hojasDeMarcas(modelo, fecha)]) {
+    pagina = doc.addPage([HOJA.ancho * escala, alto]);
+    dibuja(hoja);
+  }
   return Buffer.from(await doc.save());
 }

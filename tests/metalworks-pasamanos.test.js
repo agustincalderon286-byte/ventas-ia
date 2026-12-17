@@ -252,3 +252,32 @@ test("the CRM's Más menu opens the handrail sheet", () => {
   const menu = shell.slice(shell.indexOf("crm-header-menu-list"));
   assert.match(menu, /href="\/metalworks-crm\/pasamanos\.html">\s*Pasamanos\s*<\/a>/);
 });
+
+test("picket marks are also given along the tube, where the tape is actually laid", async () => {
+  const modelo = calcularPasamanos(fichaDeFabrica());
+  const por = Object.fromEntries(modelo.piezas.map((q) => [q.codigo, q]));
+  const pendiente = Math.hypot(1, 35 / 55);
+  // On the stair the mark on the rail is the level distance stretched by the slope.
+  assert.equal(por.E01.marca_inf.pieza, "RI-A");
+  assert.ok(Math.abs(por.E01.marca_inf.dist - por.E01.nivel * pendiente) < 1e-9);
+  assert.equal(por.E01.marca_inf.dist.toFixed(3), "4.103");
+  assert.equal(por.E01.nivel.toFixed(3), "3.462");
+  // Equal spaces: the first and the last gap of each run are the same.
+  for (const t of modelo.tramos) {
+    const barrotes = modelo.piezas.filter((q) => q.familia === "Barrote" && q.tramo === t.nombre);
+    const ultimo = barrotes.at(-1);
+    assert.ok(Math.abs(barrotes[0].nivel - t.luz) < 1e-9);
+    assert.ok(Math.abs(t.claro - (ultimo.nivel + ultimo.seccion) - t.luz) < 1e-9);
+  }
+  // The rear post closes the landing piece of the top rail exactly.
+  assert.ok(Math.abs(por.P03.marca_sup.dist + por.P03.seccion * Math.hypot(1, Math.tan(Math.PI / 180)) - por["RS-B"].lado1) < 1e-6);
+  assert.match(despieceCsv(modelo), /E01,Barrote,escalera,.*,RI-A,4\.1030,4 1\/8,RS-A,10\.0295,10,Preliminar/);
+
+  const { laminaPdf, hojaDeMarcasSvg } = await import("../src/metalworks-crm/pasamanos-dibujo.js");
+  const { PDFDocument } = await import("pdf-lib");
+  assert.equal((await PDFDocument.load(await laminaPdf(modelo))).getPageCount(), 2);
+  const [hoja] = hojaDeMarcasSvg(modelo);
+  assert.match(hoja, /Hoja de marcas y cortes/);
+  assert.match(hoja, /RI-A · 4 1\/8″ \(4\.103\)/);
+  assert.match(hoja, /sobre el riel se repite cada 5″ \(4\.992\)/);
+});
