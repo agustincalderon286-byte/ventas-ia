@@ -123,16 +123,21 @@ function getCallModel(mongoose) {
   return mongoose.models.MetalworksCustomerCall || mongoose.model("MetalworksCustomerCall", schema);
 }
 
-// The lead a job seeker's calls stay under after the lead is moved to Candidatos: the lead it
-// was moved from, or, for candidates saved before that link existed, the lead their calls joined.
-export async function findApplicantLeadId({ mongoose, activities, applicant }) {
+// Only a saved conversion link is evidence of the applicant's source lead.
+export async function findApplicantSourceLeadId({ mongoose, activities, applicant }) {
   if (!applicant) return "";
   if (applicant.fromLeadId) return String(applicant.fromLeadId);
   const created = await activities.findOne({
     applicantId: applicant._id, activityType: "job_applicant_created", "meta.fromLeadId": { $nin: [null, ""] },
   }).select("meta").lean();
   if (mongoose.Types.ObjectId.isValid(String(created?.meta?.fromLeadId || ""))) return String(created.meta.fromLeadId);
-  const phone = normalizeCustomerPhone(applicant.phoneDisplay || applicant.phone);
+  return "";
+}
+
+export async function findApplicantLeadId({ mongoose, activities, applicant, sourceLeadId }) {
+  const linkedLead = sourceLeadId ?? await findApplicantSourceLeadId({ mongoose, activities, applicant });
+  if (linkedLead) return linkedLead;
+  const phone = normalizeCustomerPhone(applicant?.phoneDisplay || applicant?.phone);
   if (!phone) return "";
   const model = mongoose.models.MetalworksCustomerCall || getCallModel(mongoose);
   const call = await model.findOne({ phone, leadId: { $ne: null } })

@@ -258,19 +258,26 @@ export function registerMetalworksCustomerSms(app, {
     if (!config) return res.json({ enabled: false });
     const phone = await leadPhone(req, res);
     if (!phone) return;
-    const [contact, items] = await Promise.all([
+    const [contact, thread] = await Promise.all([
       contacts.findById(phone).lean(),
-      messages.find({ phone }).select("direction text status createdAt actor agent media").sort({ createdAt: -1, _id: -1 }).limit(80).lean(),
+      listMessages(phone),
     ]);
+    return res.json({ enabled: true, sender: config.phone, recipient: phone, canSend: config.canSend,
+      hasConsent: canText(contact, config.replyToInbound), replyToInbound: config.replyToInbound,
+      formConsentAt: contact?.formConsentAt || null, optedOut: Boolean(contact?.optedOut), messages: thread });
+  }
+
+  async function listMessages(rawPhone) {
+    const phone = documentTextPhone(rawPhone);
+    if (!phone || phone === config?.phone) return [];
+    const items = await messages.find({ phone }).select("direction text status createdAt actor agent media")
+      .sort({ createdAt: -1, _id: -1 }).limit(80).lean();
     // Staff emails stay on the server; the thread only says who wrote each message.
-    const thread = items.reverse().map(({ actor, agent, media, ...item }) => ({
+    return items.reverse().map(({ actor, agent, media, ...item }) => ({
       ...item,
       sender: item.direction === "outgoing" ? agent || staffName(actor) || "" : "",
       media: (media || []).map((id) => ({ id, url: `/api/metalworks-crm/assets/${encodeURIComponent(id)}/content` })),
     }));
-    return res.json({ enabled: true, sender: config.phone, recipient: phone, canSend: config.canSend,
-      hasConsent: canText(contact, config.replyToInbound), replyToInbound: config.replyToInbound,
-      formConsentAt: contact?.formConsentAt || null, optedOut: Boolean(contact?.optedOut), messages: thread });
   }
 
   async function sendToLead(req, res) {
@@ -489,5 +496,5 @@ export function registerMetalworksCustomerSms(app, {
     return { ok: false, reason: Number(result.code) === 21610 ? "opted_out" : "failed" };
   }
 
-  return { recordFormConsent, sendToTeam, ensureTeamContacts, textStatus, sendDocumentText };
+  return { recordFormConsent, sendToTeam, ensureTeamContacts, textStatus, sendDocumentText, listMessages };
 }

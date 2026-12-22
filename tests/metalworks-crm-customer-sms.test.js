@@ -349,3 +349,31 @@ test("an estimate link is texted only to a customer who allowed texts, and stays
   const wrote = setup({ contact: { lastInboundAt: new Date() }, env: { CMWF_CUSTOMER_SMS_REPLY_TO_INBOUND: "1" } });
   assert.equal((await wrote.registered.sendDocumentText(recipient, link)).ok, true);
 });
+
+test("an applicant can read an archived phone thread with SMS and MMS without enabling sending", async () => {
+  const items = [
+    { _id: "photo", direction: "incoming", media: ["photo-id"] },
+    { _id: "text", direction: "outgoing", text: "Gracias por escribir", actor: "staff@example.test" },
+  ];
+  const { registered, invoke, sent, writes, store } = setup({
+    items,
+    sendEnabled: false,
+    deps: { leads: { findById: () => ({ select: () => ({
+      lean: async () => ({ phone: recipient, status: "archived" }),
+    }) }) } },
+  });
+  const find = store.MetalworksCustomerSmsMessage.find;
+  store.MetalworksCustomerSmsMessage.find = (filter) => {
+    assert.deepEqual(filter, { phone: recipient });
+    return find();
+  };
+  assert.equal((await invoke("get " + thread, {}, true)).code, 400);
+  assert.deepEqual(await registered.listMessages("(312) 555-0101"), [
+    { _id: "text", direction: "outgoing", sender: "", text: "Gracias por escribir", media: [] },
+    { _id: "photo", direction: "incoming", sender: "", media: [
+      { id: "photo-id", url: "/api/metalworks-crm/assets/photo-id/content" },
+    ] },
+  ]);
+  assert.deepEqual(sent, []);
+  assert.deepEqual(writes, []);
+});
