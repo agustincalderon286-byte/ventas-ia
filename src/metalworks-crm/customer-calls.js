@@ -199,7 +199,7 @@ export function registerMetalworksCustomerCalls(app, {
 
   app.post(root, (req, res) => {
     if (!incoming(req)) return res.sendStatus(403);
-    return xml(res, `${play("caller-short")}<Pause length="3"/><Redirect method="POST">${link("connect/short")}</Redirect>`);
+    return xml(res, `${play("caller-short")}<Redirect method="POST">${link("connect/short")}</Redirect>`);
   });
 
   async function connect(req, res, notice) {

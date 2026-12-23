@@ -70,7 +70,7 @@ test("customer call routes keep the internal assistant line and unsigned request
 test("each notice finishes before recording starts and the staff needs no keypress", async () => {
   const testCall = setup();
   const opening = await testCall.call(hook);
-  assert.match(opening.xml, /<Play>.*\/caller-short\.wav<\/Play><Pause length="3"\/><Redirect method="POST">.*\/connect\/short<\/Redirect>/);
+  assert.match(opening.xml, /<Play>.*\/caller-short\.wav<\/Play><Redirect method="POST">.*\/connect\/short<\/Redirect>/);
   assert.doesNotMatch(opening.xml, /<Dial|<Record/);
   assert.equal(testCall.writes.length, 0);
 
