@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   archivedExpansionLeadFilter, closeExpansionBatch, expansionCompany,
   EXPANSION_CITIES, EXPANSION_DEFAULT_INTERVAL, EXPANSION_MAX_BATCH_SIZE, EXPANSION_MIN_INTERVAL,
@@ -50,7 +50,7 @@ function contactFields(input, current = {}) {
 }
 
 export function createExpansionService({
-  mongo, contacts, batches, events, state, leads, activity, mail, normalizePhone,
+  mongo, campaigns, contacts, batches, events, state, leads, activity, mail, normalizePhone,
   getAllowedEmails, parseLocal, now = () => new Date(),
 }) {
   const transaction = callback => mongo.transaction(callback);
@@ -66,6 +66,35 @@ export function createExpansionService({
     check(batch, 404, "No encontré el lote.");
     return batch;
   };
+
+  async function createCampaign(input, actor) {
+    const city = cityOf(input.city);
+    const name = text(input.name, 121).replace(/\s+/g, " ");
+    const subject = text(input.subject, 141);
+    const message = text(input.message, 12001);
+    check(name && name.length <= 120 && subject.length <= 140 && !/[\r\n]/.test(subject) &&
+      message.length <= 12000, 400, "Revisa el nombre, el asunto y el mensaje de la campaña.");
+    const key = JSON.stringify([city, name.normalize("NFKC").toLowerCase()]);
+    const _id = createHash("sha256").update(key).digest("hex").slice(0, 24);
+    try {
+      return await campaigns.create({ _id, city, name, subject, message, createdBy: actor });
+    } catch (error) {
+      if (error.code === 11000) check(false, 409, "Ya existe una campaña con ese nombre en esta ciudad.");
+      throw error;
+    }
+  }
+
+  async function assignCampaign(data, input, contact, session) {
+    const id = input.campaignId === undefined ? contact?.campaignId : input.campaignId;
+    if (!id) {
+      if (input.campaignId === "" || input.campaignId === null) data.campaignId = null;
+      return;
+    }
+    check(objectId(String(id)), 400, "Campaña inválida.");
+    const campaign = await campaigns.findOne({ _id: id, city: data.city }, null, { session }).select("name").lean();
+    check(campaign, 400, "Elige una campaña de la ciudad del contacto.");
+    data.campaignId = campaign._id;
+  }
 
   function leadActivity(leadId, record) {
     return {
@@ -142,6 +171,10 @@ export function createExpansionService({
     const page = Number(query.page || 1);
     check(Number.isSafeInteger(page) && page > 0 && page <= 10000, 400, "Página inválida.");
     const filter = { city, convertedAt: null };
+    if (query.campaignId) {
+      check(objectId(query.campaignId), 400, "Campaña inválida.");
+      filter.campaignId = query.campaignId;
+    }
     if (query.temperature) {
       check(EXPANSION_TEMPERATURES.includes(query.temperature), 400, "Temperatura inválida.");
       filter.temperature = query.temperature;
@@ -151,7 +184,7 @@ export function createExpansionService({
       filter.deliveryStatus = query.status;
     }
     const counter = field => ({ $sum: { $cond: [{ $ne: [{ $ifNull: ["$" + field, null] }, null] }, 1, 0] } });
-    const [items, total, stats, lots, mailState, importable, approvals] = await Promise.all([
+    const [items, total, stats, lots, mailState, importable, approvals, campaignList, activeCampaign] = await Promise.all([
       contacts.find(filter).select("-notes").sort({ updatedAt: -1, _id: -1 }).skip((page - 1) * pageSize).limit(pageSize).lean(),
       contacts.countDocuments(filter),
       contacts.aggregate([{ $group: {
@@ -164,9 +197,13 @@ export function createExpansionService({
       leads.countDocuments(archivedExpansionLeadFilter),
       batches.aggregate([{ $match: { status: { $in: ["draft", "paused"] }, revision: { $type: "string" } } },
         { $group: { _id: "$city", count: { $sum: 1 } } }]),
+      campaigns.find().select("name city").sort({ name: 1, _id: 1 }).lean(),
+      filter.campaignId ? campaigns.findOne({ _id: filter.campaignId, city }).select("name subject message").lean() : null,
     ]);
+    check(!filter.campaignId || activeCampaign, 404, "No encontré esa campaña en esta ciudad.");
     return {
-      city, items, total, page, pageSize, batches: lots, importable, mailEnabled: mail.enabled, mailState,
+      city, items, total, page, pageSize, batches: lots, campaigns: campaignList, importable, mailEnabled: mail.enabled, mailState,
+      campaign: activeCampaign,
       cities: EXPANSION_CITIES.map(name => ({
         city: name, total: 0, sent: 0, accepted: 0, bounced: 0, replies: 0, converted: 0,
         approvalCount: approvals.find(item => item._id === name)?.count || 0,
@@ -189,8 +226,10 @@ export function createExpansionService({
   async function saveContact(id, input, actor) {
     return transaction(async session => {
       if (!id) {
+        const data = contactFields(input);
+        await assignCampaign(data, input, null, session);
         const [contact] = await contacts.create([
-          { ...contactFields(input), ...(input.archived === true && { archivedAt: now() }) },
+          { ...data, ...(input.archived === true && { archivedAt: now() }) },
         ], { session });
         await log(contact, "created", contact.company, session, undefined, null, { actor });
         return contact;
@@ -198,6 +237,7 @@ export function createExpansionService({
       const contact = await readContact(id, session);
       check(!contact.convertedAt, 409, "Este contacto ya está en Leads.");
       const data = contactFields(input, contact);
+      await assignCampaign(data, input, contact, session);
       check(!contact.queuedBatchId || data.email === contact.email && data.city === contact.city,
         409, "Retira el contacto del lote antes de cambiar su ciudad o correo.");
       if (data.email !== contact.email && contact.deliveryStatus === "bounced") contact.deliveryStatus = "pending";
@@ -616,6 +656,6 @@ export function createExpansionService({
     } finally { running = false; }
   }
 
-  return { dashboard, detail, readBatch, importArchived, saveContact, addNote, schedule, draftBatch, draftReply,
+  return { dashboard, createCampaign, detail, readBatch, importArchived, saveContact, addNote, schedule, draftBatch, draftReply,
     editDraft, approveBatch, batchAction, manualOutcome, convert, tick };
 }

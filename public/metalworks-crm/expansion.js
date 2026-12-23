@@ -10,12 +10,15 @@ const temperatures = { cold: "Frío", warm: "Tibio", hot: "Caliente" };
 const selected = new Map();
 let latest;
 let city = new URL(location.href).searchParams.get("ciudad") || "";
+let campaignId = new URL(location.href).searchParams.get("campana") || "";
 let page = 1;
 let requestId = 0;
 let currentContact;
 let currentBatch;
 let importing = false;
 const contactDialog = byId("contacto-dialog");
+const campaignDialog = byId("campana-dialog");
+const campaignForm = byId("campana-form");
 const batchDialog = byId("lote-dialog");
 const contactForm = byId("contacto-form");
 const batchForm = byId("lote-form");
@@ -40,6 +43,31 @@ function button(text, action, cls) {
 }
 function setOptions(select, options) {
   select.replaceChildren(...Object.entries(options).map(([value, title]) => element("option", title, { value })));
+}
+
+function campaignOptions(forCity, emptyLabel) {
+  const campaigns = (latest?.campaigns || []).filter(row => row.city === forCity);
+  return { "": emptyLabel, ...Object.fromEntries(campaigns.map(row => [row._id, row.name])) };
+}
+
+function showContactCampaigns(value = "") {
+  const select = contactForm.elements.campaignId;
+  const options = campaignOptions(contactForm.elements.city.value, "Sin campaña asignada");
+  setOptions(select, options);
+  select.value = Object.hasOwn(options, value) ? value : "";
+}
+
+function selectCampaign(forCity, id = "") {
+  city = forCity;
+  campaignId = id;
+  page = 1;
+  selected.clear();
+  const url = new URL(location.href);
+  url.searchParams.set("ciudad", city);
+  if (campaignId) url.searchParams.set("campana", campaignId);
+  else url.searchParams.delete("campana");
+  url.searchParams.delete("lote");
+  history.replaceState(null, "", url);
 }
 
 async function api(path = "", { method = "GET", body } = {}) {
@@ -90,8 +118,9 @@ function showRows(items) {
     if (item.phone) contact.append(element("span", item.phone));
     const status = element("td", statuses[item.deliveryStatus]);
     if (item.needsReview) status.append(element("span", "Requiere revisión"));
+    const registered = latest.campaigns?.find(row => row._id === item.campaignId);
     tr.append(check, name, contact, element("td", temperatures[item.temperature]), status,
-      element("td", date(item.lastSentAt)), element("td", item.campaign || "—"));
+      element("td", date(item.lastSentAt)), element("td", registered?.name || item.campaign || "—"));
     return tr;
   });
   if (!rows.length) {
@@ -143,7 +172,7 @@ function showBatches(lots) {
 
 async function load() {
   const id = ++requestId;
-  const query = new URLSearchParams({ city, page, temperature: byId("temperatura").value, status: byId("estado").value });
+  const query = new URLSearchParams({ city, page, campaignId, temperature: byId("temperatura").value, status: byId("estado").value });
   try {
     const data = await api("?" + query);
     if (id !== requestId) return;
@@ -153,17 +182,17 @@ async function load() {
       const badge = item.approvalCount ? " · " + item.approvalCount + " por aprobar" : "";
       const tab = button(item.city + " (" + (item.total - item.converted) + ")" + badge, () => {
         if (item.city === city) return;
-        city = item.city;
-        page = 1;
-        selected.clear();
-        const url = new URL(location.href);
-        url.searchParams.set("ciudad", city);
-        history.replaceState(null, "", url);
+        selectCampaign(item.city);
         load();
       });
       tab.setAttribute("aria-pressed", String(item.city === city));
       return tab;
     }));
+    setOptions(byId("campana"), campaignOptions(city, "Todas las campañas"));
+    byId("campana").value = campaignId;
+    byId("borrador-campana").hidden = !data.campaign?.subject && !data.campaign?.message;
+    byId("asunto-campana").textContent = data.campaign?.subject || "";
+    byId("texto-campana").textContent = data.campaign?.message || "";
     const stats = data.cities.find(item => item.city === city);
     byId("resumen-titulo").textContent = "Actividad en " + city;
     const labels = { total: "Contactos registrados", sent: "Enviados", accepted: "Aceptados", bounced: "Rebotados",
@@ -177,6 +206,7 @@ async function load() {
     showRows(data.items);
     showBatches(data.batches);
     byId("importar").disabled = importing || !data.importable;
+    byId("nueva-campana").disabled = false;
     byId("importar").textContent = data.importable ? "Importar archivados (" + data.importable + ")" : "Importar archivados";
     byId("buzon").textContent = !data.mailEnabled ? "Envío automático sin habilitar" :
       data.mailState?.inboxError || (data.mailState?.inboxCheckedAt ? "Buzón revisado · " + date(data.mailState.inboxCheckedAt) : "Buzón oficial");
@@ -198,6 +228,7 @@ async function openContact(id) {
     convertForm.reset();
     setOptions(contactForm.elements.city, Object.fromEntries(latest.cities.map(({ city }) => [city, city])));
     contactForm.elements.city.value = currentContact?.city || city;
+    showContactCampaigns(currentContact ? currentContact.campaignId : campaignId);
     contactForm.elements.archived.checked = Boolean(currentContact?.archivedAt);
     byId("contacto-titulo").textContent = currentContact?.company || "Nuevo contacto";
     byId("contacto-operaciones").hidden = !currentContact;
@@ -235,6 +266,15 @@ function bindForm(form, errorId, handler) {
     finally { submit.disabled = false; }
   });
 }
+bindForm(campaignForm, "campana-error", async input => {
+  const saved = await api("/campanas", { method: "POST", body: input });
+  byId("temperatura").value = "";
+  byId("estado").value = "";
+  selectCampaign(saved.city, saved._id);
+  campaignDialog.close();
+  announce("Campaña guardada.");
+  await load();
+});
 bindForm(contactForm, "contacto-error", async input => {
   await api("/contactos" + (currentContact ? "/" + currentContact._id : ""), {
     method: currentContact ? "PATCH" : "POST", body: { ...input, archived: contactForm.elements.archived.checked },
@@ -263,6 +303,11 @@ bindForm(convertForm, "contacto-error", async input => {
 function openBatch(batch = null) {
   currentBatch = batch;
   batchForm.reset();
+  if (!batch && latest.campaign) {
+    batchForm.elements.campaign.value = latest.campaign.name;
+    batchForm.elements.subject.value = latest.campaign.subject || "";
+    batchForm.elements.message.value = latest.campaign.message || "";
+  }
   byId("lote-error").textContent = "";
   byId("lote-titulo").textContent = batch ? "Reprogramar lote" : "Programar lote";
   byId("lote-contenido").hidden = Boolean(batch);
@@ -333,6 +378,19 @@ byId("importar").addEventListener("click", async () => {
   }
 });
 byId("nuevo").addEventListener("click", () => openContact());
+byId("nueva-campana").addEventListener("click", () => {
+  campaignForm.reset();
+  byId("campana-error").textContent = "";
+  const defaultCity = city === "Chicago-Daniel" ? "Chicago" : city;
+  setOptions(campaignForm.elements.city, Object.fromEntries(latest.cities.map(row => [row.city, row.city])));
+  campaignForm.elements.city.value = defaultCity;
+  campaignDialog.showModal();
+});
+byId("campana").addEventListener("change", event => {
+  selectCampaign(city, event.target.value);
+  load();
+});
+contactForm.elements.city.addEventListener("change", () => showContactCampaigns());
 byId("programar").addEventListener("click", () => openBatch());
 byId("anterior").addEventListener("click", () => { page -= 1; load(); });
 byId("siguiente").addEventListener("click", () => { page += 1; load(); });
