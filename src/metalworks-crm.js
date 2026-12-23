@@ -16,7 +16,7 @@ import { registerMetalworksCrmLeadOperationRoutes } from "./metalworks-crm/lead-
 import { registerMetalworksMessaging } from "./metalworks-crm/messaging.js";
 import { registerMetalworksCustomerSms } from "./metalworks-crm/customer-sms.js";
 import {
-  buildCustomerCallPushCopy, findApplicantLeadId, registerMetalworksCustomerCalls,
+  buildCustomerCallPushCopy, findApplicantLeadId, findApplicantSourceLeadId, registerMetalworksCustomerCalls,
 } from "./metalworks-crm/customer-calls.js";
 import { CHICAGO_DOCUMENT_EMAIL, documentTextPhone } from "./metalworks-crm/client-document.js";
 import { chicagoDocumentKey, createChicagoDocumentDelivery } from "./metalworks-crm/client-document-mail.js";
@@ -13740,6 +13740,30 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     }
   });
 
+  async function applicantDetailPayload(applicant, activity) {
+    const reference = { mongoose, activities: MetalworksLeadActivity, applicant };
+    const sourceLeadId = await findApplicantSourceLeadId(reference);
+    const [sourceLead, sourceAssets, leadId] = await Promise.all([
+      sourceLeadId ? MetalworksLead.findById(sourceLeadId).select("phone phoneDisplay conversationHistory").lean() : null,
+      listLeadAssets(sourceLeadId),
+      findApplicantLeadId({ ...reference, sourceLeadId }).catch(() => ""),
+    ]);
+    const smsPhone = sourceLead?.phone || sourceLead?.phoneDisplay || applicant.phone || applicant.phoneDisplay;
+    const smsMessages = await customerSms.listMessages(smsPhone);
+    return {
+      applicant: cleanApplicant(applicant, { includeConversation: true }),
+      activity: activity.map(cleanActivity).filter(Boolean),
+      leadId,
+      smsMessages,
+      sourceConversation: (sourceLead?.conversationHistory || []).map((entry) => ({
+        role: entry.role === "assistant" ? "assistant" : "user",
+        content: cleanText(entry.content || "", 1500),
+        createdAt: entry.createdAt || null,
+      })).filter((entry) => entry.content),
+      sourceAssets,
+    };
+  }
+
   app.get("/api/metalworks-crm/applicants/:applicantId", async (req, res) => {
     const auth = await requireAuth(req, res);
 
@@ -13765,16 +13789,8 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
       if (!applicantDoc) {
         return respondError(res, 404, "No encontre ese candidato.");
       }
-      // A candidate moved from a lead keeps that lead's calls, recordings and transcripts.
-      const leadId = await findApplicantLeadId({
-        mongoose, activities: MetalworksLeadActivity, applicant: applicantDoc,
-      }).catch(() => "");
-
-      res.json({
-        applicant: cleanApplicant(applicantDoc, { includeConversation: true }),
-        activity: activityDocs.map(cleanActivity).filter(Boolean),
-        leadId,
-      });
+      res.set("Cache-Control", "private, no-store");
+      res.json(await applicantDetailPayload(applicantDoc, activityDocs));
     } catch (error) {
       console.error("Error loading Metal Works applicant detail:", error.message);
       respondError(res, 500, "No pude cargar ese candidato.");
@@ -14047,10 +14063,8 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
           .lean(),
       ]);
 
-      res.json({
-        applicant: cleanApplicant(updatedApplicant, { includeConversation: true }),
-        activity: activityDocs.map(cleanActivity).filter(Boolean),
-      });
+      res.set("Cache-Control", "private, no-store");
+      res.json(await applicantDetailPayload(updatedApplicant, activityDocs));
     } catch (error) {
       console.error("Error updating Metal Works applicant:", error.message);
       respondError(res, 500, "No pude guardar ese candidato.");

@@ -2186,7 +2186,7 @@ function renderPhoneBubbleMedia(media = []) {
   return media.length
     ? `<span class="crm-bubble-media">${media.map((item) => `
         <a href="${escapeAttribute(item.url)}" target="_blank" rel="noreferrer">
-          <img src="${escapeAttribute(item.url)}" alt="Foto que mandó el cliente" loading="lazy" />
+          <img src="${escapeAttribute(item.url)}" alt="${escapeAttribute(item.fileName || "Foto adjunta al mensaje")}" loading="lazy" />
         </a>`).join("")}</span>`
     : "";
 }
@@ -4819,11 +4819,14 @@ async function refreshApplicantCalls(detail) {
 
 function renderApplicantMessages(detail) {
   const person = detail.applicant;
-  const messages = (person.conversationHistory || []).filter(item => item?.content);
+  const messages = [...(detail.sourceConversation || []), ...(person.conversationHistory || [])]
+    .filter(item => item?.content);
+  const sms = detail.smsMessages || [];
+  const smsAssetIds = new Set(sms.flatMap(message => (message.media || []).map(asset => asset.id)));
+  const assets = (detail.sourceAssets || []).filter(asset => asset.downloadUrl && !smsAssetIds.has(asset.id));
   const calls = applicantCallsCache.applicantId === person.id ? applicantCallsCache.calls : [];
   const summary = detail.loading ? "Cargando conversación…" : detail.failed ? "No se pudo actualizar la conversación."
-    : messages.length ? "Conversación con el asistente de contratación"
-      : calls.length ? "Llamadas al teléfono del negocio" : "Sin conversación guardada";
+    : messages.length || sms.length || assets.length || calls.length ? "Historial de conversación" : "Sin conversación guardada";
   applicantConversationSummary.textContent = getContactDisplayName(person) + " · " + summary;
   const thread = applicantConversationThread;
   const nearEnd = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 80;
@@ -4831,12 +4834,22 @@ function renderApplicantMessages(detail) {
   const entries = [
     ...messages.map(message => ({ at: message.createdAt, message })),
     ...calls.map(call => ({ at: call.createdAt, call })),
+    ...sms.map(text => ({ at: text.createdAt, text })),
+    ...assets.map(asset => ({ at: asset.uploadedAt, asset })),
   ].sort((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0));
-  const html = entries.map(({ message, call, at }) => {
+  const html = entries.map(({ message, call, text, asset, at }) => {
     const next = at ? formatPhoneDay(at) : "";
     const divider = next && next !== day ? `<p class="crm-phone-day">${escapeHtml(next)}</p>` : "";
     day = next;
     if (call) return divider + renderPhoneThreadItem("call", call, applicantCallsCache.leadId);
+    if (text) return divider + renderPhoneThreadItem("sms", text);
+    if (asset) {
+      const url = escapeAttribute(asset.downloadUrl);
+      const attachment = asset.kind === "video"
+        ? `<a href="${url}" target="_blank" rel="noreferrer">${escapeHtml(asset.fileName || "Ver video")}</a>`
+        : renderPhoneBubbleMedia([{ url: asset.downloadUrl, fileName: asset.fileName }]);
+      return divider + `<div class="crm-bubble-row is-in"><div class="crm-bubble">${attachment}</div></div>`;
+    }
     const outgoing = message.role === "assistant";
     const time = message.createdAt ? formatPhoneTime(message.createdAt) : "";
     const meta = [outgoing ? "Asistente" : "Candidato", time].filter(Boolean).join(" · ");

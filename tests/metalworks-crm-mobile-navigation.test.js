@@ -164,3 +164,31 @@ test("on a computer, opening a customer from Agenda or Más returns to the Leads
   const css = readFileSync(new URL("../public/metalworks-crm/desktop.css", import.meta.url), "utf8");
   assert.match(css, /^@media \(min-width: 1081px\)/m, "the computer layout never reaches phones");
 });
+
+test("the candidate conversation displays inherited chat, SMS, MMS and standalone photos in order", () => {
+  const thread = { innerHTML: "", scrollHeight: 400, scrollTop: 0, clientHeight: 150 };
+  const { renderApplicantMessages } = browserFunctions([
+    "renderApplicantMessages", "renderPhoneThreadItem", "renderPhoneBubbleMedia",
+    "escapeAttribute", "escapeHtml", "getContactDisplayName",
+  ], {
+    applicantConversationThread: thread, applicantConversationSummary: {},
+    applicantCallsCache: { applicantId: "", leadId: "", calls: [] },
+    state: {}, formatPhoneDay: () => "Hoy", formatPhoneTime: () => "6:31",
+  });
+  renderApplicantMessages({
+    applicant: { id: "candidate", fullName: "Prueba", conversationHistory: [] },
+    sourceConversation: [{ content: "Mensaje del sitio", createdAt: "2026-12-22T16:00:00Z" }],
+    smsMessages: [{
+      direction: "incoming", text: "Mensaje SMS", createdAt: "2026-12-22T16:01:00Z",
+      media: [{ id: "mms", url: "/api/metalworks-crm/assets/mms/content" }],
+    }],
+    sourceAssets: [
+      { id: "mms", downloadUrl: "/api/metalworks-crm/assets/mms/content" },
+      { id: "photo", downloadUrl: "/api/metalworks-crm/assets/photo/content",
+        fileName: "Foto de trabajo", uploadedAt: "2026-12-22T16:02:00Z" },
+    ],
+  });
+  assert.match(thread.innerHTML, /Mensaje del sitio[\s\S]*Mensaje SMS[\s\S]*Foto de trabajo/);
+  assert.equal((thread.innerHTML.match(/<img[^>]*src="[^"]*assets\/mms\/content"/g) || []).length, 1);
+  assert.match(thread.innerHTML, /<img[^>]*src="[^"]*assets\/photo\/content"/);
+});
