@@ -21,6 +21,7 @@ import {
 import { CHICAGO_DOCUMENT_EMAIL, documentTextPhone } from "./metalworks-crm/client-document.js";
 import { chicagoDocumentKey, createChicagoDocumentDelivery } from "./metalworks-crm/client-document-mail.js";
 import { registerMetalworksEstimateApproval } from "./metalworks-crm/estimate-approval.js";
+import { registerMetalworksEstimateOptions } from "./metalworks-crm/estimate-options.js";
 import {
   createMetalworksAdminCredentialModel,
   METALWORKS_RECOVERY_PATH,
@@ -14080,15 +14081,29 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
   });
 
   const documentDelivery = createChicagoDocumentDelivery({ mongoose });
+  const notifyEstimateApproval = async (leadId) => {
+    const lead = await MetalworksLead.findById(leadId).lean();
+    if (lead) await sendMetalworksPushAlert({ lead, alertType: "estimate_approved" });
+  };
   const estimateApproval = registerMetalworksEstimateApproval(app, {
     mongoose,
     leads: MetalworksLead,
     appendActivity,
     // Every phone and browser with CRM alerts on hears when a customer approves an estimate.
-    notifyTeam: async ({ leadId }) => {
-      const lead = await MetalworksLead.findById(leadId).lean();
-      if (lead) await sendMetalworksPushAlert({ lead, alertType: "estimate_approved" });
-    },
+    notifyTeam: ({ leadId }) => notifyEstimateApproval(leadId),
+  });
+  registerMetalworksEstimateOptions(app, {
+    mongoose,
+    leads: MetalworksLead,
+    getAuth,
+    requireAuth,
+    privateDir,
+    buildSnapshot: buildMetalworksClientDocumentSnapshot,
+    delivery: documentDelivery,
+    smsStatus: (phone) => customerSms?.textStatus?.(phone) || { canText: false },
+    sendSms: (phone, message, options) => customerSms.sendDocumentText(phone, message, options),
+    appendActivity,
+    notifyTeam: notifyEstimateApproval,
   });
   const metalworksMediaStore = createMetalworksMediaStore();
   const leadOperationHandlers = registerMetalworksCrmLeadOperationRoutes(app, {

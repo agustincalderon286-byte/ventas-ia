@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Opciones de estimado · Chicago Metal Works</title>
+  <link rel="stylesheet" href="/metalworks-crm/estimate-options.css">
+  <script type="module" src="/metalworks-crm/estimate-options.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <a id="volver" href="/metalworks-crm/">← Volver al cliente</a>
+      <p class="business">Chicago Metal Works &amp; Fencing</p>
+      <h1>Opciones de estimado</h1>
+      <p id="cliente"></p>
+    </header>
+    <section class="toolbar" aria-label="Propuestas guardadas">
+      <label>Propuesta guardada <select id="propuestas"></select></label>
+      <button type="button" id="nueva">Nueva propuesta</button>
+    </section>
+    <p id="mensaje" role="status" aria-live="polite"></p>
+    <form id="estimado" hidden>
+      <div class="toolbar">
+        <label>Vigencia de todas las opciones <input type="date" name="validUntil"></label>
+        <button type="button" id="agregar-opcion">Agregar opción</button>
+      </div>
+      <div id="opciones"></div>
+      <div class="toolbar actions">
+        <button type="submit" id="guardar" class="primary">Guardar borrador</button>
+        <button type="button" id="enviar" disabled>Enviar opciones al cliente</button>
+      </div>
+    </form>
+    <section id="vista-previa" hidden aria-labelledby="preview-title">
+      <div class="toolbar">
+        <h2 id="preview-title">Vista previa del PDF</h2>
+        <label>Opción <select id="pdf-opcion"></select></label>
+        <a id="abrir-pdf" target="_blank" rel="noopener">Abrir PDF completo</a>
+      </div>
+      <iframe id="pdf" title="Vista previa completa del estimado"></iframe>
+    </section>
+  </main>
+</body>
+</html>

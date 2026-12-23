@@ -52,6 +52,8 @@ export async function buildChicagoDocumentPdf(snapshot, now = new Date()) {
   const company = CHICAGO_DOCUMENT_COMPANY;
   pdf.setTitle(snapshot.documentLabel + " | " + company.name);
   pdf.setAuthor(company.name);
+  pdf.setCreationDate(now);
+  pdf.setModificationDate(now);
   let page;
   let y;
 
@@ -111,6 +113,40 @@ export async function buildChicagoDocumentPdf(snapshot, now = new Date()) {
     y -= 10;
   }
 
+  function itemTable(items) {
+    if (!items?.length) return;
+    const columns = { quantity: 394, unitPrice: 474, amount: 564 };
+    const descriptionWidth = 295;
+    const usd = (cents) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
+    function heading() {
+      write("Itemized pricing", { font: bold, color: accent, size: 11 });
+      page.drawRectangle({ x: margin, y: y - 8, width: width - margin * 2, height: 22, color: panel });
+      page.drawText("Item", { x: margin + 6, y, font: bold, size: 9 });
+      drawRight("Qty", { right: columns.quantity, top: y, font: bold, size: 9 });
+      drawRight("Unit price", { right: columns.unitPrice, top: y, font: bold, size: 9 });
+      drawRight("Amount", { right: columns.amount, top: y, font: bold, size: 9 });
+      y -= 24;
+    }
+    if (y < 135) addPage();
+    heading();
+    for (const item of items) {
+      const lines = wrap(item.description, regular, 10, descriptionWidth);
+      for (const [index, line] of lines.entries()) {
+        if (y < 76) { addPage(); heading(); }
+        if (line) page.drawText(line, { x: margin + 6, y, font: regular, size: 10, color: ink });
+        if (!index) {
+          drawRight(String(item.quantity), { right: columns.quantity, top: y, size: 10 });
+          drawRight(usd(item.unitCents), { right: columns.unitPrice, top: y, size: 10 });
+          drawRight(usd(item.amountCents), { right: columns.amount, top: y, size: 10, font: bold });
+        }
+        y -= 14;
+      }
+      page.drawLine({ start: { x: margin, y: y + 6 }, end: { x: width - margin, y: y + 6 }, thickness: 0.4, color: rule });
+      y -= 7;
+    }
+    y -= 9;
+  }
+
   addPage();
   const isEstimate = snapshot.documentType === "estimate";
   write(snapshot.documentLabel, { font: bold, size: 30 });
@@ -142,9 +178,12 @@ export async function buildChicagoDocumentPdf(snapshot, now = new Date()) {
 
   section("Project", [
     snapshot.projectLabel,
+    snapshot.optionTitle && "Option: " + snapshot.optionTitle,
     snapshot.workDate && "Work date: " + snapshot.workDate,
   ].filter(Boolean).join("\n"));
   section("Scope of work", snapshot.description);
+  section("Exclusions and assumptions", snapshot.exclusions);
+  itemTable(snapshot.items);
   section("Warranty", snapshot.warranty);
 
   // Price summary, right-aligned like a receipt.

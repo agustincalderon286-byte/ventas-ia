@@ -39,9 +39,9 @@ export function createChicagoDocumentDelivery({ mongoose, env = process.env, fet
   }
 
   return {
-    async send({ leadId, snapshot, message }) {
+    async send({ leadId, snapshot, message, deliveryKey, attachPdf = true }) {
       if (!token) return { delivered: false, error: notConfigured };
-      const id = chicagoDocumentKey(leadId, snapshot);
+      const id = deliveryKey || chicagoDocumentKey(leadId, snapshot);
       const existing = await sends.findById(id).lean();
       if (existing) return existing.status === "accepted"
         ? { delivered: true, alreadySent: true } : { delivered: false, error: pending };
@@ -51,7 +51,7 @@ export function createChicagoDocumentDelivery({ mongoose, env = process.env, fet
       try {
         mailboxId = await mailbox();
         if (!mailboxId) return { delivered: false, error: notConfigured };
-        attachment = await createPdf(snapshot);
+        if (attachPdf) attachment = await createPdf(snapshot);
       } catch {
         return { delivered: false, error: "No pude preparar el PDF o conectar el correo oficial. Inténtalo de nuevo." };
       }
@@ -69,10 +69,10 @@ export function createChicagoDocumentDelivery({ mongoose, env = process.env, fet
           method: "POST",
           body: JSON.stringify({
             to: [snapshot.email], displayName, subject: message.subject, text: message.text, html: message.html,
-            attachments: [{
+            ...(attachment && { attachments: [{
               filename: "Chicago-Metal-Works-" + snapshot.documentLabel + ".pdf",
               contentType: "application/pdf", encoding: "base64", content: attachment.toString("base64"),
-            }],
+            }] }),
           }),
         });
       } catch {
@@ -93,8 +93,8 @@ export function createChicagoDocumentDelivery({ mongoose, env = process.env, fet
 
     // The text with the document's link, sent once per version like the email. `deliver` returns
     // { ok, reason }; a text that did not go out can be tried again.
-    async sendText({ leadId, snapshot, deliver }) {
-      const id = chicagoDocumentKey(leadId, snapshot) + ":sms";
+    async sendText({ leadId, snapshot, deliver, deliveryKey }) {
+      const id = (deliveryKey || chicagoDocumentKey(leadId, snapshot)) + ":sms";
       const existing = await sends.findById(id).lean();
       if (existing) return existing.status === "accepted"
         ? { delivered: true, alreadySent: true } : { delivered: false, reason: "pending" };
