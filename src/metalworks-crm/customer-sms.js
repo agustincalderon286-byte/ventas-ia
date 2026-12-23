@@ -94,7 +94,7 @@ ${campaignAllowsMore
 }
 
 export function registerMetalworksCustomerSms(app, {
-  mongoose, leads, requireAuth, validate, findOpenLead, env = process.env, fetchImpl = fetch,
+  mongoose, leads, requireAuth, validate, findOpenLead, findApplicant, env = process.env, fetchImpl = fetch,
   assets = null, appendActivity = null, staffName = () => "", notifyTeam = null, onIncoming = null, notifyQuietMs = 90000,
 }) {
   // A customer who sends several texts or photos in a row produces one alert, not five.
@@ -280,11 +280,26 @@ export function registerMetalworksCustomerSms(app, {
     }));
   }
 
-  async function sendToLead(req, res) {
+  // Reply to an applicant who texted the business. Quote-form consent is for project texts.
+  function canReplyToApplicant(contact) {
+    return Boolean(contact?.lastInboundAt && !contact.optedOut && (config.replyToInbound || contact.optInAt));
+  }
+
+  async function applicantTextStatus(applicant) {
+    const phone = documentTextPhone(applicant?.phone || applicant?.phoneDisplay);
+    if (!config?.canSend) return { reason: "sending_disabled" };
+    if (applicant?.status === "archived") return { reason: "archived" };
+    if (!phone || phone === config.phone) return { reason: "no_phone" };
+    const contact = await contacts.findById(phone).lean();
+    const reason = contact?.optedOut ? "opted_out" : canReplyToApplicant(contact) ? "" : "no_consent";
+    return { sender: config.phone, recipient: phone, replyToInbound: config.replyToInbound, reason };
+  }
+
+  async function sendThread(req, res, { resolvePhone, applicant = false }) {
     const auth = await requireAuth(req, res);
     if (!auth) return;
     if (!config?.canSend) return error(res, 503, "El envío de SMS espera la activación de la campaña de Twilio.", "sending_disabled");
-    const phone = await leadPhone(req, res);
+    const phone = await resolvePhone(req, res);
     if (!phone) return;
     if (!req.body?.recipient) return error(res, 400, "Incluye recipient tal como lo devuelve el GET de la conversación.", "recipient_required");
     if (req.body.recipient !== phone) return error(res, 409, "El teléfono no coincide con la ficha. Consulta el GET de la conversación.", "recipient_changed");
@@ -296,10 +311,13 @@ export function registerMetalworksCustomerSms(app, {
     if (!text || text.length > 1450) return error(res, 400, "Escribe entre 1 y 1450 caracteres para el SMS.", "invalid_message");
     const contact = await contacts.findById(phone).lean();
     if (contact?.optedOut) return error(res, 409, "Este número canceló los textos. El destinatario debe mandar START para volver a recibirlos.", "opted_out");
-    if (!canText(contact, config.replyToInbound)) {
-      return error(res, 409, config.replyToInbound
+    if (applicant ? !canReplyToApplicant(contact) : !canText(contact, config.replyToInbound)) {
+      const notice = config.replyToInbound
+        ? "Este contacto todavía no ha escrito a la línea del negocio."
+        : "Este contacto debe enviar START a la línea del negocio para autorizar los SMS.";
+      return error(res, 409, applicant ? notice : config.replyToInbound
         ? "Este cliente todavía no ha escrito a la línea del negocio ni ha dado permiso para recibir textos."
-        : "El cliente debe enviar START a la línea del negocio para autorizar los SMS.", "no_consent");
+        : notice, "no_consent");
     }
     const track = { _id: id, phone, direction: "outgoing", text, actor: auth.email };
     const agent = req.metalworksApiKey?.label || auth.apiKeyLabel || "";
@@ -328,10 +346,12 @@ export function registerMetalworksCustomerSms(app, {
     const result = await response.json().catch(() => ({}));
     if (response.ok && validSid.test(result.sid || "")) {
       await messages.updateOne({ _id: id, status: { $in: ["sending", "unknown"] } }, { $set: { twilioSid: result.sid, status: "accepted" } });
-      const sentAt = new Date();
-      await leads.updateOne({ _id: req.params.leadId }, {
-        $set: { lastSmsAt: sentAt, lastSmsText: text.slice(0, 300), lastSmsDirection: "out", lastContactAt: sentAt },
-      }).catch((err) => console.error("[metalworks-customer-sms] Lead preview failed", { message: err?.message }));
+      if (!applicant) {
+        const sentAt = new Date();
+        await leads.updateOne({ _id: req.params.leadId }, {
+          $set: { lastSmsAt: sentAt, lastSmsText: text.slice(0, 300), lastSmsDirection: "out", lastContactAt: sentAt },
+        }).catch((err) => console.error("[metalworks-customer-sms] Lead preview failed", { message: err?.message }));
+      }
       return res.json({ status: "accepted" });
     }
     const status = response.status >= 400 && response.status < 500 ? "failed" : "unknown";
@@ -342,6 +362,38 @@ export function registerMetalworksCustomerSms(app, {
     }
     if (status === "failed") return error(res, 502, "Twilio rechazó el SMS. Revisa el estado de la línea o del destinatario.", "twilio_rejected");
     return res.json({ status });
+  }
+
+  const sendToLead = (req, res) => sendThread(req, res, { resolvePhone: leadPhone });
+
+  if (findApplicant) {
+    app.post("/api/metalworks-crm/applicants/:applicantId/customer-sms", async (req, res) => {
+      try {
+        await sendThread(req, res, {
+          applicant: true,
+          async resolvePhone(req, res) {
+            if (!mongoose.Types.ObjectId.isValid(req.params.applicantId)) {
+              error(res, 400, "Candidato inválido.", "invalid_applicant");
+              return "";
+            }
+            const person = await findApplicant(req.params.applicantId);
+            if (!person || person.status === "archived") {
+              error(res, 404, "No encontré ese candidato activo.", "applicant_not_found");
+              return "";
+            }
+            const phone = documentTextPhone(person.phone || person.phoneDisplay);
+            if (!phone || phone === config.phone) {
+              error(res, 400, "El candidato necesita un número válido para recibir textos.", "no_phone");
+              return "";
+            }
+            return phone;
+          },
+        });
+      } catch (err) {
+        console.error("[metalworks-customer-sms] Applicant reply could not be processed", { code: err?.code });
+        if (!res.headersSent) error(res, 500, "No se pudo confirmar el envío del texto.", "send_unconfirmed");
+      }
+    });
   }
 
   // The CRM screen and the assistants (personal API key, /v1/) read and write the same thread.
@@ -496,5 +548,5 @@ export function registerMetalworksCustomerSms(app, {
     return { ok: false, reason: Number(result.code) === 21610 ? "opted_out" : "failed" };
   }
 
-  return { recordFormConsent, sendToTeam, ensureTeamContacts, textStatus, sendDocumentText, listMessages };
+  return { recordFormConsent, sendToTeam, ensureTeamContacts, textStatus, sendDocumentText, listMessages, applicantTextStatus };
 }

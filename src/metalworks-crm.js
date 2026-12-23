@@ -9850,6 +9850,7 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
   const customerSms = registerMetalworksCustomerSms(app, {
     onIncoming: registerSmsStream(app, getAuth),
     ...customerLineDependencies,
+    findApplicant: (id) => MetalworksApplicant.findById(id).select("phone phoneDisplay status").lean(),
     assets: MetalworksLeadAsset,
     appendActivity,
     staffName: (email) => getMetalworksCrmProfile(email)?.displayName || "",
@@ -13748,13 +13749,20 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
       listLeadAssets(sourceLeadId),
       findApplicantLeadId({ ...reference, sourceLeadId }).catch(() => ""),
     ]);
-    const smsPhone = sourceLead?.phone || sourceLead?.phoneDisplay || applicant.phone || applicant.phoneDisplay;
-    const smsMessages = await customerSms.listMessages(smsPhone);
+    const phones = new Set([
+      documentTextPhone(sourceLead?.phone || sourceLead?.phoneDisplay),
+      documentTextPhone(applicant.phone || applicant.phoneDisplay),
+    ].filter(Boolean));
+    const [sms, threads] = await Promise.all([
+      customerSms.applicantTextStatus(applicant),
+      Promise.all(Array.from(phones, phone => customerSms.listMessages(phone))),
+    ]);
     return {
       applicant: cleanApplicant(applicant, { includeConversation: true }),
       activity: activity.map(cleanActivity).filter(Boolean),
       leadId,
-      smsMessages,
+      sms,
+      smsMessages: threads.flat(),
       sourceConversation: (sourceLead?.conversationHistory || []).map((entry) => ({
         role: entry.role === "assistant" ? "assistant" : "user",
         content: cleanText(entry.content || "", 1500),

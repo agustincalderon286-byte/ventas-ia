@@ -13,7 +13,7 @@
     <link rel="icon" href="/metalworks-crm/crm-icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/metalworks-crm/crm-icon-180.png" />
     <link rel="stylesheet" href="/metalworks-crm/styles.css?v=20261214-mobile3" />
-    <link rel="stylesheet" href="/metalworks-crm/premium.css?v=20261214-mobile3" />
+    <link rel="stylesheet" href="/metalworks-crm/premium.css?v=20261222-candidate-sms" />
     <link rel="stylesheet" href="/metalworks-crm/luna.css?v=20261213-linea2" />
     <link rel="stylesheet" href="/metalworks-crm/desktop.css?v=20261215-field3" />
   </head>
@@ -924,7 +924,13 @@ Customer: 60632..."
               <div class="crm-phone-chat">
                 <p class="crm-phone-chat-line" data-crm-applicant-conversation-summary></p>
                 <div class="crm-phone-thread" data-crm-applicant-conversation-thread></div>
-                <a class="crm-secondary-button crm-action-link" data-crm-applicant-sms hidden>Abrir Mensajes del teléfono</a>
+                <p class="crm-phone-notice" data-crm-applicant-sms-notice hidden></p>
+                <form class="crm-phone-composer" data-crm-applicant-sms-form hidden>
+                  <label class="crm-sr-only" for="crm-applicant-sms-message">Mensaje de texto al candidato</label>
+                  <textarea id="crm-applicant-sms-message" name="message" rows="1" maxlength="1450" required placeholder="Responder por SMS"></textarea>
+                  <button type="submit" class="crm-phone-send" aria-label="Enviar texto al candidato">↑</button>
+                </form>
+                <p class="crm-form-result crm-phone-feedback" data-crm-applicant-sms-feedback role="status"></p>
               </div>
             </section>
 
@@ -1135,8 +1141,8 @@ Customer: 60632..."
     <script src="/metalworks-crm/theme.js?v=20261213-linea2"></script>
     <script defer src="/metalworks-crm/webauthn.js"></script>
     <script defer src="/metalworks-crm/access.js?v=20261214-1"></script>
-    <script src="/metalworks-crm/mobile-tools.js?v=20261214-1"></script>
-    <script src="/metalworks-crm/app.js?v=20261222-candidate-history"></script>
+    <script src="/metalworks-crm/mobile-tools.js?v=20261222-candidate-sms"></script>
+    <script src="/metalworks-crm/app.js?v=20261222-candidate-sms"></script>
     <script src="/metalworks-crm/api-keys.js?v=20261210.2"></script>
   </body>
 </html>

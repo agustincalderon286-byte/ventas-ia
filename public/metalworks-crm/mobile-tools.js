@@ -208,7 +208,9 @@ const mobileTools = (() => {
       else if (lead()) void refreshCustomerSms();
       clearTimeout(timer);
       timer = setTimeout(() => {
-        if (state.view === "leads" && !document.hidden && allowed()) void refreshDashboardSafely();
+        if (document.hidden || !allowed()) return;
+        if (state.view === "leads") void refreshDashboardSafely();
+        else if (applicantSmsThreadVisible()) void loadApplicantDetail(state.selectedApplicantId).catch(() => {});
       }, 350);
     };
   }
