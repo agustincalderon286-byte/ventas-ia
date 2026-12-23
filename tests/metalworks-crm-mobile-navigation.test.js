@@ -192,3 +192,28 @@ test("the candidate conversation displays inherited chat, SMS, MMS and standalon
   assert.equal((thread.innerHTML.match(/<img[^>]*src="[^"]*assets\/mms\/content"/g) || []).length, 1);
   assert.match(thread.innerHTML, /<img[^>]*src="[^"]*assets\/photo\/content"/);
 });
+
+test("the candidate form sends to its own recipient and preserves a draft if delivery is uncertain", async () => {
+  const detail = { applicant: { id: "candidate" }, sms: { recipient: "+13125550101" } };
+  const state = { view: "applicants", selectedApplicantId: "candidate", applicantDetail: detail };
+  const draft = { message: "Hola", requestId: "", sending: false, feedback: "" };
+  const input = { value: "Hola" };
+  const posts = [];
+  let status = "unknown";
+  const { sendApplicantSms } = browserFunctions(["sendApplicantSms"], {
+    state, applicantSmsDraft: draft, applicantSmsInput: input, applicantSmsForm: { hidden: false },
+    renderApplicantSmsComposer() {}, loadApplicantDetail: async () => {},
+    apiRequest: async (url, options) => { posts.push([url, options]); return { status }; },
+    crypto: { randomUUID: () => "request-id" },
+  });
+  await sendApplicantSms({ preventDefault() {} });
+  assert.equal(input.value, "Hola");
+  assert.match(draft.feedback, /pendiente/);
+  status = "accepted";
+  await sendApplicantSms({ preventDefault() {} });
+  assert.equal(input.value, "");
+  assert.equal(posts.length, 2);
+  assert.equal(posts[0][0], "/api/metalworks-crm/applicants/candidate/customer-sms");
+  assert.equal(posts[0][1].body.recipient, "+13125550101");
+  assert.equal(posts[0][1].body.requestId, posts[1][1].body.requestId);
+});

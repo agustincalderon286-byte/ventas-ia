@@ -557,6 +557,13 @@ const applicantConversationSummary = document.querySelector(
   "[data-crm-applicant-conversation-summary]",
 );
 const applicantActivityList = document.querySelector("[data-crm-applicant-activity-list]");
+const applicantSmsForm = document.querySelector("[data-crm-applicant-sms-form]");
+const applicantSmsInput = applicantSmsForm.elements.message;
+const applicantSmsButton = applicantSmsForm.querySelector("button[type=submit]");
+const applicantSmsNotice = document.querySelector("[data-crm-applicant-sms-notice]");
+const applicantSmsFeedback = document.querySelector("[data-crm-applicant-sms-feedback]");
+const applicantSmsDrafts = new Map();
+let applicantSmsDraft = null;
 const photoSection = document.querySelector("[data-crm-photo-section]");
 const photoGrid = document.querySelector("[data-crm-photo-grid]");
 const photoSummary = document.querySelector("[data-crm-photo-summary]");
@@ -1467,7 +1474,8 @@ function fitConversation() {
   const viewport = window.visualViewport;
   const body = document.body;
   const chatting = isMobileCrmLayout() && resolveMobilePane() === "workspace" &&
-    state.view === "leads" && state.detailTab === "conversation" && Boolean(state.leadDetail?.lead?.id);
+    ((state.view === "leads" && state.detailTab === "conversation" && Boolean(state.leadDetail?.lead?.id)) ||
+      applicantSmsThreadVisible());
   body.toggleAttribute("data-crm-chat", chatting);
   const keyboard = chatting && viewport && viewport.scale === 1 &&
     window.innerHeight - viewport.height > 100;
@@ -4746,7 +4754,7 @@ function renderApplicantContact(person) {
   const phone = getLeadPhoneDigits(person);
   const actions = {
     call: phone.length === 10 ? buildTelHref(phone) : "",
-    text: phone.length === 10 ? buildSmsHref(phone) : "",
+    text: phone.length === 10 ? "#crm-applicant-sms-message" : "",
     email: person.email ? "mailto:" + person.email : "",
     map: person.location ? buildMapsHref(person) : "",
   };
@@ -4757,11 +4765,6 @@ function renderApplicantContact(person) {
     if (url) link.href = url;
     else link.removeAttribute("href");
   });
-  const sms = applicantDetailWrap.querySelector("[data-crm-applicant-sms]");
-  sms.hidden = !actions.text;
-  if (actions.text) sms.href = actions.text;
-  else sms.removeAttribute("href");
-
   const fields = [
     ["Teléfono", formatUsPhone(person.phoneDisplay || person.phone || ""), actions.call],
     ["Correo", person.email, actions.email], ["Ubicación", person.location, actions.map],
@@ -4797,6 +4800,12 @@ function setApplicantDetailTab(tab = "contact") {
     window.scrollTo({ top: 0, behavior: "instant" });
   }
   if (changed && tab === "conversation") applicantConversationThread.scrollTop = applicantConversationThread.scrollHeight;
+  if (changed) fitConversation();
+}
+
+function applicantSmsThreadVisible() {
+  return state.view === "applicants" && state.applicantDetailTab === "conversation" &&
+    Boolean(state.selectedApplicantId) && (!isMobileCrmLayout() || resolveMobilePane() === "workspace");
 }
 
 // Calls a candidate made before being moved from Leads stay under that lead, with their
@@ -4861,6 +4870,78 @@ function renderApplicantMessages(detail) {
   if (nearEnd) thread.scrollTop = thread.scrollHeight;
 }
 
+function renderApplicantSmsComposer(detail) {
+  const recipient = detail?.sms?.recipient;
+  const key = recipient && detail.applicant?.id ? `${detail.applicant.id}:${recipient}` : "";
+  if (key && !applicantSmsDrafts.has(key)) {
+    applicantSmsDrafts.set(key, { message: "", requestId: "", sending: false, feedback: "" });
+  }
+  const draft = applicantSmsDrafts.get(key) || null;
+  if (draft !== applicantSmsDraft) applicantSmsInput.value = draft?.message || "";
+  applicantSmsDraft = draft;
+  const canSend = Boolean(key && detail.sms.reason === "");
+  applicantSmsForm.hidden = !canSend;
+  applicantSmsButton.disabled = Boolean(draft?.sending) || !canSend;
+  applicantSmsInput.readOnly = Boolean(draft?.sending);
+  applicantSmsFeedback.textContent = draft?.feedback || "";
+
+  const notices = {
+    sending_disabled: "El envío de textos espera la activación de la línea del negocio.",
+    archived: "Este candidato está archivado.",
+    no_phone: "Agrega un número válido a la ficha del candidato para responder por SMS.",
+    opted_out: "Este candidato pidió no recibir textos. Puede reactivarlos enviando START.",
+    no_consent: detail?.sms?.replyToInbound
+      ? "Podrás responder por SMS cuando el candidato escriba a la línea del negocio sobre su solicitud."
+      : "El candidato necesita enviar START a la línea del negocio.",
+  };
+  const notice = canSend
+    ? `Responder desde ${formatUsPhone(detail.sms.sender)} a ${formatUsPhone(recipient)}`
+    : notices[detail?.sms?.reason] || "";
+  applicantSmsNotice.textContent = notice;
+  applicantSmsNotice.hidden = !notice;
+}
+
+async function sendApplicantSms(event) {
+  event.preventDefault();
+  const detail = state.applicantDetail;
+  const draft = applicantSmsDraft;
+  const message = applicantSmsInput.value.trim();
+  if (!draft || draft.sending || applicantSmsForm.hidden || !message ||
+      state.view !== "applicants" || state.selectedApplicantId !== detail?.applicant?.id) return;
+
+  const id = detail.applicant.id;
+  const recipient = detail.sms.recipient;
+  draft.requestId ||= crypto.randomUUID();
+  draft.sending = true;
+  draft.feedback = "Enviando…";
+  renderApplicantSmsComposer(detail);
+  try {
+    const result = await apiRequest(`/api/metalworks-crm/applicants/${encodeURIComponent(id)}/customer-sms`, {
+      method: "POST", body: { message, recipient, requestId: draft.requestId },
+    });
+    if (["unknown", "sending"].includes(result.status)) {
+      draft.feedback = "El envío está pendiente de confirmación. Revisa el historial antes de volver a enviar.";
+    } else if (["failed", "undelivered", "canceled"].includes(result.status)) {
+      draft.requestId = "";
+      draft.feedback = "El texto quedó sin entregar. Revisa el historial antes de reintentar.";
+    } else {
+      draft.message = "";
+      draft.requestId = "";
+      draft.feedback = "Texto registrado en la conversación.";
+      if (draft === applicantSmsDraft) applicantSmsInput.value = "";
+    }
+  } catch (error) {
+    if (isUnauthorizedError(error)) return redirectToCrmLogin();
+    draft.feedback = error.message;
+  } finally {
+    draft.sending = false;
+    if (state.view === "applicants" && state.selectedApplicantId === id) {
+      renderApplicantSmsComposer(state.applicantDetail);
+      void loadApplicantDetail(id).catch(() => {});
+    }
+  }
+}
+
 function renderApplicantDetail(detail = null) {
   const changed = state.applicantDetail?.applicant?.id !== detail?.applicant?.id;
   state.applicantDetail = detail;
@@ -4871,6 +4952,7 @@ function renderApplicantDetail(detail = null) {
     state.applicantDetailTab = "contact";
   }
   applicantDetailWrap.hidden = !person;
+  renderApplicantSmsComposer(detail);
   detailWrap.hidden = true;
   detailEmpty.hidden = Boolean(person);
   if (!person) {
@@ -6211,6 +6293,19 @@ function bindDetailActions() {
     button.addEventListener("click", () => {
       setApplicantDetailTab(button.dataset.crmApplicantDetailTab || "contact");
     });
+  });
+  applicantContact.querySelector('[data-crm-applicant-quick="text"]').addEventListener("click", event => {
+    event.preventDefault();
+    setApplicantDetailTab("conversation");
+    if (!applicantSmsForm.hidden) applicantSmsInput.focus();
+  });
+  applicantSmsForm.addEventListener("submit", sendApplicantSms);
+  applicantSmsInput.addEventListener("input", () => {
+    if (!applicantSmsDraft) return;
+    applicantSmsDraft.message = applicantSmsInput.value;
+    applicantSmsDraft.requestId = "";
+    applicantSmsDraft.feedback = "";
+    applicantSmsFeedback.textContent = "";
   });
 }
 

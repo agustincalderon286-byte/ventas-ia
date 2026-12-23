@@ -450,7 +450,7 @@ body.crm-app-page[data-crm-skin] .crm-panel-head > .crm-chip {
     padding-bottom: calc(var(--cmw-bottom) + 4px);
   }
   body[data-crm-chat] .crm-shell > * { flex-shrink: 0; }
-  body[data-crm-chat] :is(.crm-shell > .crm-main-grid, .crm-detail-panel, [data-crm-detail-wrap], .crm-phone-messages, .crm-phone-chat) {
+  body[data-crm-chat] :is(.crm-shell > .crm-main-grid, .crm-detail-panel, [data-crm-detail-wrap], [data-crm-applicant-detail-wrap], .crm-phone-messages, .crm-phone-chat) {
     display: flex;
     flex: 1 1 0;
     min-height: 0;

@@ -377,3 +377,38 @@ test("an applicant can read an archived phone thread with SMS and MMS without en
   assert.deepEqual(sent, []);
   assert.deepEqual(writes, []);
 });
+
+test("candidate replies use the business line and require actual inbound contact, even if quote consent exists", async () => {
+  const route = "post /api/metalworks-crm/applicants/:applicantId/customer-sms";
+  const active = { phone: recipient, status: "new" };
+  const request = { params: { applicantId: "candidate" },
+    body: { recipient, requestId, message: "Gracias por escribir sobre tu solicitud." } };
+  const env = { CMWF_CUSTOMER_SMS_REPLY_TO_INBOUND: "1" };
+  const deps = { findApplicant: async () => active };
+
+  const quoteOnly = setup({ deps, env, contact: { formConsentAt: new Date() } });
+  assert.equal((await quoteOnly.registered.applicantTextStatus(active)).reason, "no_consent");
+  assert.equal((await quoteOnly.invoke(route, request, true)).body.code, "no_consent");
+  assert.equal(quoteOnly.sent.length, 0);
+
+  const optedOut = setup({ deps, env, contact: { lastInboundAt: new Date(), optedOut: true } });
+  assert.equal((await optedOut.invoke(route, request, true)).body.code, "opted_out");
+  assert.equal(optedOut.sent.length, 0);
+
+  const inbound = setup({ deps, env, contact: { lastInboundAt: new Date() } });
+  assert.equal((await inbound.registered.applicantTextStatus(active)).reason, "");
+  assert.equal((await inbound.invoke(route, request)).code, 401);
+  assert.equal((await inbound.invoke(route, { ...request, body: { ...request.body, recipient: number } }, true)).body.code,
+    "recipient_changed");
+  assert.equal((await inbound.invoke(route, request, true)).body.status, "accepted");
+  assert.equal(inbound.sent.length, 1);
+  assert.equal(inbound.sent[0].From, number);
+  assert.equal(inbound.sent[0].To, recipient);
+  assert.equal(inbound.writes[0].text, request.body.message);
+  assert.ok(inbound.writes.every(write => !Array.isArray(write)), "the reply does not write to a lead record");
+
+  const archived = setup({ deps: { findApplicant: async () => ({ ...active, status: "archived" }) },
+    env, contact: { lastInboundAt: new Date() } });
+  assert.equal((await archived.invoke(route, request, true)).body.code, "applicant_not_found");
+  assert.equal(archived.sent.length, 0);
+});
