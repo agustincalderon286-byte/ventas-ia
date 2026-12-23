@@ -23,3 +23,19 @@ iframe{width:100%;height:min(76vh,980px);min-height:430px;background:white;borde
 #mensaje{white-space:pre-line;color:#385064}
 #mensaje[data-error=true]{color:#9e1c24}
 @media(max-width:620px){main{padding:16px 12px}.card{padding:12px}.item{grid-template-columns:1fr 1fr auto}.item label:first-child{grid-column:1/-1}}
+.toolbar>label,select{min-width:0;max-width:100%}
+.toolbar>label:first-child{flex:1 1 280px}
+#resumen{padding:16px;background:white;border:1px solid #d7dde3;border-radius:10px}
+#resumen .toolbar{justify-content:space-between;align-items:center;margin:0 0 8px}
+#resumen h2{margin:0;font-size:1.25rem}
+#resumen p{font-size:.94rem;color:#505d6e}
+#ver-cliente{color:white;background:#223d54;font-weight:650;text-decoration:none;padding:10px 14px;border-radius:7px}
+#comparar>div{display:flex;gap:12px;align-items:center;border-top:1px solid #e2e7ea;padding:8px 0}
+#comparar button:first-child{background:none;border:0;text-align:left;color:#224e76;flex:1;padding-left:0;overflow-wrap:anywhere}
+#comparar button:hover{text-decoration:underline}
+#comparar strong{font-variant-numeric:tabular-nums}
+.card header{flex-wrap:wrap}.card h2{margin:0 auto 0 0;font-size:1.2rem}
+.check{display:flex;gap:7px;align-items:center;min-height:44px}
+.check input{width:18px;height:18px}
+#resumen,.card,#vista-previa{scroll-margin-top:12px}
+@media(max-width:620px){#comparar>div{display:grid;grid-template-columns:1fr auto;gap:4px}#comparar button:first-child{grid-column:1/-1}.card h2{width:100%}.item{grid-template-columns:1fr 1fr}.item button{grid-column:1/-1}.card header button{padding-inline:9px}.card>label,.item label{min-width:0}#pdf-opcion{width:100%}}

@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Opciones de estimado · Chicago Metal Works</title>
-  <link rel="stylesheet" href="/metalworks-crm/estimate-options.css">
-  <script type="module" src="/metalworks-crm/estimate-options.js"></script>
+  <link rel="stylesheet" href="/metalworks-crm/estimate-options.css?v=3">
+  <script type="module" src="/metalworks-crm/estimate-options.js?v=3"></script>
 </head>
 <body>
   <main>
@@ -18,11 +18,20 @@
     <section class="toolbar" aria-label="Propuestas guardadas">
       <label>Propuesta guardada <select id="propuestas"></select></label>
       <button type="button" id="nueva">Nueva propuesta</button>
+      <button type="button" id="copiar" hidden>Duplicar propuesta</button>
     </section>
     <p id="mensaje" role="status" aria-live="polite"></p>
+    <section id="resumen" hidden>
+      <div class="toolbar"><h2>Comparar opciones</h2>
+        <a id="ver-cliente" target="_blank" rel="noopener" hidden>Ver como cliente ↗</a>
+      </div>
+      <p>El cliente podrá elegir una sola opción. Revisa los PDF y los enlaces antes de enviar.</p>
+      <div id="comparar"></div>
+    </section>
     <form id="estimado" hidden>
       <div class="toolbar">
         <label>Vigencia de todas las opciones <input type="date" name="validUntil"></label>
+        <label class="check"><input type="checkbox" name="hideWorkDate"> Omitir fecha del trabajo en los PDF</label>
         <button type="button" id="agregar-opcion">Agregar opción</button>
       </div>
       <div id="opciones"></div>

@@ -29,6 +29,16 @@ function field(value, limit, label, required = false) {
   return result;
 }
 
+function visualLink(value) {
+  const raw = field(value, 2048, "el enlace de la vista 3D");
+  if (!raw) return "";
+  const url = URL.canParse(raw) ? new URL(raw) : null;
+  if (!url || url.protocol !== "https:" || url.username || url.password || url.href.length > 2048) {
+    fail(400, "Usa un enlace público HTTPS para la vista 3D.");
+  }
+  return url.href;
+}
+
 function validateDate(value) {
   if (!value) return "";
   const time = Date.parse(value + "T00:00:00Z");
@@ -73,15 +83,16 @@ export function normalizeEstimateOptions(input) {
     });
     const totalCents = items.reduce((sum, item) => sum + item.amountCents, 0);
     if (totalCents <= 0 || totalCents > 1_000_000_000) fail(400, `Revisa el total de ${label}.`);
-    return { title, description, exclusions, warranty, items, totalCents };
+    return { title, description, exclusions, warranty, items, totalCents, visualUrl: visualLink(option.visualUrl) };
   });
-  return { validUntil: validateDate(clean(input.validUntil)), options };
+  return { validUntil: validateDate(clean(input.validUntil)), hideWorkDate: input.hideWorkDate === true, options };
 }
 
 function estimateSnapshots(proposalId, base, draft) {
   const validUntil = draft.validUntil ? dateLabel.format(new Date(draft.validUntil + "T00:00:00Z")) : "";
   return draft.options.map((option, index) => ({
-    ...base, reference: `CMW-${String(proposalId).slice(-8).toUpperCase()}-${String.fromCharCode(65 + index)}`,
+    ...base, optionLayout: 2, visualUrl: option.visualUrl, workDate: draft.hideWorkDate ? "" : base.workDate,
+    reference: `CMW-${String(proposalId).slice(-8).toUpperCase()}-${String.fromCharCode(65 + index)}`,
     documentType: "estimate", documentLabel: "Estimate", optionTitle: option.title,
     description: option.description, exclusions: option.exclusions, warranty: option.warranty, items: option.items,
     totalAmount: option.totalCents / 100, total: money(option.totalCents), validUntil,
@@ -102,12 +113,18 @@ function defineModel(mongoose) {
   return mongoose.model("MetalworksEstimateOptions", schema);
 }
 
-function candidatePage(record, token, status, base = customerPortal) {
+function candidatePage(record, token, status, previewBase = "") {
   const s = record?.documents?.[0] || {};
   const isApproved = record?.chosenIndex != null;
-  const url = base + "/" + token;
+  const url = previewBase || customerPortal + "/" + token;
+  const pdfUrl = index => escapeHtml(url + "/pdf/" + index +
+    (previewBase ? "?revision=" + encodeURIComponent(record.revision) : ""));
+  const docs = record?.documents || [];
+  const summary = docs.map((doc, index) => `<a class="choice" href="#option-${index}">
+    <b>${String.fromCharCode(65 + index)}</b><span>${escapeHtml(doc.optionTitle)}</span>
+    <strong>${escapeHtml(doc.total)}</strong></a>`).join("");
   const renderItem = (item) => `<tr><td>${escapeHtml(item.description)}</td><td>${item.quantity}</td><td>${money(item.unitCents)}</td><td>${money(item.amountCents)}</td></tr>`;
-  const options = (record?.documents || []).map((doc, index) => `<article>
+  const options = docs.map((doc, index) => `<article id="option-${index}">
 <h2>${escapeHtml(doc.optionTitle)} <small>${escapeHtml(doc.reference)}</small></h2>
 ${isApproved && index === record.chosenIndex ? '<p class="confirmed">Accepted</p>' : ""}
 <p>${escapeHtml(doc.description)}</p>
@@ -116,8 +133,10 @@ ${isApproved && index === record.chosenIndex ? '<p class="confirmed">Accepted</p
 <p class="total">${escapeHtml(doc.total)}</p>
 ${doc.exclusions ? `<h3>Exclusions and assumptions</h3><p>${escapeHtml(doc.exclusions)}</p>` : ""}
 ${doc.warranty ? `<h3>Warranty</h3><p>${escapeHtml(doc.warranty)}</p>` : ""}
-<a href="${url}/pdf/${index}" target="_blank" rel="noopener">View full estimate PDF</a>
-${status === "open" ? `<form method="post" action="${url}/choose/${index}">
+<div class="links"><a href="${pdfUrl(index)}" target="_blank" rel="noopener">View full estimate PDF</a>
+${doc.visualUrl ? `<a href="${escapeHtml(doc.visualUrl)}" target="_blank" rel="noopener noreferrer">Explore this option in 3D ↗</a>` : ""}</div>
+${previewBase && status === "open" ? '<fieldset disabled><label><input type="checkbox"> I accept the scope, pricing, and project terms in this option’s PDF.</label><br><button type="button" disabled>Accept this option</button></fieldset>' : ""}
+${!previewBase && status === "open" ? `<form method="post" action="${url}/choose/${index}">
 <label><input type="checkbox" name="acceptTerms" value="yes" required> I accept the scope, pricing, and project terms in this option’s PDF.</label>
 <button type="submit">Accept this option</button></form>` : ""}</article>`).join("");
   const titles = {
@@ -136,12 +155,22 @@ article{margin-top:18px;border:1px solid #ddd4c8;background:white;padding:22px;b
 h2 small{color:#52606a;font-size:14px}.scroll{overflow:auto}table{width:100%;border-collapse:collapse}td,th{padding:8px;text-align:left;border-bottom:1px solid #eee}
 td:first-child{white-space:pre-line;min-width:140px}td:not(:first-child),th:not(:first-child){text-align:right;white-space:nowrap}.total{margin:10px 0;text-align:right;font-weight:750;font-size:20px}
 form{margin-top:14px}form label{display:block}button{margin-top:10px;border:0;border-radius:7px;padding:11px 16px;background:#17643d;color:white;font:inherit;font-weight:700;cursor:pointer}
+.choice{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:12px;color:inherit;text-decoration:none;background:white;padding:14px;border-bottom:1px solid #e1d9cf}
+.choice span,h2,header,p{overflow-wrap:anywhere;min-width:0}.choice b{color:#9e1c24}.choice:hover{background:#fbf6ef}
+nav{margin:18px 0;border-radius:10px;overflow:hidden;border:1px solid #ddd4c8}
+.links{display:flex;flex-wrap:wrap;gap:10px}.links a{font-weight:650;border:1px solid #bbcbd8;padding:9px 13px;border-radius:7px;text-decoration:none}
+.links a+a{background:#234e78;color:white}
+fieldset{border:0;margin:14px 0 0;padding:0}button:disabled{opacity:.65;cursor:default}
+aside{background:#fff2ce;padding:12px 16px;margin-bottom:18px;border-radius:8px}
+@media(max-width:620px){main{padding:14px}article{padding:14px}h1{font-size:1.6rem}h2{font-size:1.2rem}h2 small{display:block}.choice{padding:12px;gap:8px}.scroll{font-size:.92rem}}
 a{color:#234e78}.confirmed{color:#145b34;font-weight:700}</style><body><main>
+${previewBase ? '<aside><strong>Vista previa interna</strong> · La aceptación está desactivada. Este enlace requiere acceso al CRM.</aside>' : ""}
 <header><strong>${escapeHtml(CHICAGO_DOCUMENT_COMPANY.name)}</strong><p>${escapeHtml(CHICAGO_DOCUMENT_COMPANY.phone)} · ${escapeHtml(CHICAGO_DOCUMENT_COMPANY.email)}</p></header>
 <h1>${titles[status]}</h1><p>${detail}</p>
 ${s.fullName ? `<p>Prepared for ${escapeHtml(s.fullName)}</p>` : ""}
 ${s.jobAddress ? `<p>Job address: ${escapeHtml(s.jobAddress)}</p>` : ""}
 ${s.validUntil ? `<p>Valid until ${escapeHtml(s.validUntil)}</p>` : ""}
+${summary ? `<nav aria-label="Compare options">${summary}</nav>` : ""}
 ${options}</main></body></html>`;
 }
 
@@ -240,6 +269,14 @@ export function registerMetalworksEstimateOptions(app, {
     return pdf(res, record, req.params.index);
   }));
 
+  app.get(api + "/:id/preview", route(async (req, res, lead) => {
+    const record = await findOwned(lead, req.params.id);
+    if (req.query.revision !== record.revision) fail(409, "Actualiza la vista previa de la propuesta.");
+    const staffPath = api.replace(":leadId", req.params.leadId) + "/" + req.params.id;
+    publicHeaders(res);
+    res.type("html").send(candidatePage(record, "", statusOf(record), staffPath));
+  }));
+
   app.post(api + "/:id/send", route(async (req, res, lead, auth) => {
     let record = await findOwned(lead, req.params.id);
     if (record.revision !== req.body?.revision || record.chosenAt) fail(409, "La propuesta cambió. Vuelve a abrirla.");
@@ -264,12 +301,16 @@ export function registerMetalworksEstimateOptions(app, {
     const url = customerOrigin + customerPortal + "/" + record.token;
     const summary = record.documents.map(doc => `${doc.optionTitle} — ${doc.total}`).join("\n");
     const subject = "Your estimate options from Chicago Metal Works & Fencing";
-    const body = `Hi ${s.firstName || "there"},\n\nHere are your estimate options. View each full estimate and accept the option you prefer.\n\n${summary}\n\n${url}\n\nChicago Metal Works & Fencing\n${CHICAGO_DOCUMENT_COMPANY.phone}`;
+    const visuals = record.documents.filter(doc => doc.visualUrl);
+    const modelText = visuals.map(doc => "\n\nExplore in 3D · " + doc.optionTitle + "\n" + doc.visualUrl).join("");
+    const modelHtml = visuals.map(doc =>
+      `<p><a href="${escapeHtml(doc.visualUrl)}">Explore in 3D · ${escapeHtml(doc.optionTitle)}</a></p>`).join("");
+    const body = `Hi ${s.firstName || "there"},\n\nHere are your estimate options. View each full estimate and accept the option you prefer.\n\n${summary}\n\n${url}${modelText}\n\nChicago Metal Works & Fencing\n${CHICAGO_DOCUMENT_COMPANY.phone}`;
     const deliveryKey = "estimate-options:" + record._id + ":" + record.revision;
     const results = await Promise.allSettled([
       emailOk ? delivery.send({
         leadId: lead._id, snapshot: s, deliveryKey, attachPdf: false,
-        message: { subject, text: body, html: `<p>${escapeHtml(s.firstName || "Hello")},</p><p>Review your estimate options and accept the option you prefer.</p><p>${escapeHtml(summary).replace(/\n/g, "<br>")}</p><p><a href="${escapeHtml(url)}">View estimate options</a></p><p>Chicago Metal Works &amp; Fencing<br>${escapeHtml(CHICAGO_DOCUMENT_COMPANY.phone)}</p>` },
+        message: { subject, text: body, html: `<p>${escapeHtml(s.firstName || "Hello")},</p><p>Review your estimate options and accept the option you prefer.</p><p>${escapeHtml(summary).replace(/\n/g, "<br>")}</p><p><a href="${escapeHtml(url)}">View estimate options</a></p>${modelHtml}<p>Chicago Metal Works &amp; Fencing<br>${escapeHtml(CHICAGO_DOCUMENT_COMPANY.phone)}</p>` },
       }) : null,
       canText ? delivery.sendText({ leadId: lead._id, snapshot: s, deliveryKey,
         deliver: () => sendSms(phone, `Chicago Metal Works & Fencing: review your estimate options and accept the option you prefer: ${url}`,

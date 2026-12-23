@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { PDFDocument } from "pdf-lib";
+import { PDFDocument, PDFName } from "pdf-lib";
 import { normalizeEstimateOptions, registerMetalworksEstimateOptions } from "../src/metalworks-crm/estimate-options.js";
 
 const leadId = "507f1f77bcf86cd799439001";
@@ -9,10 +9,12 @@ const api = "/api/metalworks-crm/leads/:leadId/estimate-options";
 const portal = "/chicago-metalworks/estimate-options/:token";
 
 const draft = {
+  hideWorkDate: true,
   validUntil: "2027-01-31",
   options: [
     {
       title: "With galvanized sheets",
+      visualUrl: "https://example.test/view?building=1&level=2#designs=1234",
       description: "Install galvanized steel sheets over the existing fence frame.",
       exclusions: "Existing posts remain.",
       warranty: "12 months on workmanship.",
@@ -38,6 +40,13 @@ test("each option has its own total and rounds each priced line to cents", () =>
   assert.throws(() => normalizeEstimateOptions({
     ...draft, options: [draft.options[0], { ...draft.options[1], title: " with GALVANIZED sheets " }],
   }), /nombre distinto/);
+});
+
+test("3D views are optional and use public HTTPS links without credentials", () => {
+  for (const visualUrl of ["javascript:alert(1)", "http://example.test", "https://staff:pass@example.test"]) {
+    assert.throws(() => normalizeEstimateOptions({ options: [{ ...draft.options[0], visualUrl }] }), /HTTPS/);
+  }
+  assert.equal(normalizeEstimateOptions(draft).options[1].visualUrl, "");
 });
 
 test("the client gets both reviewed PDFs and can accept only one option", async () => {
@@ -77,10 +86,10 @@ test("the client gets both reviewed PDFs and can accept only one option", async 
       updateOne: async (filter, changes) => update(lead, filter, changes),
     },
     requireAuth: async (req, res) => req.staff ? { email: "staff@example.test" } : (res.status(401).send("Sign in"), null),
-    buildSnapshot: (client) => ({ fullName: client.fullName, firstName: client.firstName,
+    buildSnapshot: (client) => ({ workDate: "Jan 2, 2027", fullName: client.fullName, firstName: client.firstName,
       email: client.email, phone: client.phone, jobAddress: "Chicago, IL", projectLabel: "Steel fence" }),
     delivery: {
-      send: async ({ attachPdf, message }) => { assert.equal(attachPdf, false); outbox.push(message.text); return { delivered: true }; },
+      send: async ({ attachPdf, message }) => { assert.equal(attachPdf, false); outbox.push(message.text); assert.match(message.html, /Explore in 3D/); return { delivered: true }; },
       sendText: async () => { assert.fail("Do not send text without eligibility"); },
     },
     smsStatus: async () => ({ canText: false }),
@@ -115,12 +124,29 @@ test("the client gets both reviewed PDFs and can accept only one option", async 
   assert.ok((await PDFDocument.load(preview.body)).getPageCount() > 2);
   assert.equal((await call("GET", api + "/:id/pdf/:index", { ...previewArgs, staff: false })).statusCode, 401);
   assert.equal((await call("GET", api + "/:id/pdf/:index", { ...previewArgs, query: { revision: "stale" } })).statusCode, 409);
+  assert.equal(proposal.documents[0].workDate, "");
+  const pdf = await PDFDocument.load(preview.body);
+  const link = pdf.context.lookup(pdf.getPage(0).node.Annots().get(0));
+  assert.equal(link.get(PDFName.of("A")).get(PDFName.of("URI")).decodeText(), draft.options[0].visualUrl);
+  const review = api + "/:id/preview";
+  assert.equal((await call("GET", review, { ...previewArgs, staff: false })).statusCode, 401);
+  assert.equal((await call("GET", review, { ...previewArgs, query: {} })).statusCode, 409);
+  const staff = await call("GET", review, previewArgs);
+  assert.match(staff.body, /Vista previa interna/);
+  assert.match(staff.body, /fieldset disabled/);
+  assert.match(staff.body, new RegExp(proposalId + "/pdf/1[?]revision=" + revision));
+  assert.doesNotMatch(staff.body, /<form|[/]choose[/]/);
+  assert.equal(proposal.publishedAt, undefined);
   assert.equal(outbox.length, 0);
 
   const sent = await call("POST", api + "/:id/send", { staff: true, body: { revision } });
   assert.equal(sent.body.email.delivered, true);
+  assert.ok(outbox[0].includes(draft.options[0].visualUrl));
   const token = outbox[0].match(/estimate-options\/([A-Za-z0-9_-]{43})/)[1];
   const page = await call("GET", portal, { params: { token } });
+  assert.match(page.body, /Compare options/);
+  assert.match(page.body, /building=1&amp;level=2#designs=1234/);
+  assert.doesNotMatch(page.body, /Vista previa interna/);
   assert.match(page.body, /With galvanized sheets/);
   assert.match(page.body, /Without galvanized sheets/);
   assert.match(page.body, /\$2,099\.52/);

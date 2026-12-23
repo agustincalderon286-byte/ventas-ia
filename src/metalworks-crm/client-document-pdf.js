@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
+import { PDFDocument, PDFName, PDFString, StandardFonts, rgb } from "pdf-lib";
 import { CHICAGO_DOCUMENT_COMPANY } from "./client-document.js";
 import { CHICAGO_ESTIMATE_TERMS } from "./client-document-terms.js";
 
@@ -45,6 +45,7 @@ function wrap(value, font, size, maxWidth) {
 
 export async function buildChicagoDocumentPdf(snapshot, now = new Date()) {
   const pdf = await PDFDocument.create();
+  const comparison = snapshot.documentType === "estimate" && snapshot.optionLayout === 2;
   const regular = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
   const logo = await readFile(logoFile).then((bytes) => pdf.embedPng(bytes)).catch(() => null);
@@ -113,6 +114,21 @@ export async function buildChicagoDocumentPdf(snapshot, now = new Date()) {
     y -= 10;
   }
 
+  function visualButton(url) {
+    if (!url || !URL.canParse(url) || new URL(url).protocol !== "https:") return;
+    const label = "View this option in 3D";
+    const x = margin + 150;
+    const w = bold.widthOfTextAtSize(label, 10) + 24;
+    const bottom = y + 20;
+    page.drawRectangle({ x, y: bottom, width: w, height: 26, color: accent });
+    page.drawText(label, { x: x + 12, y: bottom + 9, font: bold, size: 10, color: rgb(1, 1, 1) });
+    const link = pdf.context.obj({
+      Type: "Annot", Subtype: "Link", Rect: [x, bottom, x + w, bottom + 26], Border: [0, 0, 0],
+      A: { Type: "Action", S: "URI", URI: PDFString.of(new URL(url).href.replaceAll("(", "%28").replaceAll(")", "%29")) },
+    });
+    page.node.set(PDFName.of("Annots"), pdf.context.obj([pdf.context.register(link)]));
+  }
+
   function itemTable(items) {
     if (!items?.length) return;
     const columns = { quantity: 394, unitPrice: 474, amount: 564 };
@@ -127,12 +143,17 @@ export async function buildChicagoDocumentPdf(snapshot, now = new Date()) {
       drawRight("Amount", { right: columns.amount, top: y, font: bold, size: 9 });
       y -= 24;
     }
-    if (y < 135) addPage();
+    if (y < (comparison && items.length === 1 && !snapshot.warranty ? 200 : 135)) addPage();
     heading();
     for (const item of items) {
       const lines = wrap(item.description, regular, 10, descriptionWidth);
       for (const [index, line] of lines.entries()) {
-        if (y < 76) { addPage(); heading(); }
+        // Keep the last line item and total together when the table spans pages.
+        const last = comparison && item === items.at(-1) && !snapshot.warranty;
+        if (y < 76 || (last && y < 146 + Math.min(lines.length - index, 3) * 14)) {
+          addPage();
+          heading();
+        }
         if (line) page.drawText(line, { x: margin + 6, y, font: regular, size: 10, color: ink });
         if (!index) {
           drawRight(String(item.quantity), { right: columns.quantity, top: y, size: 10 });
@@ -150,10 +171,12 @@ export async function buildChicagoDocumentPdf(snapshot, now = new Date()) {
   addPage();
   const isEstimate = snapshot.documentType === "estimate";
   write(snapshot.documentLabel, { font: bold, size: 30 });
+  if (comparison) visualButton(snapshot.visualUrl);
   const metaTop = y + 32;
   const meta = [
     snapshot.reference && [snapshot.documentLabel + " No.", snapshot.reference],
     ["Date", issueDate],
+    comparison && ["Option total", snapshot.total],
     isEstimate && snapshot.validUntil && ["Valid until", snapshot.validUntil],
     !isEstimate && snapshot.approvedAt && ["Estimate approved", snapshot.approvedAt],
   ].filter(Boolean);
