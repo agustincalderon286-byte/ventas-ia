@@ -525,6 +525,7 @@ const toolsDrawer = document.querySelector("[data-crm-tools-drawer]");
 const headerMenu = document.querySelector("[data-crm-header-menu]");
 const markQuotedButton = document.querySelector("[data-crm-mark-quoted]");
 const sendEstimateButton = document.querySelector("[data-crm-send-estimate]");
+const estimateOptionsLink = document.querySelector("[data-crm-estimate-options]");
 const documentDictation = document.querySelector("[data-crm-document-dictation]");
 const dictateDocumentButton = document.querySelector("[data-crm-dictate-document]");
 const prepareDocumentButton = document.querySelector("[data-crm-prepare-document]");
@@ -4689,6 +4690,10 @@ function syncDetailQuickActions(lead = null) {
     sendEstimateButton.disabled = !lead?.id || (!hasEmail && !hasPhone);
     sendEstimateButton.textContent = `Enviar ${documentLabel}`;
     sendEstimateButton.title = hasEmail || hasPhone ? "" : "Este lead no tiene correo ni teléfono";
+  }
+  if (estimateOptionsLink) {
+    estimateOptionsLink.hidden = !lead?.id;
+    estimateOptionsLink.href = lead?.id ? "/metalworks-crm/estimate-options/?lead=" + encodeURIComponent(lead.id) : "#";
   }
 
   if (openEmailDraftButton) {
