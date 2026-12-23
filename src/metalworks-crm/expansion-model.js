@@ -1,4 +1,4 @@
-export const EXPANSION_CITIES = ["Houston", "Austin", "Birmingham", "Prescott", "Miami", "Chicago-Daniel"];
+export const EXPANSION_CITIES = ["Houston", "Austin", "Birmingham", "Prescott", "Miami", "Chicago-Daniel", "Chicago"];
 export const EXPANSION_TEMPERATURES = ["cold", "warm", "hot"];
 export const EXPANSION_STATUSES = ["pending", "scheduled", "sent", "accepted", "bounced", "replied"];
 export const EXPANSION_MAX_BATCH_SIZE = 5;
@@ -27,13 +27,22 @@ export function expansionModels(mongoose) {
     temperature: { type: String, enum: EXPANSION_TEMPERATURES, default: "cold" },
     deliveryStatus: { type: String, enum: EXPANSION_STATUSES, default: "pending" },
     blockedEmail: String, needsReview: Boolean, lastSentAt: Date, acceptedAt: Date, bouncedAt: Date, repliedAt: Date,
-    campaign: String, batchId: ref, queuedBatchId: ref,
+    campaign: String, campaignId: ref, batchId: ref, queuedBatchId: ref,
     archivedAt: Date, notes: String,
     originalLeadId: { type: ref, unique: true, sparse: true },
     hotLeadId: ref, convertedAt: Date,
   }, options);
   contact.index({ city: 1, convertedAt: 1, updatedAt: -1, _id: -1 });
   contact.index({ email: 1 });
+  contact.index({ city: 1, campaignId: 1, convertedAt: 1, updatedAt: -1, _id: -1 });
+  const campaign = new Schema({
+    city: { type: String, enum: EXPANSION_CITIES, required: true },
+    name: { type: String, required: true, maxlength: 120 },
+    subject: { type: String, maxlength: 140 },
+    message: { type: String, maxlength: 12000 },
+    createdBy: String,
+  }, options);
+  campaign.index({ city: 1, name: 1 });
   const recipient = new Schema({
     contactId: { type: ref, required: true },
     email: { type: String, required: true },
@@ -63,6 +72,7 @@ export function expansionModels(mongoose) {
     _id: String, nextDispatchAt: Date, lastUid: Number, inboxCheckedAt: Date, inboxError: String,
   }, { versionKey: false });
   return {
+    campaigns: models.MetalworksOutreachCampaign || mongoose.model("MetalworksOutreachCampaign", campaign),
     contacts: models.MetalworksCampaignContact || mongoose.model("MetalworksCampaignContact", contact),
     batches: models.MetalworksExpansionBatch || mongoose.model("MetalworksExpansionBatch", batch),
     events: models.MetalworksExpansionEvent || mongoose.model("MetalworksExpansionEvent", event),

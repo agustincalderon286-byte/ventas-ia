@@ -22,6 +22,28 @@ test("recognizes only the six campaign prefixes and retains the company name", (
   assert.equal(expansionCompany("Houstonian Builders"), null);
 });
 
+test("creates an independent campaign and prevents duplicate names in its city", async () => {
+  const saved = new Map();
+  const service = createExpansionService({
+    campaigns: {
+      async create(input) {
+        if (saved.has(input._id)) throw Object.assign(Error(), { code: 11000 });
+        saved.set(input._id, input);
+        return input;
+      },
+    },
+  });
+  const actor = "operator@example.test";
+  const draft = { city: "Chicago", name: "  Mobile  Welding ", subject: "Local repairs", message: "Draft text" };
+  const campaign = await service.createCampaign(draft, actor);
+  assert.equal(campaign.name, "Mobile Welding");
+  assert.equal(campaign.message, "Draft text");
+  assert.equal(campaign.createdBy, actor);
+  await assert.rejects(() => service.createCampaign({ ...draft, name: "mobile welding" }, actor), { statusCode: 409 });
+  assert.notEqual((await service.createCampaign({ ...draft, city: "Chicago-Daniel" }, actor))._id, campaign._id);
+  await assert.rejects(() => service.createCampaign({ ...draft, subject: "A\nB" }, actor), { statusCode: 400 });
+});
+
 test("recognizes hard delivery failures and human replies and skips automatic replies", () => {
   const id = "abcdef123456abcdef123456";
   const subject = "Metals [CMW-" + id + "]";
@@ -92,6 +114,7 @@ test("authenticates agent writes and keeps sending approval in the CRM", async (
         batches: [{ _id: "batch", campaign: "Diciembre", owner: "private-field", recipients: [{ state: "pending" }] }] }),
       detail: () => ({ contact, campaignEvents: [{ kind: "imported", note: "Archivo original" }], priorActivity: [] }),
       saveContact: (id, input, actor) => { calls.push({ id, actor }); return { ...contact, ...input }; },
+      createCampaign: (input, actor) => ({ ...input, createdBy: actor }),
       draftBatch: (input, who) => { calls.push(who); return batch; },
       approveBatch: () => { calls.push("approved"); return { ...batch, status: "scheduled" }; },
     },
@@ -130,6 +153,11 @@ test("authenticates agent writes and keeps sending approval in the CRM", async (
       method: "POST", body: JSON.stringify(body),
       headers: { ...auth.headers, "Content-Type": "application/json" },
     });
+    const register = "/api/metalworks-crm/campanas/campanas";
+    const campaignDraft = { city: "Chicago", name: "Mobile Welding" };
+    assert.equal((await post(register, {}, campaignDraft)).status, 401);
+    assert.equal((await post(register, assistant, campaignDraft)).status, 403);
+    assert.equal((await (await post(register, authenticated, campaignDraft)).json()).city, "Chicago");
     assert.equal((await post(v1 + "/contacts", {}, { company: "Fixture" })).status, 401);
     const created = await post(v1 + "/contacts", assistant, { company: "Contacto actualizado" });
     assert.equal((await created.json()).contact.company, "Contacto actualizado");
@@ -191,6 +219,19 @@ test("imports idempotently, isolates a bounced batch, resumes pending contacts, 
       assert.ok(archived.archivedAt);
       const pending = await service.saveContact(null, { city: "Houston", company: "Pendiente B", email: "b@example.test" });
       const other = await service.saveContact(null, { city: "Miami", company: "Trabajo C", email: "c@example.test" });
+      const savedCampaign = await service.createCampaign({ city: "Chicago", name: "Mobile Welding", message: "Draft" });
+      const campaignId = String(savedCampaign._id);
+      const emptyCampaign = await service.dashboard({ city: "Chicago", campaignId });
+      assert.equal(emptyCampaign.total, 0);
+      assert.equal(emptyCampaign.campaign.message, "Draft");
+      const legacy = await service.saveContact(null, { city: "Chicago-Daniel", company: "Legacy", campaign: "Existing label" });
+      await assert.rejects(() => service.saveContact(String(legacy._id), { campaignId }), { statusCode: 400 });
+      const moved = await service.saveContact(String(legacy._id), { city: "Chicago", campaignId });
+      assert.equal(moved.deliveryStatus, "pending");
+      assert.equal(moved.campaign, "Existing label");
+      assert.equal(String(moved.campaignId), campaignId);
+      assert.equal((await service.dashboard({ city: "Chicago", campaignId })).total, 1);
+      assert.equal(await models.batches.countDocuments({ city: "Chicago" }), 0);
       const schedule = (city, contacts) => service.schedule({
         city, contactIds: contacts.map(row => String(row._id)), campaign: "Diciembre", subject: "Consulta", message: "Hola",
         sendAt: future(), intervalMinutes: 15,

@@ -14,7 +14,8 @@ function describeContact(row) {
     id: String(row._id), city: row.city, company: row.company, email: row.email || "", phone: row.phone || "",
     website: row.website || "", type: row.type || "", temperature: row.temperature, deliveryStatus: row.deliveryStatus,
     lastSentAt: row.lastSentAt || null, acceptedAt: row.acceptedAt || null, bouncedAt: row.bouncedAt || null,
-    repliedAt: row.repliedAt || null, campaign: row.campaign || "", batchId: row.batchId ? String(row.batchId) : null,
+    repliedAt: row.repliedAt || null, campaign: row.campaign || "", campaignId: row.campaignId ? String(row.campaignId) : null,
+    batchId: row.batchId ? String(row.batchId) : null,
     archived: Boolean(row.archivedAt), needsReview: Boolean(row.needsReview),
     hotLeadId: row.hotLeadId ? String(row.hotLeadId) : null,
   };
@@ -93,6 +94,7 @@ export function registerMetalworksExpansion(app, {
   }
 
   app.get(api, guard(req => service.dashboard(req.query)));
+  app.post(api + "/campanas", guard((req, auth) => service.createCampaign(req.body, actorName(auth))));
   app.post(api + "/importar", guard((_req, auth) => service.importArchived(actorName(auth))));
   app.get(api + "/contactos/:id", guard(req => service.detail(req.params.id)));
   app.post(api + "/contactos", guard((req, auth) => service.saveContact(null, req.body, actorName(auth))));
@@ -110,6 +112,7 @@ export function registerMetalworksExpansion(app, {
     return {
       ok: true, as_of: new Date().toISOString(), city: data.city,
       cities: data.cities.map(({ _id, ...summary }) => summary),
+      campaigns: data.campaigns?.map(({ _id, city, name }) => ({ id: String(_id), city, name })) || [],
       contacts: data.items.map(describeContact), batches: data.batches.map(describeBatch),
       sendingEnabled: data.mailEnabled, page: data.page, pageSize: data.pageSize, total: data.total,
       nextPage: data.page * data.pageSize < data.total ? data.page + 1 : null,

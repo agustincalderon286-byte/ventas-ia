@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#17314d">
   <title>Campañas / Expansión · Chicago Metal Works</title>
   <link rel="stylesheet" href="/metalworks-crm/expansion.css">
-  <script type="module" src="/metalworks-crm/expansion.js"></script>
+  <script type="module" src="/metalworks-crm/expansion.js?v=2"></script>
 </head>
 <body>
   <header class="top">
@@ -20,6 +20,7 @@
       <h1>Campañas / Expansión</h1>
       <div class="actions">
         <button id="importar" disabled>Importar archivados</button>
+        <button id="nueva-campana" disabled>Nueva campaña</button>
         <button class="primary" id="nuevo">Nuevo contacto</button>
       </div>
     </div>
@@ -35,6 +36,9 @@
         <button class="primary" id="programar" disabled>Programar lote</button>
       </div>
       <div class="filters">
+        <label>Campaña
+          <select id="campana"><option value="">Todas las campañas</option></select>
+        </label>
         <label>Temperatura
           <select id="temperatura"><option value="">Todas</option></select>
         </label>
@@ -43,6 +47,11 @@
         </label>
         <p id="seleccion"></p>
       </div>
+      <details id="borrador-campana" hidden>
+        <summary>Borrador de correo</summary>
+        <strong id="asunto-campana"></strong>
+        <pre id="texto-campana" style="white-space: pre-wrap; overflow-wrap: anywhere; font: inherit"></pre>
+      </details>
       <div class="table-wrap">
         <table>
           <thead><tr><th aria-label="Seleccionar" scope="col"></th><th scope="col">Compañía</th>
@@ -57,10 +66,24 @@
       </div>
     </section>
     <section aria-labelledby="lotes-titulo">
-      <div class="heading small"><h2 id="lotes-titulo">Lotes</h2><span id="buzon"></span></div>
+      <div class="heading small"><h2 id="lotes-titulo">Lotes de la ciudad</h2><span id="buzon"></span></div>
       <div id="lotes"></div>
     </section>
   </main>
+
+  <dialog id="campana-dialog" aria-labelledby="campana-titulo">
+    <div class="dialog-heading"><h2 id="campana-titulo">Nueva campaña</h2><button data-cerrar="campana-dialog" aria-label="Cerrar">×</button></div>
+    <p class="error" id="campana-error" role="alert"></p>
+    <form id="campana-form">
+      <div class="fields">
+        <label>Ciudad<select name="city" required></select></label>
+        <label>Nombre de la campaña<input name="name" required maxlength="120"></label>
+        <label class="wide">Asunto del borrador<input name="subject" maxlength="140"></label>
+        <label class="wide">Correo en borrador<textarea name="message" rows="6" maxlength="12000"></textarea></label>
+      </div>
+      <button class="primary">Guardar campaña</button>
+    </form>
+  </dialog>
 
   <dialog id="contacto-dialog">
     <div class="dialog-heading"><h2 id="contacto-titulo">Contacto</h2><button data-cerrar="contacto-dialog" aria-label="Cerrar">×</button></div>
@@ -74,7 +97,8 @@
         <label>Sitio web<input name="website" maxlength="400" placeholder="empresa.com"></label>
         <label>Tipo<input name="type" maxlength="100"></label>
         <label>Temperatura<select name="temperature"></select></label>
-        <label>Campaña<input name="campaign" maxlength="120"></label>
+        <label>Campaña<select name="campaignId"></select></label>
+        <label>Etiqueta de lote<input name="campaign" maxlength="120"></label>
         <label class="wide">Notas<textarea name="notes" rows="3" maxlength="8000"></textarea></label>
         <label class="check wide"><input type="checkbox" name="archived"> Archivado en campaña</label>
       </div>
