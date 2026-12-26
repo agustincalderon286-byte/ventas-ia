@@ -2549,6 +2549,9 @@ async function sendCustomerSms(event) {
       method: "POST", body: { message, recipient: thread.recipient, requestId: thread.requestId },
     });
     if (mobileTools.read(thread.leadId, "sms").requestId === thread.requestId) mobileTools.remove(thread.leadId, "sms");
+    if (state.view === "leads" && ["accepted", "queued", "sent", "delivered"].includes(result.status)) {
+      void refreshDashboardSafely();
+    }
     if (thread !== customerSmsThread) return;
     customerSmsForm.reset();
     resizeCustomerSmsInput();
