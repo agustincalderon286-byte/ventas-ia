@@ -76,7 +76,7 @@ function setup(type = "invoice") {
   };
   const card = registerCardPayments(app,{ model,leads,client,approvals,buildSnapshot,background:false,now,
     env:{CMWF_STRIPE_SECRET_KEY:"rk_live_"+"fixture",CMWF_DOCUMENT_MAIL_TOKEN:"demo"},
-    requireAuth:async req=>req.auth, verifyPassword:async(req,email,password)=>password==="staff",
+    requireAuth:async req=>req.auth,
     appendActivity:async event=>events.push(event),
     delivery:{send:async({message})=>{messages.push(message.text);return {delivered:settings.sent};},
       sendText:async({deliver})=>({delivered:(await deliver()).ok})},
@@ -87,12 +87,12 @@ function setup(type = "invoice") {
       send(b){this.body=b;return this;},sendStatus(c){this.code=c;},json(b){this.body=b;},redirect(c,url){this.code=c;this.url=url;}};
     const token=messages.at(-1)?.split("/").at(-1);
     await routes[route]({params:{leadId,token,id:body.confirm?.id,action:"approve",...args.params},body,query:{},
-      auth:args.api?{apiKeyId:"api",apiKeyLabel:"Muse"}:{email:"staff@example.test",session:{}},
-      headers:{origin:args.origin||origin},is:()=>true},res);
+      auth:args.api?{via:"api_key",email:"owner@example.test",apiKeyId:args.key||"api",apiKeyLabel:args.label||"Muse"}:{email:"staff@example.test",session:{}},
+      headers:{origin:args.origin||origin},is:()=>args.json!==false},res);
     return res;
   };
   const draft = async(body=deposit)=>(await call("post"+base.replace("/leads","/v1/leads"),body,{api:true})).body.draft;
-  const send = (p,opts={})=>call("post"+base+"/:id/:action",{confirm:p,password:"staff"},opts);
+  const send = (p,opts={})=>call("post"+base+"/:id/:action",{confirm:p,approved:true},opts);
   return {lead,settings,events,sessions,messages,model,card,call,draft,send,checkout:()=>call("post"+checkout)};
 }
 
@@ -103,12 +103,12 @@ test("amounts use cents, subtract prior collections and reject unsafe proposals"
   assert.throws(()=>paymentTerms(s,"balance",45,"sms"));
   assert.throws(()=>paymentTerms(s,"balance",null,"both"));
 });
-test("assistant draft has no payment URL. Approval requires human credentials, same origin and unchanged terms",async()=>{
+test("assistant draft has no payment URL. Web approval requires a staff session, same origin, explicit yes and unchanged terms",async()=>{
   const h=setup(), p=await h.draft();
   assert.equal(p.status,"draft");assert.doesNotMatch(JSON.stringify(p),/https:|sessionId|linkId/);
   assert.equal((await h.send(p,{api:true})).code,403);
   assert.equal((await h.send(p,{origin:"https://untrusted.example"})).code,403);
-  assert.equal((await h.call("post"+base+"/:id/:action",{confirm:p})).code,403);
+  assert.equal((await h.call("post"+base+"/:id/:action",{confirm:p})).code,428);
   for (const change of [{cents:1},{channel:"sms"},{destination:"bad@example.test"}]) assert.equal((await h.send({...p,...change})).code,409);
   h.lead.email="new@example.test";
   assert.equal((await h.send(p)).code,409);
@@ -187,4 +187,71 @@ test("if collections change externally during checkout, confirmed funds are flag
   assert.equal(h.lead.invoiceDepositAmount,120);
   assert.ok(await h.card.isActive(leadId));
   assert.equal((await h.checkout()).code,409);
+});
+
+const v1 = base.replace("/leads","/v1/leads");
+const prepare = async (h, terms=deposit, opts={}) => (await h.call("post"+v1,terms,{api:true,...opts})).body;
+const submit = (h,confirm,opts={},body={}) => h.call("post"+v1+"/:id/send",{approved:true,confirm,...body},{api:true,...opts});
+
+test("any authenticated assistant can report a yes, sending exactly one document and link with no password",async()=>{
+  for (const [label,terms] of [["Sebastián",deposit],["Goku Blue",{kind:"balance",channel:"sms"}],["Daniel AI",{...deposit,channel:"sms"}]]) {
+    const h=setup(), opts={label,key:"key-"+label}, preview=await prepare(h,terms,opts);
+    const {confirm,draft,question}=preview;
+    assert.equal(preview.sent,false);
+    assert.equal(preview.sendPath,v1.replace(":leadId",leadId)+"/"+draft.id+"/send");
+    assert.equal(+draft.expiresAt-Number(h.settings.clock),900000);
+    for (const detail of [draft.customer,draft.project,draft.reference,draft.destination,terms.kind==="balance"?"$450.50":"$100.25",terms.channel==="sms"?"SMS":"correo","$50.00"])
+      assert.ok(question.includes(detail));
+    assert.equal(h.messages.length,0);
+    const history=(await h.call("get"+v1,{},{api:true})).body;
+    assert.ok(confirm.previewToken);
+    assert.doesNotMatch(JSON.stringify(history),/previewToken|previewHash|draftKeyId/);
+    assert.ok(!JSON.stringify([history,h.events,[...h.model.items.values()]]).includes(confirm.previewToken));
+    const responses=await Promise.all([submit(h,confirm,opts),submit(h,confirm,opts)]);
+    assert.deepEqual(responses.map(r=>r.code).sort(),[200,409]);
+    const result=responses.find(r=>r.code===200).body;
+    assert.equal(result.sent,true);
+    assert.equal(result.delivered,true);
+    assert.equal(result.request.status,"open");
+    assert.equal(result.request.approvedVia,"api_key");
+    assert.equal(result.request.approvedKeyLabel,label);
+    assert.equal(h.events.at(-1).meta.approvedKeyLabel,label);
+    assert.doesNotMatch(JSON.stringify([result,preview]),/https:|sessionId|linkId/);
+    assert.equal((await submit(h,confirm,opts)).code,409);
+    assert.equal(h.messages.length,1);
+    assert.ok(h.messages[0].includes(origin));
+    assert.equal(h.sessions.length,0);
+  }
+});
+test("API requires an explicit yes for the same key, lead, request, recipient, amount and current preview",async()=>{
+  const h=setup();
+  assert.equal((await h.call("post"+v1,{...deposit,approved:true},{api:true})).code,400);
+  const {confirm}=await prepare(h);
+  const other=await prepare(h);
+  for(const approved of [false,"true",undefined,1]) assert.equal((await submit(h,confirm,{},{approved})).code,428);
+  for(const opts of [{key:"other"},{api:false},{json:false}]) assert.equal((await submit(h,confirm,opts)).code,403);
+  assert.equal((await submit(h,confirm,{params:{leadId:"a".repeat(24)}})).code,404);
+  assert.equal((await submit(h,confirm,{params:{id:other.draft.id}})).code,409);
+  assert.equal((await submit(h,confirm,{},{amount:100})).code,409);
+  for(const change of [{previewToken:other.confirm.previewToken},{previewToken:undefined},{amount:1}])
+    assert.equal((await submit(h,{...confirm,...change})).code,428);
+  for(const change of [{channel:"sms"},{cents:1},{total:123},{kind:"balance"},{destination:"new@example.test"},{customer:"Other"},{reference:"ABC"}])
+    assert.equal((await submit(h,{...confirm,...change})).code,409);
+  h.settings.clock=new Date(+h.settings.clock+900000);
+  assert.equal((await submit(h,confirm)).code,409);
+  assert.equal(h.messages.length,0);
+});
+test("API rechecks consent, changed documents, cancellations and delivery failure before reporting success",async()=>{
+  for (const reason of ["consent","change","cancel","failure"]) {
+    const h=setup("estimate"),{draft,confirm}=await prepare(h,reason==="failure"?deposit:{...deposit,channel:"sms"});
+    if(reason==="consent") h.settings.allow=false;
+    if(reason==="change") h.lead.clientDocumentDescription="New work";
+    if(reason==="cancel") await h.send(draft,{params:{action:"cancel"}});
+    if(reason==="failure") h.settings.sent=false;
+    const r=await submit(h,confirm);
+    assert.equal(r.code,reason==="failure"?502:409);
+    assert.ok(!r.body.delivered);
+    assert.equal(h.messages.length,reason==="failure"?1:0);
+    assert.equal(h.sessions.length,0);
+  }
 });

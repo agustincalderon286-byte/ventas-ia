@@ -49,6 +49,7 @@ function paymentModel(mongoose) {
     status: String, kind: String, channel: String, destination: String, cents: Number, total: Number, collected: Number,
     revision: String, documentType: String, reference: String, project: String, customer: String,
     draftedBy: String, approvedBy: String, approvedAt: Date, expiresAt: Date, sentAt: Date,
+    draftKeyId: String, previewHash: String, approvedVia: String, approvedKeyLabel: String,
     linkId: { type: String, unique: true, sparse: true }, sessionId: { type: String, unique: true, sparse: true },
     checkoutStarted: Date, paidAt: Date, intent: String, lastChecked: Date,
   }, { versionKey: false, timestamps: true });
@@ -59,7 +60,24 @@ const openStatuses = ["sending", "open", "starting", "checkout", "review"];
 function view(p) {
   return { id: p._id, kind: p.kind, channel: p.channel, destination: p.destination, total: p.total, collected: p.collected,
     cents: p.cents, customer: p.customer, project: p.project, reference: p.reference, documentType: p.documentType,
-    status: p.status, draftedBy: p.draftedBy, approvedBy: p.approvedBy, createdAt: p.createdAt, paidAt: p.paidAt, expiresAt: p.expiresAt };
+    status: p.status, draftedBy: p.draftedBy, approvedBy: p.approvedBy, approvedVia: p.approvedVia,
+    approvedKeyLabel: p.approvedKeyLabel, createdAt: p.createdAt, paidAt: p.paidAt, expiresAt: p.expiresAt };
+}
+function confirmation(p) {
+  const { cents, kind, channel, destination, collected, total, documentType, reference, customer, project } = p;
+  return { id: p._id, cents, kind, channel, destination, collected, total, documentType, reference, customer, project };
+}
+function checkConfirmation(p, body) {
+  if (body.approved !== true || !body.confirm) stop(428, "Muestra el cobro y espera un sí explícito antes de enviarlo.");
+  if (Object.keys(body).some(k => !["approved", "confirm"].includes(k)) ||
+      !Object.entries(confirmation(p)).every(([k,v]) => body.confirm[k] === v)) stale();
+}
+function question(p) {
+  const doc = p.documentType === "invoice" ? "la factura" : "el estimado";
+  return "¿Envío a " + p.customer + " por " + (p.channel === "sms" ? "SMS" : "correo") + " (" + p.destination + ") " +
+    doc + " " + p.reference + " de " + p.project + " con enlace para cobrar " +
+    (p.kind === "deposit" ? "un anticipo de " : "el saldo de ") + usd(p.cents) + " USD? Total " +
+    usd(p.total) + ", ya cobrado " + usd(p.collected) + ". Después del pago quedarían " + usd(p.total - p.collected - p.cents) + ".";
 }
 function messageFor(p, url) {
   const title = p.documentType === "estimate" ? "Estimate" : "Invoice";
@@ -73,7 +91,7 @@ function messageFor(p, url) {
 }
 
 export function registerCardPayments(app, {
-  mongoose, leads, requireAuth, verifyPassword, buildSnapshot, delivery, sms, approvals, appendActivity,
+  mongoose, leads, requireAuth, buildSnapshot, delivery, sms, approvals, appendActivity,
   env = process.env, model, client, now = () => new Date(), background = true,
 }) {
   const payments = model || paymentModel(mongoose);
@@ -97,12 +115,14 @@ export function registerCardPayments(app, {
   async function audit(p, title, body) {
     await appendActivity({ leadId: p.leadId, activityType: "card_payment", title, body,
       externalEventKey: "stripe:" + p._id + ":" + p.status,
-      meta: { reference: p.reference, requestId: p._id, cents: p.cents, approvedBy: p.approvedBy, channel: p.channel } })
+      meta: { reference: p.reference, requestId: p._id, cents: p.cents, approvedBy: p.approvedBy, channel: p.channel,
+        approvedVia: p.approvedVia, approvedKeyLabel: p.approvedKeyLabel } })
       .catch(() => console.error("[crm-payments] Activity unavailable", p._id));
   }
   const release = status => ({ $set: { status }, $unset: { activeLead: 1 } });
   const change = (p, update) => payments.findOneAndUpdate({
     _id: p._id, status: p.status,
+    ...(update.$set?.status === "sending" && { expiresAt: { $gt: now() } }),
     ...(p.sessionId && { sessionId: p.sessionId }),
     ...(p.status === "starting" && { checkoutStarted: p.checkoutStarted }),
   }, update, { new: true }).lean();
@@ -124,7 +144,11 @@ export function registerCardPayments(app, {
     if (s.documentType === "estimate" && lead.estimateValidUntil &&
       new Date(lead.estimateValidUntil).toISOString().slice(0, 10) < chicagoDay(now())) stop(409, "El estimado venció.");
   }
-  async function draft(leadId, body, actor) {
+  async function draft(leadId, body, auth) {
+    if (Object.keys(body).some(k => !["kind", "channel", "amount"].includes(k)))
+      stop(400, "Prepara solo el importe y el canal. La autorización se envía en otro paso.");
+    const actor = auth.apiKeyLabel || auth.email;
+    const previewToken = auth.apiKeyId ? randomUUID() : null;
     const { lead, s } = await snapshotFor(leadId);
     checkDocument(lead, s);
     const terms = paymentTerms(s, body.kind, body.amount, body.channel);
@@ -132,9 +156,14 @@ export function registerCardPayments(app, {
     if (await payments.exists({ activeLead: leadId })) stop(409, "Ya existe una solicitud activa para este cliente.");
     const p = await payments.create({ _id: randomUUID(), leadId, ...terms, status: "draft", revision: revision(s),
       documentType: s.documentType, reference: s.reference, project: s.projectLabel, customer: s.fullName,
-      draftedBy: actor, expiresAt: new Date(+now() + 86400000) });
+      ...(previewToken && { draftKeyId: auth.apiKeyId, previewHash: digest(previewToken) }),
+      draftedBy: actor, expiresAt: new Date(+now() + (previewToken ? 15 * 60000 : 86400000)) });
     await audit(p, "Cobro pendiente de autorización", paymentTitle(p) + " · " + actor + ". Todavía no se ha enviado.");
-    return view(p);
+    const result = { draft: view(p), sent: false };
+    if (!previewToken) return result;
+    return { ...result, question: question(p), confirm: { ...confirmation(p), previewToken },
+      sendPath: "/api/metalworks-crm/v1/leads/" + leadId + "/card-payments/" + p._id + "/send",
+      message: "Muestra question y espera un sí explícito de la persona responsable en esta conversación. Solo después haz POST a sendPath con approved: true y confirm sin cambios. Válido 15 minutos para esta clave." };
   }
   async function approve(p, auth) {
     if (p.status !== "draft" || p.expiresAt <= now()) stale();
@@ -149,7 +178,8 @@ export function registerCardPayments(app, {
     let claimed;
     try {
       claimed = await change(p, { $set: { status: "sending", activeLead: p.leadId, approvedAt: now(), approvedBy: auth.email,
-        expiresAt: new Date(+now() + 7 * 86400000) } });
+        approvedVia: auth.apiKeyId ? "api_key" : "session", approvedKeyLabel: auth.apiKeyLabel || "",
+        expiresAt: new Date(+now() + 7 * 86400000) }, $unset: { previewHash: 1 } });
     } catch (e) {
       if (e.code === 11000) stop(409, "Ya existe otro cobro abierto para este cliente.");
       throw e;
@@ -161,12 +191,13 @@ export function registerCardPayments(app, {
       const message = messageFor(p, link.url), deliveryKey = "payment:" + p._id;
       const options = { leadId: p.leadId, snapshot: s, deliveryKey };
       const result = p.channel === "email" ? await delivery.send({ ...options, message }) :
-        await delivery.sendText({ ...options, deliver: () => sms.sendDocumentText(p.destination, message.text, { leadId: p.leadId, actor: auth.email }) });
+        await delivery.sendText({ ...options, deliver: () => sms.sendDocumentText(p.destination, message.text, { leadId: p.leadId, actor: auth.email, agent: auth.apiKeyLabel }) });
       if (!result.delivered) stop(502, "No se confirmó el envío. El enlace quedó desactivado. Revisa el historial antes de volver a solicitarlo.");
       await approvals.markSent(link.id);
       const opened = await change(claimed, { $set: { linkId: link.id, sentAt: now(), status: "open" } });
       if (!opened) stale();
-      await audit(opened, "Solicitud de pago enviada", paymentTitle(p) + " · " + p.channel + " · Autorizó " + auth.email);
+      const source = auth.apiKeyId ? "Aprobación reportada por " + auth.apiKeyLabel + " · " : "Autorizó ";
+      await audit(opened, "Solicitud de pago enviada", paymentTitle(p) + " · " + p.channel + " · " + source + auth.email);
       return view(opened);
     } catch (e) {
       await change(claimed, release("failed"));
@@ -280,19 +311,29 @@ export function registerCardPayments(app, {
         total: asCents(s.totalAmount), collected: asCents(s.depositAmount), email: s.email, phone: documentTextPhone(s.phone) },
         requests: [...list, ...paid].map(p => ({ ...view(p), outdated: p.status !== "paid" && !versionMatches(p, s) })) };
     }));
-    app.post(path, staff(async ({ leadId, body, auth }) => ({
-      draft: await draft(leadId, body, auth.apiKeyLabel || auth.email), sent: false,
-      message: "Borrador guardado. Una persona debe abrir Cobrar con tarjeta en la ficha y autorizar el envío.",
-    })));
+    app.post(path, staff(({ leadId, body, auth }) => draft(leadId, body, auth)));
   }
+  app.post(root + "/v1" + base + "/:id/send", staff(async ({ req, leadId, auth, body }) => {
+    if (auth.via !== "api_key" || !auth.apiKeyId || !req.is("application/json"))
+      stop(403, "Usa la clave del asistente que preparó este cobro y envía JSON.");
+    const p = await payments.findOne({ _id: req.params.id, leadId }).lean();
+    if (!p) stop(404, "No se encontró la solicitud.");
+    if (p.draftKeyId !== auth.apiKeyId) stop(403, "Usa la misma clave que preparó el cobro.");
+    if (p.status !== "draft" || p.expiresAt <= now()) stale();
+    checkConfirmation(p, body);
+    const token = body.confirm.previewToken;
+    if (typeof token !== "string" || digest(token) !== p.previewHash ||
+        Object.keys(body.confirm).some(k => k !== "previewToken" && !Object.hasOwn(confirmation(p), k)))
+      stop(428, "Necesitas la vista previa original de este cobro.");
+    const request = await approve(p, auth);
+    return { sent: true, delivered: true, request };
+  }));
   app.post(root + base + "/:id/:action", staff(async ({ req, leadId, auth, body }) => {
     const p = await payments.findOne({ _id: req.params.id, leadId }).lean();
     if (!p) stop(404, "No se encontró la solicitud.");
     if (req.params.action === "cancel") return cancel(p, auth.email);
-    if (req.params.action !== "approve" || !body.confirm || body.confirm.id !== p._id ||
-      !["cents","kind","channel","destination","collected","total","documentType"].every(k => body.confirm[k] === p[k])) stale();
-    const verified = typeof body.password === "string" && await verifyPassword(req, auth.email, body.password);
-    if (!verified || verified.blocked) stop(403, "Comprueba tu contraseña del CRM o espera si hay demasiados intentos.");
+    if (req.params.action !== "approve") stale();
+    checkConfirmation(p, body);
     return approve(p, auth);
   }, true));
 

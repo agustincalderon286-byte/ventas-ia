@@ -74,8 +74,7 @@
       <p>${p.channel === "email" ? "Se adjuntará el PDF y un enlace al documento." : "Se enviará un enlace al documento por SMS."}
       ${p.documentType === "estimate" ? "El cliente deberá aprobar el estimado antes de pagar." : "El cliente podrá pagar con tarjeta en Stripe."} El enlace de pago dura hasta 7 días.</p>
       <details><summary>Descripción del trabajo</summary><p>${esc(data.document.description)}</p></details>
-      ${data.configured && data.live ? `<label>Tu contraseña del CRM<input type="password" autocomplete="current-password" data-password></label>
-      <button class="pay-main" data-approve="${esc(p.id)}">Autorizar y enviar por ${p.channel === "sms" ? "SMS" : "correo"}</button>` :
+      ${data.configured && data.live ? `<button class="pay-main" data-approve="${esc(p.id)}">Sí, autorizar y enviar por ${p.channel === "sms" ? "SMS" : "correo"}</button>` :
       '<p class="pay-alert">Borrador guardado. Los envíos requieren Stripe activo.</p>'}
       <button class="pay-link" data-back>Volver sin enviar</button></section>`;
     panel.scrollTop = 0;
@@ -117,12 +116,8 @@
       });
     }
     if (a.approve && p) {
-      const input = content.querySelector("[data-password]");
-      if (!input?.value) return feedback("Escribe tu contraseña para autorizar el envío.", true);
-      const password = input.value;
-      input.value = "";
       return run(async () => {
-        await post("/" + p.id + "/approve", { password, confirm: p });
+        await post("/" + p.id + "/approve", { approved: true, confirm: p });
         content.innerHTML = "<h2>Solicitud enviada</h2><p>" + channel(p) + " · " + esc(p.destination) +
           "</p><p>" + kind(p) + " · " + money(p.cents) + '</p><button data-reload>Ver estado</button>';
         if (!state.leadFormDirty && state.selectedLeadId === id) void loadLeadDetail(id).catch(() => {});

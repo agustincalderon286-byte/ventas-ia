@@ -556,6 +556,8 @@ export function registerMetalworksCrmApiRoutes(app, dependencies) {
         leadSms: `${V1}/leads/{leadId}/sms`,
         materialCatalog: `${V1}/internal-costs/catalog`,
         jobCosts: `${V1}/internal-costs/jobs/{leadId}`,
+        cardPayments: `${V1}/leads/{leadId}/card-payments`,
+        sendCardPayment: `${V1}/leads/{leadId}/card-payments/{requestId}/send`,
         leadMedia: `${V1}/leads/{leadId}/media`,
       },
     });
