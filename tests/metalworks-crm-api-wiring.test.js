@@ -310,8 +310,8 @@ test("inbox uses real assistant authentication and Mongoose projections without 
     assert.equal((await inbox(q)).statusCode, 422);
   }
   const me = await inbox({}, 0, "me");
-  assert.equal(new Set(me.body.endpoints.assistantOperations).size,46);
-  for (const name of ["GET /reviews","GET /referrals","POST /mail/import","POST /leads/:leadId/reviews/request"])
+  assert.equal(new Set(me.body.endpoints.assistantOperations).size,53);
+  for (const name of ["GET /stories","GET /acquisition","POST /leads/:leadId/stories/publish","POST /stories/:id/unpublish","GET /reviews","GET /referrals","POST /mail/import","POST /leads/:leadId/reviews/request"])
     assert.ok(me.body.endpoints.assistantOperations.includes(name));
   assert.equal(me.body.endpoints.inbox, "/api/metalworks-crm/v1/inbox");
   const id = new mongoose.Types.ObjectId(), now = new Date(Date.now() - 600000);

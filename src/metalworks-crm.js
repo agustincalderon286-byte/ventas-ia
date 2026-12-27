@@ -1,3 +1,4 @@
+import { registerProjectJournal, acquisition } from "./metalworks-crm/project-journal.js";
 import { registerCustomerGrowth, referral } from "./metalworks-crm/customer-growth.js";
 import { createAssistantActions } from "./metalworks-crm/assistant-actions.js";
 import { fieldTools, streetOf } from "./metalworks-crm/field-map.js";
@@ -7719,6 +7720,9 @@ function cleanLead(doc = null, { includeConversation = false } = {}) {
     pagePath: doc.pagePath || "",
     pageUrl: doc.pageUrl || "",
     referrer: doc.referrer || "",
+    discovery: doc.discovery,
+    entryChannel: doc.entryChannel,
+    entryPath: doc.entryPath,
     referral: referral(doc.referral),
     sourceType: doc.sourceType || "website_form",
     sourceGroup: getLeadSourceGroup(doc),
@@ -9124,6 +9128,9 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     // When the customer pressed "Approve Estimate" in the estimate email.
     estimateApprovedAt: Date,
     soldAt: Date,
+    discovery: String,
+    entryChannel: String,
+    entryPath: String,
     referral: String,
     sourceType: { type: String, default: "website_form", index: true },
     sourceExternalId: { type: String, index: true },
@@ -14343,6 +14350,9 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     respondError,
   });
 
+  registerProjectJournal(app, {
+    actions: assistantActions, mongoose, leads: MetalworksLead, assets: MetalworksLeadAsset, appendActivity,
+  });
   registerCustomerGrowth(app, {
     actions: assistantActions, mongoose, leads: MetalworksLead, sms: customerSms,
     visible: visibleCustomer, normalizePhone, appendActivity, notify: () => signalCrmChange("mail"),
@@ -14408,6 +14418,7 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
       const pagePath = cleanText(req.body?.pagePath || "", 240);
       const pageUrl = cleanText(req.body?.pageUrl || "", 500);
       const referrer = cleanText(req.body?.referrer || "", 500);
+      const entry = acquisition(req.body);
       const selectedPhotoFileNames = Array.isArray(req.body?.selectedPhotos)
         ? req.body.selectedPhotos.map((item) => cleanText(item, 120)).filter(Boolean).slice(0, 20)
         : [];
@@ -14520,6 +14531,10 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
           photoFileNames,
           status: "new",
           sourceType: "website_form",
+          discovery: ["maps","google","google_ai","chatgpt","other_ai","referral","other"].includes(req.body?.discovery)
+            ? req.body.discovery : undefined,
+          entryChannel: entry.channel,
+          entryPath: entry.path,
           referral: referral(req.body?.referral),
           pageTitle,
           pagePath,

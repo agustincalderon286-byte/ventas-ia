@@ -337,3 +337,69 @@ test("approved selected email creates or attaches once without sending or granti
   assert.equal(referral("qr"),"qr");
   assert.equal(referral("untrusted"),"");
 });
+
+import {registerProjectJournal,acquisition} from "../src/metalworks-crm/project-journal.js";
+test("session attribution distinguishes AI, search, campaign and unknown without retaining URLs",()=>{
+  for(const [host,channel] of [["chatgpt.com","chatgpt"],["www.google.com","google_search"],["gemini.google.com","gemini"],
+    ["www.perplexity.ai","perplexity"],["copilot.microsoft.com","copilot"],["fakechatgpt.com","referral"],["","direct_or_unknown"]]){
+    assert.deepEqual(acquisition({entry:{host,path:"/handrails-chicago.html"}}),{channel,path:"/handrails-chicago.html"});
+  }
+  assert.equal(acquisition({entry:{source:"chatgpt.com",medium:"cpc"}}).channel,"paid_or_campaign");
+  assert.equal(acquisition({entry:{path:"/?name=private",source:"chatgpt.com"}}).path,"unknown");
+  assert.equal(acquisition({tracking:{gclid:"old"},entry:{host:"www.google.com"}}).channel,"google_search");
+  assert.equal(acquisition({tracking:{referrer:"https://chatgpt.com/"}}).channel,"chatgpt");
+});
+test("public project requires completed sale, permissions, same image bytes and explicit yes, then retracts all copies",async()=>{
+  const {app,shared,call,prepare,lead}=setup();
+  const {default:sharp}=await import("sharp");
+  const fakePhoto=color=>sharp({create:{width:6,height:6,channels:3,background:color}}).withMetadata().jpeg().toBuffer();
+  let fileData=await fakePhoto("red"), row;
+  const routes={}, get=app.get;
+  app.get=(path,handler)=>{routes[path]=handler;get(path,handler)};
+  function found(filter){
+    const v=row && Object.keys(filter).every(k=>row[k]===filter[k]) ? row:null;
+    return {...lean(v),select(){return v}};
+  }
+  const store={findOne:found,find:()=>lean(row?.state==="published"?[row]:[]),create:async v=>(row={...v,_id:id}),
+    updateOne:async(q,op)=>{Object.assign(row,op.$set);delete row.images;return {modifiedCount:1}}};
+  registerProjectJournal(app,{...shared,store,assets:{findOne:({leadId:l,_id:a})=>({select:async()=>
+    l===leadId && a===assetId?{fileData,mimeType:"image/jpeg"}:null})}});
+  async function request(path,params={}) {
+    const res={set(){return this;},type(){return this;},status(n){this.code=n;return this;},sendStatus:n=>n,json:v=>v,send:v=>v};
+    return routes[path]({params,query:{}},res);
+  }
+  const path="/leads/:leadId/stories/publish";
+  const input={completed:true,permissionConfirmed:true,privacyChecked:true,area:"south",service:"gates",language:"en",
+    title:"Restoring an iron gate",problem:"The gate was dragging.",work:"The hinge was realigned and welded.",result:"The gate swings freely.",
+    photos:[{assetId,alt:"Gate hinge after repair"}]};
+  const inspect=body=>call(path+"/preview",body);
+  assert.equal((await inspect(input)).code,409);
+  lead.status="won";
+  for(const change of [{permissionConfirmed:false},{privacyChecked:false},{area:"Home address"},{title:"Contact 312-555-0198"},
+    {title:"Contact test@example.com"},{title:"<script>alert(1)</script>"}])assert.ok((await inspect({...input,...change})).code>=400);
+  assert.equal((await inspect({...input,photos:[{assetId:id,alt:"Another asset"}]})).code,404);
+  const yes=await prepare(path,input);
+  assert.equal(row,undefined);
+  assert.equal((await call(path,input)).code,428);
+  fileData=await fakePhoto("green");
+  assert.equal((await call(path,yes)).code,409);
+  const current=await prepare(path,input);
+  const edited=structuredClone(current);edited.confirm.input.title="Different work";
+  assert.equal((await call(path,edited)).code,409);
+  assert.equal((await call(path,current)).code,201);
+  assert.equal((await call(path,current)).code,409);
+  const params={slug:row.slug,index:"0"};
+  const html=await request("/work/:slug",params);
+  assert.match(html,/Restoring an iron gate/);
+  const feed=await request("/work/feed.json");
+  assert.equal(feed.stories.length,1);
+  for(const secret of [assetId,leadId,lead.fullName,lead.email,"key1","fileData","permissionConfirmed"]){
+    assert.ok(!(html+JSON.stringify(feed)).includes(secret));
+  }
+  assert.equal((await sharp(await request("/work/:slug/photos/:index.jpg",params)).metadata()).exif,undefined);
+  const remove="/stories/:id/unpublish";
+  assert.equal((await call(remove,await prepare(remove))).body.published,false);
+  assert.equal(await request("/work/:slug",params),404);
+  assert.equal(await request("/work/:slug/photos/:index.jpg",params),404);
+  assert.deepEqual(await request("/work/feed.json"),{stories:[]});
+});
