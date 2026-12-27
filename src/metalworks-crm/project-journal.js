@@ -71,12 +71,26 @@ export function publicStory(row) {
     photos:row.photos.map(({alt},i)=>({alt,url:journal+slug+"/photos/"+i+".jpg"})),url:journal+slug};
 }
 const esc = v=>String(v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
-function layout({title,path,body,lang="en",description,structured=""}){
+const logo = web + "/assets/logo.png";
+function layout({title,path,body,lang="en",description,structured="",photo}){
+  const image = photo || {url:logo,alt:"Chicago Metal Works & Fencing"};
   return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)} | Chicago Metal Works &amp; Fencing</title>
 <meta name="description" content="${esc(description)}">
 <link rel="canonical" href="${esc(journal+path)}">
+<meta property="og:site_name" content="Chicago Metal Works &amp; Fencing">
+<meta property="og:type" content="${structured?"article":"website"}">
+<meta property="og:url" content="${esc(journal+path)}">
+<meta property="og:title" content="${esc(title)}">
+<meta property="og:description" content="${esc(description)}">
+<meta property="og:image" content="${esc(image.url)}">
+<meta property="og:image:alt" content="${esc(image.alt)}">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="${esc(title)}">
+<meta name="twitter:description" content="${esc(description)}">
+<meta name="twitter:image" content="${esc(image.url)}">
+<meta name="twitter:image:alt" content="${esc(image.alt)}">
 <style>
 *{box-sizing:border-box}body{margin:0;color:#142738;background:#f4f5f5;font:17px/1.62 system-ui,sans-serif}
 header{background:#12293c;border-top:5px solid #ffb351;padding:18px;color:white}header a{color:white;font-weight:750;text-decoration:none}
@@ -86,8 +100,9 @@ h2{line-height:1.2;letter-spacing:-.02em;margin-bottom:.4em}small,figcaption{col
 article{border-top:1px solid #cfd7dc;padding:26px 0}article h2{margin-top:.3em}a{color:#813817;text-underline-offset:4px}
 figure{margin:24px 0}img{width:100%;max-height:660px;object-fit:contain;background:#f4f5f5}
 a.cta{display:inline-block;padding:12px 18px;border-radius:7px;background:#ffba59;color:#172736;text-decoration:none;font-weight:700}
-footer{margin-top:32px;padding-top:20px;border-top:1px solid #ddd}main{overflow-wrap:anywhere}</style>
-${structured}</head><body><header><nav><a href="${web}/">Chicago Metal Works &amp; Fencing</a></nav></header>
+footer{margin-top:32px;padding-top:20px;border-top:1px solid #ddd}main{overflow-wrap:anywhere}
+header img{display:block;width:156px;height:auto;border-radius:6px}</style>
+${structured}</head><body><header><nav><a href="${web}/"><img src="${logo}" width="1019" height="557" alt="Chicago Metal Works &amp; Fencing"></a></nav></header>
 <main>${body}<footer><a href="${web}/#get-quote" class="cta">${lang==="es"?"Pedir un estimado":"Request a free estimate"}</a>
  &nbsp; <a href="tel:+17083406162">708-340-6162</a></footer></main></body></html>`;
 }
@@ -97,7 +112,7 @@ function page(row) {
   const structured={"@context":"https://schema.org","@type":"Article",headline:s.title,description:s.result,
     inLanguage:s.language,mainEntityOfPage:s.url,datePublished:s.publishedAt,image:s.photos.map(p=>p.url),
     author:{"@type":"Organization",name:"Chicago Metal Works & Fencing",url:web+"/"}};
-  return layout({title:s.title,lang:s.language,path:s.slug,description:s.result,
+  return layout({title:s.title,lang:s.language,path:s.slug,description:s.result,photo:s.photos[0],
     structured:'<script type="application/ld+json">'+JSON.stringify(structured).replaceAll("<","\\u003c")+'</script>',
     body:`<a href="${journal}">${es?"Todos los trabajos":"Project journal"}</a> · ${esc(s.area)}
     <h1>${esc(s.title)}</h1><small>${new Date(s.publishedAt).toISOString().slice(0,10)}</small>
@@ -110,7 +125,7 @@ function publicPages(app,store) {
   const serve = handler => async(req,res)=>{
     res.set("Cache-Control","no-store");
     res.set("Referrer-Policy","strict-origin-when-cross-origin");
-    res.set("Content-Security-Policy","default-src 'none'; img-src 'self' "+METALWORKS_CRM_ORIGIN+"; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'");
+    res.set("Content-Security-Policy","default-src 'none'; img-src 'self' "+METALWORKS_CRM_ORIGIN+" "+logo+"; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'");
     try{return await handler(req,res)}catch{return res.status(503).send("Temporarily unavailable")}
   };
   // This process also serves a separate site. Its robots and sitemap must stay intact.

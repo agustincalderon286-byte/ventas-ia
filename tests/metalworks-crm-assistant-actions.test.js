@@ -393,6 +393,11 @@ test("public project requires completed sale, permissions, same image bytes and 
   assert.match(html,/Restoring an iron gate/);
   const feed=await request("/work/feed.json");
   assert.equal(feed.stories.length,1);
+  assert.ok(html.includes('property="og:image" content="'+feed.stories[0].photos[0].url+'"'));
+  assert.ok(html.includes('property="og:url" content="'+feed.stories[0].url+'"'));
+  assert.match(html,/name="twitter:title" content="Restoring an iron gate"/);
+  assert.match(html,/property="og:description" content="The gate swings freely\."/);
+  assert.match(html,/<img src="https:\/\/www\.chicagometalworksandfencing\.com\/assets\/logo.png"/);
   for(const secret of [assetId,leadId,lead.fullName,lead.email,"key1","fileData","permissionConfirmed"]){
     assert.ok(!(html+JSON.stringify(feed)).includes(secret));
   }
