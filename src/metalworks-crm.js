@@ -12892,6 +12892,7 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     }
 
     try {
+      res.set("Permissions-Policy", "camera=(self), microphone=(self), geolocation=(), payment=()");
       await sendMetalworksCrmShell(
         res,
         path.join(privateDir, "metalworks-crm.html"),

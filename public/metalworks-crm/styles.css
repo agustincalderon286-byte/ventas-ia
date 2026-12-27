@@ -4750,3 +4750,22 @@ a.crm-gcal-status[href]:hover {
 .crm-visit-transcript::backdrop { background: #0007; }
 .crm-visit-transcript form { display: flex; justify-content: flex-end; }
 .crm-visit-transcript [data-visit-transcript-text] { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.crm-visit-viewfinder {
+  display: grid;
+  justify-items: center;
+  gap: .65rem;
+  padding: .6rem;
+  background: #151b22;
+  border-radius: 12px;
+}
+.crm-visit-viewfinder[hidden] { display: none; }
+.crm-visit-viewfinder video {
+  display: block;
+  width: 100%;
+  max-height: min(38vh, 320px);
+  object-fit: contain;
+  border-radius: 8px;
+  background: #0b1016;
+}
+.crm-visit-viewfinder button { min-height: 44px; width: 100%; }

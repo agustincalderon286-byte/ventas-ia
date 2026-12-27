@@ -12,7 +12,7 @@
     <link rel="manifest" href="/metalworks-crm/crm.webmanifest" />
     <link rel="icon" href="/metalworks-crm/crm-icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/metalworks-crm/crm-icon-180.png" />
-    <link rel="stylesheet" href="/metalworks-crm/styles.css?v=20261227-visit-capture" />
+    <link rel="stylesheet" href="/metalworks-crm/styles.css?v=20261227-visit-audio-and-photos" />
     <link rel="stylesheet" href="/metalworks-crm/premium.css?v=20261222-candidate-sms" />
     <link rel="stylesheet" href="/metalworks-crm/luna.css?v=20261213-linea2" />
     <link rel="stylesheet" href="/metalworks-crm/desktop.css?v=20261215-field3" />
@@ -371,9 +371,15 @@
                     <button type="button" class="crm-secondary-button" data-visit-picker="video">
                       <span aria-hidden="true">🎥</span> Grabar video
                     </button>
-                    <button type="button" class="crm-primary-button" data-visit-record>
+                    <button type="button" class="crm-secondary-button" data-visit-record>
                       <span aria-hidden="true">🎙</span> <span data-visit-mic-label>Grabar audio</span>
                     </button>
+                    <button type="button" class="crm-primary-button" data-visit-record-and-photo>Audio y fotos</button>
+                  </div>
+                  <div class="crm-visit-viewfinder" data-visit-viewfinder hidden>
+                    <video autoplay muted playsinline aria-label="Vista previa de la cámara"></video>
+                    <button class="crm-primary-button" type="button" data-visit-shutter disabled>Tomar foto mientras grabo</button>
+                    <button class="crm-secondary-button" type="button" data-visit-resume-camera hidden>Activar vista de cámara</button>
                   </div>
                   <p class="crm-field-hint">Pide permiso antes de grabar. El audio queda en la ficha privada. Puedes solicitar su transcripción después.</p>
                   <input type="file" accept="image/*" capture="environment" data-visit-file="photo" hidden>
@@ -382,6 +388,7 @@
                   <input type="file" accept="image/*,video/*,audio/*" multiple data-visit-file="files" data-crm-photo-upload-input hidden>
                   <p class="crm-form-result" data-visit-feedback role="status"></p>
                   <a class="crm-secondary-button" data-visit-audio-rescue hidden>Descargar el audio pendiente</a>
+                  <a class="crm-secondary-button" data-visit-photo-rescue hidden>Descargar la foto pendiente</a>
                   <div class="crm-photo-actions">
                     <p class="crm-form-result crm-photo-upload-feedback" data-crm-photo-upload-feedback role="status"></p>
                     <button type="button" class="crm-card-action" data-retry-media hidden>Reintentar pendientes</button>
@@ -1157,7 +1164,7 @@ Customer: 60632..."
     <script defer src="/metalworks-crm/webauthn.js"></script>
     <script defer src="/metalworks-crm/access.js?v=20261214-1"></script>
     <script src="/metalworks-crm/mobile-tools.js?v=20261227-visit-capture"></script>
-    <script src="/metalworks-crm/visit-capture.js?v=1"></script>
+    <script src="/metalworks-crm/visit-capture.js?v=2"></script>
     <script src="/metalworks-crm/app.js?v=20261227-visit-capture-opt-in"></script>
     <script src="/metalworks-crm/api-keys.js?v=20261210.2"></script>
   </body>

@@ -14,6 +14,7 @@ class FakeRecorder extends EventTarget {
   constructor(stream, { mimeType }) {
     super();
     this.mimeType = mimeType;
+    this.stream = stream;
     this.state = "inactive";
     FakeRecorder.instances.push(this);
   }
@@ -48,6 +49,93 @@ test("switching leads saves the recording to the lead where the microphone start
   assert.deepEqual(states, ["opening", "recording", "saving", "idle"]);
   assert.equal(stopped, 1);
   assert.equal(recorder.busy(), false);
+});
+
+class FakeStream {
+  constructor(tracks) { this.tracks = tracks; }
+  getTracks() { return this.tracks; }
+  getAudioTracks() { return this.tracks.filter(track => track.kind === "audio"); }
+  getVideoTracks() { return this.tracks.filter(track => track.kind === "video"); }
+}
+
+function fakeTrack(kind) {
+  const track = new EventTarget();
+  Object.assign(track, {
+    kind, readyState: "live", muted: false,
+    stop: () => { track.readyState = "ended"; },
+  });
+  return track;
+}
+
+test("the combined mode opens both devices once and saves several stills while the microphone keeps recording", async () => {
+  const audio = fakeTrack("audio");
+  const camera = fakeTrack("video");
+  const requests = [];
+  const states = [];
+  const saved = [];
+  const recorder = createVisitAudioRecorder({
+    mediaDevices: { getUserMedia: async options => {
+      requests.push(options);
+      return new FakeStream([audio, camera]);
+    } },
+    Recorder: FakeRecorder, Stream: FakeStream,
+    onState: state => states.push(state), onError: error => assert.fail(error),
+    onPhoto: async (leadId, file) => saved.push({ leadId, file, kind: "photo" }),
+    onSave: async (leadId, file) => saved.push({ leadId, file: file.name, kind: "audio" }),
+  });
+  recorder.selectLead("lead-a");
+  await recorder.start({ withCamera: true });
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].audio, true);
+  assert.equal(requests[0].video.facingMode.ideal, "environment");
+  assert.deepEqual([...FakeRecorder.instances.at(-1).stream.getTracks()], [audio]);
+  assert.deepEqual([...states.at(-1).cameraStream.getTracks()], [camera]);
+
+  await recorder.takePhoto(async () => "first.jpg");
+  await recorder.takePhoto(async () => "second.jpg");
+  assert.equal(requests.length, 1);
+  assert.equal(FakeRecorder.instances.at(-1).state, "recording");
+  assert.equal(audio.readyState, "live");
+  assert.deepEqual(saved, [
+    { leadId: "lead-a", file: "first.jpg", kind: "photo" },
+    { leadId: "lead-a", file: "second.jpg", kind: "photo" },
+  ]);
+
+  let encode;
+  const encoding = recorder.takePhoto(() => new Promise(resolve => { encode = resolve; }));
+  recorder.selectLead("lead-b");
+  encode("third.jpg");
+  await encoding;
+  assert.equal(saved.find(row => row.file === "third.jpg")?.leadId, "lead-a");
+  assert.equal(saved.find(row => row.kind === "audio")?.leadId, "lead-a");
+  assert.equal(audio.readyState, "ended");
+  assert.equal(camera.readyState, "ended");
+});
+
+test("a lost camera or a photo error does not stop a recording", async () => {
+  const audio = fakeTrack("audio");
+  const camera = fakeTrack("video");
+  const states = [];
+  const errors = [];
+  const recorder = createVisitAudioRecorder({
+    mediaDevices: { getUserMedia: async () => new FakeStream([audio, camera]) },
+    Recorder: FakeRecorder, Stream: FakeStream,
+    onState: state => states.push(state), onError: error => errors.push(error),
+    onPhoto: async () => { throw new Error("storage offline"); },
+    onSave: async () => {},
+  });
+  recorder.selectLead("lead-a");
+  await recorder.start({ withCamera: true });
+  await assert.rejects(recorder.takePhoto(async () => "first.jpg"), /storage offline/);
+  assert.equal(FakeRecorder.instances.at(-1).state, "recording");
+  camera.readyState = "ended";
+  camera.dispatchEvent(new Event("ended"));
+  assert.equal(states.at(-1).status, "recording");
+  assert.equal(states.at(-1).cameraStream, null);
+  assert.equal(errors.length, 1);
+  assert.equal(audio.readyState, "live");
+  await assert.rejects(recorder.takePhoto(async () => "second.jpg"), /cámara/);
+  recorder.stop();
 });
 
 test("a permission grant that arrives after switching leads cannot start a recording", async () => {

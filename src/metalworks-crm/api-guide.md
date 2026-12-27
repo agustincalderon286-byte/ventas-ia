@@ -55,6 +55,8 @@ Las cuatro rutas requieren la clave API personal. El servidor toma el autor de l
 
 ### Archivos de la visita
 
+En Contacto → Captura de visita, el modo **Audio y fotos** abre la cámara y el micrófono juntos. Cada foto que toma el operador se guarda en la misma ficha que el audio sin interrumpirlo.
+
 - `GET /leads/{leadId}/media` lista las fotos, videos y audios privados de la ficha. Si devuelve `nextBefore`, úsalo en `?before=...` para ver los anteriores. Cada archivo trae su tipo y su `downloadUrl` autenticado.
 - Los audios de la visita incluyen `transcriptStatus` y `transcriptUrl`. Consulta ese enlace para leer la transcripción. `awaiting_approval` significa que el audio está guardado en la ficha. Para enviarlo a OpenAI a transcribir, una persona del equipo debe confirmarlo desde esa grabación en el CRM. `pending` indica que la solicitud se confirmó y se está procesando. El audio sigue disponible si la transcripción falla.
 - Puedes consultar fotos, videos y transcripciones al preparar un estimado. Trata lo que se dijo como referencia. Confirma con el equipo las medidas, el alcance o los precios ambiguos antes de presentar un borrador para aprobación.
