@@ -68,8 +68,8 @@ export function normalizeEstimateOptions(input) {
     const items = option.items.map((item, itemIndex) => {
       const itemLabel = `la partida ${itemIndex + 1} de ${label}`;
       const itemDescription = field(item?.description, 1600, `la descripción de ${itemLabel}`, true);
-      const quantity = clean(item.quantity);
-      const price = clean(item.unitPrice);
+      const quantity = Number.isFinite(item.quantity) ? String(item.quantity) : clean(item.quantity);
+      const price = Number.isFinite(item.unitPrice) ? String(item.unitPrice) : clean(item.unitPrice);
       if (!/^\d{1,5}(?:\.\d{1,3})?$/.test(quantity) || Number(quantity) <= 0 ||
           !/^\d{1,7}(?:\.\d{1,2})?$/.test(price)) {
         fail(400, `Revisa la cantidad y el precio de ${itemLabel}.`);
@@ -175,7 +175,7 @@ ${options}</main></body></html>`;
 }
 
 export function registerMetalworksEstimateOptions(app, {
-  mongoose, leads, getAuth, requireAuth, privateDir, buildSnapshot, delivery, sendSms, smsStatus,
+  actions, mongoose, leads, getAuth, requireAuth, privateDir, buildSnapshot, delivery, sendSms, smsStatus,
   appendActivity, notifyTeam, now = () => new Date(), createPdf = buildChicagoDocumentPdf, model = null,
 }) {
   const proposals = model || defineModel(mongoose);
@@ -225,16 +225,17 @@ export function registerMetalworksEstimateOptions(app, {
     return res.sendFile(path.join(privateDir, "metalworks-estimate-options.html"), { cacheControl: false });
   });
 
-  app.get(api, route(async (_req, res, lead) => {
+  const listProposals = route(async (_req, res, lead) => {
     const base = buildSnapshot(lead);
     const records = await proposals.find({ leadId: lead._id }).sort({ updatedAt: -1 }).limit(30).lean();
     res.json({
       customer: { name: base.fullName, email: base.email, phone: base.phone, address: base.jobAddress, scope: base.description },
       proposals: records.map(staffRecord),
     });
-  }));
+  });
+  app.get(api, listProposals);
 
-  app.post(api, route(async (req, res, lead) => {
+  const saveProposal = route(async (req, res, lead) => {
     const draft = normalizeEstimateOptions(req.body);
     const issueAt = now();
     const revision = randomUUID();
@@ -253,7 +254,8 @@ export function registerMetalworksEstimateOptions(app, {
     record.documents = estimateSnapshots(record._id, base, draft);
     await record.save();
     return res.status(201).json(staffRecord(record));
-  }));
+  });
+  app.post(api, saveProposal);
 
   async function pdf(res, record, index) {
     const doc = /^\d+$/.test(index) ? record.documents[Number(index)] : null;
@@ -263,11 +265,12 @@ export function registerMetalworksEstimateOptions(app, {
     return res.type("application/pdf").send(Buffer.from(bytes));
   }
 
-  app.get(api + "/:id/pdf/:index", route(async (req, res, lead) => {
+  const readPdf = route(async (req, res, lead) => {
     const record = await findOwned(lead, req.params.id);
     if (req.query.revision !== record.revision) fail(409, "Actualiza la vista previa de la propuesta.");
     return pdf(res, record, req.params.index);
-  }));
+  });
+  app.get(api + "/:id/pdf/:index", readPdf);
 
   app.get(api + "/:id/preview", route(async (req, res, lead) => {
     const record = await findOwned(lead, req.params.id);
@@ -277,7 +280,7 @@ export function registerMetalworksEstimateOptions(app, {
     res.type("html").send(candidatePage(record, "", statusOf(record), staffPath));
   }));
 
-  app.post(api + "/:id/send", route(async (req, res, lead, auth) => {
+  const deliverProposal = route(async (req, res, lead, auth) => {
     let record = await findOwned(lead, req.params.id);
     if (record.revision !== req.body?.revision || record.chosenAt) fail(409, "La propuesta cambió. Vuelve a abrirla.");
     if (lead.estimateApprovedAt) fail(409, "Este proyecto ya tiene un estimado aprobado.");
@@ -291,6 +294,8 @@ export function registerMetalworksEstimateOptions(app, {
     const phone = documentTextPhone(s.phone);
     const canText = phone && (await smsStatus(phone)).canText;
     if (!emailOk && !canText) fail(400, "Agrega un correo válido o confirma que el cliente puede recibir textos.");
+    if (auth.apiKeyId && (record.deliveredAt || req.body.email !== (emailOk ? s.email : "") ||
+        req.body.sms !== (canText ? phone : ""))) fail(409, "Revisa la entrega o el destinatario antes de enviar.");
     if (!record.publishedAt) {
       await proposals.updateOne({ _id: record._id, publishedAt: null, revision: record.revision },
         { $set: { token: randomBytes(32).toString("base64url"), publishedAt: now() } });
@@ -314,7 +319,7 @@ export function registerMetalworksEstimateOptions(app, {
       }) : null,
       canText ? delivery.sendText({ leadId: lead._id, snapshot: s, deliveryKey,
         deliver: () => sendSms(phone, `Chicago Metal Works & Fencing: review your estimate options and accept the option you prefer: ${url}`,
-          { leadId: lead._id, actor: auth.email }),
+          { leadId: lead._id, actor: auth.email, agent: auth.apiKeyLabel }),
       }) : null,
     ]);
     const [email, text] = results.map((result) => {
@@ -331,8 +336,49 @@ export function registerMetalworksEstimateOptions(app, {
       }
       record.deliveredAt ||= deliveredAt;
     }
+    if (auth.apiKeyId) {
+      return res.json({ proposal: staffRecord(record), delivered: !!(email?.delivered || text?.delivered),
+        channels: { email: !!email?.delivered, sms: !!text?.delivered } });
+    }
     res.json({ proposal: staffRecord(record), email, text });
-  }));
+  });
+  app.post(api + "/:id/send", deliverProposal);
+
+  const optionsPath = "/leads/:leadId/estimate-options";
+  actions?.read(optionsPath, listProposals);
+  actions?.read(optionsPath + "/:id/pdf/:index", readPdf);
+  async function customer(leadId) {
+    if (!objectId.test(leadId)) fail(400, "Ficha inválida.");
+    const lead = await leads.findById(leadId).lean();
+    if (!lead) fail(404, "No encontré el cliente.");
+    if (lead.estimateApprovedAt) fail(409, "Ya hay una propuesta aprobada.");
+    return lead;
+  }
+  actions?.post(optionsPath, async ({ leadId }, input) => {
+    const lead = await customer(leadId);
+    if (input.id) {
+      const prior = await findOwned(lead, input.id);
+      if (prior.revision !== input.revision || prior.publishedAt) fail(409, "La propuesta ya cambió o se envió.");
+    }
+    return { action: "Guardar borrador sin enviar", customer: buildSnapshot(lead), draft: normalizeEstimateOptions(input) };
+  }, saveProposal);
+  actions?.post(optionsPath + "/:id/send", async ({ leadId, id }, input) => {
+    const lead = await customer(leadId);
+    const record = await findOwned(lead, id);
+    if (record.revision !== input.revision || record.deliveredAt || statusOf(record) !== "open")
+      fail(409, "Revisa la versión, vigencia y envío de esta propuesta.");
+    const s = record.documents[0], current = buildSnapshot(lead);
+    if (["email","phone","fullName","jobAddress"].some(k => current[k] !== s[k])) fail(409, "Actualiza el borrador.");
+    const phone = documentTextPhone(s.phone);
+    const email = emailPattern.test(s.email || "") ? s.email : "";
+    const sms = phone && (await smsStatus(phone)).canText ? phone : "";
+    if (!email && !sms) fail(409, "Sin destinatario disponible.");
+    return { action: "Enviar opciones por los canales indicados", customer: s.fullName, address: s.jobAddress,
+      email, sms, proposal: staffRecord(record) };
+  }, (req, res, auth, data) => {
+    req.body = { revision: data.proposal.revision, email: data.email, sms: data.sms };
+    return deliverProposal(req, res);
+  });
 
   async function publicRecord(token) {
     if (!tokenPattern.test(token || "")) return null;

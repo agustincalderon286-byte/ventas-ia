@@ -94,7 +94,7 @@ ${campaignAllowsMore
 }
 
 export function registerMetalworksCustomerSms(app, {
-  mongoose, leads, requireAuth, validate, findOpenLead, findApplicant, env = process.env, fetchImpl = fetch,
+  actions, mongoose, leads, requireAuth, validate, findOpenLead, findApplicant, env = process.env, fetchImpl = fetch,
   assets = null, appendActivity = null, staffName = () => "", notifyTeam = null, onIncoming = null, notifyQuietMs = 90000,
 }) {
   // A customer who sends several texts or photos in a row produces one alert, not five.
@@ -367,7 +367,7 @@ export function registerMetalworksCustomerSms(app, {
   const sendToLead = (req, res) => sendThread(req, res, { resolvePhone: leadPhone });
 
   if (findApplicant) {
-    app.post("/api/metalworks-crm/applicants/:applicantId/customer-sms", async (req, res) => {
+    const sendApplicant = async (req, res) => {
       try {
         await sendThread(req, res, {
           applicant: true,
@@ -393,6 +393,22 @@ export function registerMetalworksCustomerSms(app, {
         console.error("[metalworks-customer-sms] Applicant reply could not be processed", { code: err?.code });
         if (!res.headersSent) error(res, 500, "No se pudo confirmar el envío del texto.", "send_unconfirmed");
       }
+    };
+    app.post("/api/metalworks-crm/applicants/:applicantId/customer-sms", sendApplicant);
+    actions?.post("/applicants/:applicantId/sms", async ({ applicantId }, input) => {
+      if (!mongoose.Types.ObjectId.isValid(applicantId)) actions.reject(400, "Candidato inválido.");
+      const candidate = await findApplicant(applicantId);
+      if (!candidate) actions.reject(404, "No encontré al candidato.");
+      const status = await applicantTextStatus(candidate);
+      if (status.reason) actions.reject(409, "No se puede enviar SMS al candidato. " + status.reason);
+      const message = messageText(input.message);
+      if (typeof input.message !== "string" || !message || message.length > 1450 ||
+          typeof input.requestId !== "string" || !validRequest.test(input.requestId)) actions.reject(400, "Revisa texto y UUID.");
+      return { action: "Responder por SMS al candidato", name: candidate.fullName, recipient: status.recipient,
+        message: brand + ": " + message + "\nReply STOP to opt out." };
+    }, (req, res, auth, data) => {
+      req.body = { message: req.body.message, requestId: req.body.requestId, recipient: data.recipient };
+      return sendApplicant(req, res);
     });
   }
 

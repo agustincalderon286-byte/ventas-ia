@@ -91,7 +91,7 @@ function messageFor(p, url) {
 }
 
 export function registerCardPayments(app, {
-  mongoose, leads, requireAuth, verifyPassword, buildSnapshot, delivery, sms, approvals, appendActivity,
+  mongoose, leads, requireAuth, verifyPassword, actions, buildSnapshot, delivery, sms, approvals, appendActivity,
   env = process.env, model, client, now = () => new Date(), background = true,
 }) {
   const payments = model || paymentModel(mongoose);
@@ -338,6 +338,19 @@ export function registerCardPayments(app, {
     if (!verified || verified.blocked) stop(403, "Comprueba tu contraseña del CRM o espera si hay demasiados intentos.");
     return approve(p, auth);
   }, true));
+
+  actions?.post(base + "/:id/cancel", async ({ leadId, id }) => {
+    const p = await payments.findOne({ _id: id, leadId }).lean();
+    if (!p) stop(404, "No se encontró la solicitud en esa ficha.");
+    if (!["draft","open","checkout"].includes(p.status)) stale();
+    return { action: p.status === "draft" ? "Descartar el borrador sin enviar" : "Desactivar el enlace pendiente sin reembolsar ni enviar otro mensaje",
+      request: view(p) };
+  }, async (req, res, auth, preview) => {
+    const { leadId, id } = req.params;
+    const p = await payments.findOne({ _id: id, leadId, status: preview.request.status }).lean();
+    if (!p) stale();
+    return res.json({ request: await cancel(p, auth.apiKeyLabel + " · " + auth.email), sent: false });
+  });
 
   const safeHeaders = { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex" };
   const resultPage = (res, message) => res.set(safeHeaders).type("html").send(

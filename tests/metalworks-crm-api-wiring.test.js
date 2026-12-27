@@ -73,6 +73,15 @@ test("the CRM registers the API and keeps keys away from the screen routes", asy
     ["post", "/api/metalworks-crm/v1/leads/:leadId/document/send"],
     ["get", "/api/metalworks-crm/v1/agenda"],
     ["get", "/api/metalworks-crm/v1/inbox"],
+    ...["/job-map","/leads/:leadId/calls/:callId/audio","/pasamanos/campos","/pasamanos/fichas",
+      "/pasamanos/fichas/:fichaId","/pasamanos/fichas/:fichaId/plano.pdf","/pasamanos/fichas/:fichaId/despiece.csv",
+      "/pasamanos/fichas/:fichaId/modelo.json","/leads/:leadId/estimate-options","/leads/:leadId/estimate-options/:id/pdf/:index"]
+      .map(p=>["get","/api/metalworks-crm/v1"+p]),
+    ["post","/api/metalworks-crm/v1/pasamanos/calcular"],
+    ...["/leads/:leadId/card-payments/:id/cancel","/assets/:assetId/request-transcript","/leads/:leadId/estimate-options",
+      "/leads/:leadId/estimate-options/:id/send","/leads/:leadId/live-chat-reply","/leads/:leadId/record",
+      "/leads/:leadId/calls/outbound","/applicants/:applicantId/sms","/campaigns/batches/:id/approve",
+      "/agenda-events","/job-map/lookup","/pasamanos/fichas"].flatMap(p=>["","/preview"].map(end=>["post","/api/metalworks-crm/v1"+p+end])),
     ["get", "/api/metalworks-crm/v1/metrics"],
     ["get", "/api/metalworks-crm/v1/guide"],
     ["get", "/api/metalworks-crm/v1/internal-costs/catalog"],
@@ -197,7 +206,15 @@ async function masterContextApi(t) {
     await route.handler({ originalUrl, headers, query, cookies: {} }, res);
     return res;
   }
-  return { request, authors, inbox };
+  async function operation(path, body, user = 0) {
+    const originalUrl = "/api/metalworks-crm/v1" + path;
+    const route = routes.find(r => r.method === "post" && r.path === originalUrl);
+    const res = fakeResponse();
+    const headers = tokens[user] ? { authorization: "Bearer " + tokens[user] } : {};
+    await route.handler({ method:"POST", originalUrl, headers, is:()=>true, body, cookies:{}, params:{}, query:{} },res);
+    return res;
+  }
+  return { request, authors, inbox, operation, keys };
 }
 
 test("master context requires an API key on all four routes", async (t) => {
@@ -293,6 +310,7 @@ test("inbox uses real assistant authentication and Mongoose projections without 
     assert.equal((await inbox(q)).statusCode, 422);
   }
   const me = await inbox({}, 0, "me");
+  assert.equal(new Set(me.body.endpoints.assistantOperations).size,35);
   assert.equal(me.body.endpoints.inbox, "/api/metalworks-crm/v1/inbox");
   const id = new mongoose.Types.ObjectId(), now = new Date(Date.now() - 600000);
   const lead = { _id:id, fullName:"Example", projectType:"Gate", appointmentAssignedTo:"writer", status:"booked",
@@ -339,4 +357,40 @@ test("inbox uses real assistant authentication and Mongoose projections without 
   assert.equal(first.total,4);
   assert.equal(second.nextOffset,null);
   assert.equal(new Set(first.items.concat(second.items).map(i=>i.id)).size,4);
+});
+
+test("real keys, persisted previews and agenda events enforce revocation and single-use confirmation",async t=>{
+  const {operation,keys}=await masterContextApi(t);
+  const approval=mongoose.models.MetalworksAssistantApproval.collection;
+  const events=mongoose.models.MetalworksAgendaEvent.collection;
+  const rows=new Map(), scheduled=[];
+  const matches=filter=>{
+    const row=rows.get(filter._id);
+    return row && !row.approvedAt && filter.expiresAt.$gt < row.expiresAt &&
+      ["operation","actor","binding","keyId"].every(k=>filter[k]===undefined || filter[k]===row[k]);
+  };
+  t.mock.method(approval,"insertOne",async doc=>{rows.set(doc._id,doc);return {acknowledged:true,insertedId:doc._id};});
+  t.mock.method(approval,"findOne",async filter=>matches(filter)?rows.get(filter._id):null);
+  t.mock.method(approval,"updateOne",async (filter,update)=>{
+    if(!matches(filter))return {acknowledged:true,modifiedCount:0};
+    Object.assign(rows.get(filter._id),update.$set);
+    return {acknowledged:true,modifiedCount:1};
+  });
+  t.mock.method(events,"insertOne",async doc=>{scheduled.push(doc);return {acknowledged:true,insertedId:doc._id};});
+  const path="/agenda-events",input={title:"Internal review",startsAt:"2027-01-07T10:30",notes:"Test"};
+  const preview=await operation(path+"/preview",input);
+  assert.equal(preview.statusCode,200);
+  assert.equal(scheduled.length,0);
+  const body=JSON.parse(JSON.stringify({approved:true,confirm:preview.body.confirm}));
+  assert.equal((await operation(path,body,1)).statusCode,409);
+  keys[0].revokedAt=new Date();
+  assert.equal((await operation(path,body)).statusCode,401);
+  assert.equal(scheduled.length,0);
+  const another=await operation(path+"/preview",input,1);
+  const confirmed={approved:true,confirm:another.body.confirm};
+  assert.equal((await operation(path,confirmed,1)).statusCode,201);
+  assert.equal((await operation(path,confirmed,1)).statusCode,409);
+  assert.equal(scheduled.length,1);
+  assert.equal(scheduled[0].startsAt.toISOString(),"2027-01-07T16:30:00.000Z");
+  assert.ok([...rows.values()].some(r=>r.approvedAt instanceof Date && r.keyId===String(keys[1]._id)));
 });

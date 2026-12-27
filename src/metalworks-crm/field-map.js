@@ -67,8 +67,8 @@ export function fieldTools({leads,eligible,visit,env=process.env,properties=crea
     const doc=await leads.findById(id).lean();
     return doc && eligible(doc) ? doc : null;
   }
-  function register(app,requireAuth) {
-    app.post('/api/metalworks-crm/job-map/lookup',async(req,res)=>{
+  function register(app,requireAuth,actions) {
+    const lookup = async(req,res)=>{
       res.set('Cache-Control','private, no-store');
       const auth=await requireAuth(req,res);
       if (!auth) return;
@@ -87,7 +87,18 @@ export function fieldTools({leads,eligible,visit,env=process.env,properties=crea
         res.status(503).json({error:err.freeAllowance?'Sin cupo verificado este mes. Abre Google Maps.':
           'No se pudo confirmar la dirección o el trayecto.'});
       }
-    });
+    };
+    app.post('/api/metalworks-crm/job-map/lookup',lookup);
+    actions?.post('/job-map/lookup',async(_, {kind,id,originId})=>{
+      if (!['parcel','travel'].includes(kind) || typeof id!=='string' || (originId!=null && typeof originId!=='string'))
+        actions.reject(400,'Indica el tipo y la ficha de destino.');
+      const destination=streetOf(await find(id));
+      const previous=originId ? streetOf(await find(originId)) : null;
+      if (!destination || (originId && (!previous || originId===id || kind!=='travel')))
+        actions.reject(409,'Verifica las direcciones de las fichas.');
+      return { action: kind==='travel' ? 'Consultar trayecto con el proveedor de rutas' : 'Consultar la dirección en el servicio de propiedades',
+        destination:destination.query, ...(kind==='travel' && { origin:previous?.query || 'Taller' }) };
+    },lookup);
   }
   async function nextTrip(message,user,now) {
     if (!/\b(salir|salgo|trafico|manejo|trayecto|salida)\b/.test(message) ||

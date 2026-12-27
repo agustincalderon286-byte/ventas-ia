@@ -36,7 +36,7 @@ function documentSendMessage({ email, text }, { emailTo, phoneTo }) {
 
 export function registerMetalworksCrmLeadOperationRoutes(app, dependencies) {
   const {
-    METALWORKS_CALLBACK_TIME_ZONE,
+    actions, METALWORKS_CALLBACK_TIME_ZONE,
     METALWORKS_ASSISTANT_PLACEHOLDER_NAME,
     METALWORKS_WEBSITE_CHAT_SOURCE_TYPE,
     METALWORKS_LEAD_ASSET_MAX_FILES,
@@ -159,6 +159,10 @@ export function registerMetalworksCrmLeadOperationRoutes(app, dependencies) {
         return respondError(res, 404, "No encontre ese lead.");
       }
 
+      if (req.approvedLeadEdit) {
+        if ((leadDoc.updatedAt?.toISOString() || "") !== req.approvedLeadEdit.revision) return respondError(res, 409, "Actualiza la ficha.");
+        leadDoc.$where = { updatedAt: leadDoc.updatedAt || null };
+      }
       const changes = [];
       const fullName = Object.prototype.hasOwnProperty.call(req.body || {}, "fullName")
         ? cleanText(req.body?.fullName || "", 120)
@@ -993,7 +997,7 @@ export function registerMetalworksCrmLeadOperationRoutes(app, dependencies) {
     }
   });
 
-  app.post("/api/metalworks-crm/leads/:leadId/live-chat-reply", async (req, res) => {
+  const replyInChat = async (req, res) => {
     const auth = await requireAuth(req, res);
 
     if (!auth) {
@@ -1019,6 +1023,10 @@ export function registerMetalworksCrmLeadOperationRoutes(app, dependencies) {
         return respondError(res, 404, "No encontre ese lead.");
       }
 
+      if (req.approvedLeadEdit) {
+        if ((leadDoc.updatedAt?.toISOString() || "") !== req.approvedLeadEdit.revision) return respondError(res, 409, "Revisa el chat actualizado.");
+        leadDoc.$where = { updatedAt: leadDoc.updatedAt || null };
+      }
       if (!isWebsiteLiveChatLead(leadDoc)) {
         return respondError(res, 400, "Este lead no usa el chat web conectado.");
       }
@@ -1084,6 +1092,42 @@ export function registerMetalworksCrmLeadOperationRoutes(app, dependencies) {
       console.error("Error replying to Metal Works website chat:", error.message);
       respondError(res, 500, "No pude mandar la respuesta al chat web.");
     }
+  };
+  app.post("/api/metalworks-crm/leads/:leadId/live-chat-reply", replyInChat);
+
+  async function target(leadId) {
+    if (!mongoose.Types.ObjectId.isValid(leadId)) actions.reject(400, "Ficha inválida.");
+    const doc = await MetalworksLead.findById(leadId).lean();
+    if (!doc || doc.campaignDetachedAt) actions.reject(404, "No encontré la ficha.");
+    return doc;
+  }
+  actions?.post("/leads/:leadId/live-chat-reply", async ({ leadId }, { message }) => {
+    const doc = await target(leadId);
+    if (!isWebsiteLiveChatLead(doc)) actions.reject(409, "Esta ficha no usa el chat web.");
+    if (typeof message !== "string" || !message.trim() || message.length > 500) actions.reject(400, "Usa de 1 a 500 caracteres.");
+    return { action: "Responder en el chat web del cliente", customer: doc.fullName, leadId,
+      revision: doc.updatedAt?.toISOString() || "", message: cleanText(message, 500) };
+  }, (req, res, auth, preview) => {
+    req.approvedLeadEdit = preview;
+    req.body = { message: preview.message };
+    return replyInChat(req, res);
+  });
+  actions?.post("/leads/:leadId/record", async ({ leadId }, input) => {
+    const doc = await target(leadId);
+    const allowed = { sourceGroup: 40, privateNotes: 12000, textThreadImport: 8000, textThreadImportSource: 60 };
+    if (!Object.keys(input).length || Object.entries(input).some(([k,v]) =>
+      !Object.hasOwn(allowed, k) || typeof v !== "string" || v.length > allowed[k] || !v.trim()) ||
+      (input.textThreadImportSource && !input.textThreadImport) || (input.privateNotes && input.textThreadImport))
+      actions.reject(400, "Indica fuente, notas privadas o importación. No combines reemplazo e importación de notas.");
+    if (input.sourceGroup && !normalizeLeadSourceGroup(input.sourceGroup)) actions.reject(400, "Fuente inválida.");
+    if (input.textThreadImport && (doc.privateNotes || "").length + input.textThreadImport.length + 160 > 12000)
+      actions.reject(409, "El historial no cabe sin recortar las notas actuales.");
+    return { action: "Actualizar la ficha interna", customer: doc.fullName, leadId, revision: doc.updatedAt?.toISOString() || "",
+      ...(input.sourceGroup && { previousSource: getLeadSourceGroup(doc) }),
+      ...(input.privateNotes && { replacesNotes: doc.privateNotes || "" }), changes: input };
+  }, (req, res, auth, preview) => {
+    req.approvedLeadEdit = preview;
+    return handleLeadPatch(req, res);
   });
 
   const handleAssetContent = async (req, res) => {

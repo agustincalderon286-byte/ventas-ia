@@ -1,3 +1,4 @@
+import { createAssistantActions } from "./metalworks-crm/assistant-actions.js";
 import { fieldTools, streetOf } from "./metalworks-crm/field-map.js";
 import { registerMobileAccess, registerSmsStream } from "./metalworks-crm/mobile-access.js";
 import crypto from "node:crypto";
@@ -9869,7 +9870,8 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     eligible: lead => visibleCustomer(lead) || shouldIncludeLeadOnJobMap(lead),
     visit: lead => shouldIncludeLeadOnJobMap(lead) && ["job","estimate_visit"].includes(inferLeadAppointmentType(lead)),
   });
-  field.register(app,requireAuth);
+  const assistantActions = createAssistantActions(app, { mongoose, requireAuth });
+  field.register(app,requireAuth,assistantActions);
   const messageAssistant = registerMetalworksMessaging(app, {
     nextTrip: field.nextTrip,
     mongoose,
@@ -9887,6 +9889,7 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
   });
 
   const customerLineDependencies = {
+    actions: assistantActions,
     mongoose, leads: MetalworksLead, requireAuth, validate: validateMessageWebhook,
     findOpenLead(phone, now, session) {
       return MetalworksLead.findOne(buildOpenLeadByPhoneQuery(phone, { now }))
@@ -9897,7 +9900,7 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
   const customerSms = registerMetalworksCustomerSms(app, {
     onIncoming: () => signalCrmChange(),
     ...customerLineDependencies,
-    findApplicant: (id) => MetalworksApplicant.findById(id).select("phone phoneDisplay status").lean(),
+    findApplicant: (id) => MetalworksApplicant.findById(id).select("fullName phone phoneDisplay status").lean(),
     assets: MetalworksLeadAsset,
     appendActivity,
     staffName: (email) => getMetalworksCrmProfile(email)?.displayName || "",
@@ -13622,6 +13625,7 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
   });
 
   registerMetalworksCrmAgendaRoutes(app, {
+    actions: assistantActions,
     requireAuth,
     MetalworksAgendaEvent,
     cleanAgendaEvent,
@@ -13730,7 +13734,7 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     }
   });
 
-  app.get("/api/metalworks-crm/job-map", async (req, res) => {
+  const jobMap = async (req, res) => {
     const auth = await requireAuth(req, res);
 
     if (!auth) {
@@ -13761,8 +13765,10 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
       console.error("Error loading Metal Works job map:", error.message);
       respondError(res, 500, "No pude cargar el mapa de trabajos.");
     }
-  });
+  };
+  app.get("/api/metalworks-crm/job-map", jobMap);
 
+  assistantActions.read("/job-map", jobMap);
   registerMetalworksCrmLeadRoutes(app, {
     requireAuth,
     cleanText,
@@ -14155,11 +14161,13 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     notifyTeam: ({ leadId }) => notifyEstimateApproval(leadId),
   });
   const cardPayments = registerCardPayments(app, {
+    actions: assistantActions,
     mongoose, leads: MetalworksLead, requireAuth, verifyPassword: confirmStaffPassword,
     buildSnapshot: buildMetalworksClientDocumentSnapshot, delivery: documentDelivery,
     sms: customerSms, approvals: estimateApproval, appendActivity,
   });
   registerMetalworksEstimateOptions(app, {
+    actions: assistantActions,
     mongoose,
     leads: MetalworksLead,
     getAuth,
@@ -14174,8 +14182,9 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
   });
   const metalworksMediaStore = createMetalworksMediaStore();
   const visitTranscripts = startVisitTranscripts({ assets: MetalworksLeadAsset, mongoose });
-  registerVisitTranscriptionApproval(app, { assets: MetalworksLeadAsset, mongoose, requireAuth, worker: visitTranscripts });
+  registerVisitTranscriptionApproval(app, { actions: assistantActions, leads: MetalworksLead, assets: MetalworksLeadAsset, mongoose, requireAuth, worker: visitTranscripts });
   const leadOperationHandlers = registerMetalworksCrmLeadOperationRoutes(app, {
+    actions: assistantActions,
     hasActiveCardRequest: cardPayments.isActive,
     mediaStore: metalworksMediaStore,
     moveInternalCosts,
@@ -14310,6 +14319,7 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     }),
   });
   registerMetalworksExpansion(app, {
+    actions: assistantActions,
     privateDir, getAuth, requireAuth, mongoose, leads: MetalworksLead, activity: MetalworksLeadActivity,
     normalizePhone, getAllowedEmails, parseLocal: parseCrmDatetimeInput,
   });
@@ -14323,7 +14333,15 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     parseLocal: parseCrmDatetimeInput,
     getAllowedEmails,
   });
+  registerMetalworksPasamanosRoutes(app, {
+    actions: assistantActions, requireAuth,
+    Ficha: getMetalworksPasamanosModel(mongoose),
+    mongoose,
+    respondError,
+  });
+
   registerMetalworksCrmApiRoutes(app, {
+    actions: assistantActions,
     requireAuth,
     inboxRules: { visible: visibleCustomer, isChat: isWebsiteLiveChatLead, appointmentType: inferLeadAppointmentType },
     onJobPhotoChanged: () => signalCrmChange("job-photo"),
@@ -15975,13 +15993,6 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     } catch (error) {
       respondError(res, 500, `No pude sincronizar Google Calendar: ${cleanText(error?.message || "", 160)}`);
     }
-  });
-
-  registerMetalworksPasamanosRoutes(app, {
-    requireAuth,
-    Ficha: getMetalworksPasamanosModel(mongoose),
-    mongoose,
-    respondError,
   });
 
   return { adminPasswordRecovery, messageAssistant };

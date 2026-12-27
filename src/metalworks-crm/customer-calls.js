@@ -162,7 +162,7 @@ async function splitRecording(audio) {
 }
 
 export function registerMetalworksCustomerCalls(app, {
-  mongoose, leads, appendActivity, requireAuth, validate, findOpenLead, requestSummary, extractResponseText,
+  actions, mongoose, leads, appendActivity, requireAuth, validate, findOpenLead, requestSummary, extractResponseText,
   notifyTeam, env = process.env, fetchImpl = fetch,
 }) {
   const config = readConfig(env);
@@ -266,7 +266,7 @@ export function registerMetalworksCustomerCalls(app, {
     callPattern.test(req.body.CallSid || "");
   const findOutbound = (sid) => calls.findOne({ _id: sid, direction: "outbound" }).lean();
 
-  app.post(`${apiRoot}/:leadId/customer-calls/outbound`, async (req, res) => {
+  const callCustomer = async (req, res) => {
     const user = await requireAuth(req, res);
     if (!user) return;
     res.set("Cache-Control", "private, no-store");
@@ -280,6 +280,7 @@ export function registerMetalworksCustomerCalls(app, {
     if (customer === staff.phone || customer === config.phone) {
       return res.status(409).json({ error: "Ese número es de la empresa, no de un cliente." });
     }
+    if (user.apiKeyId && req.body.recipient !== customer) return res.status(409).json({ error: "El celular cambió." });
     const since = new Date(Date.now() - 30_000);
     if (await calls.findOne({ direction: "outbound", staffPhone: staff.phone, createdAt: { $gt: since } }).lean()) {
       return res.status(429).json({ error: "Ya te estamos llamando. Contesta tu celular." });
@@ -307,6 +308,22 @@ export function registerMetalworksCustomerCalls(app, {
       startedBy: String(user.email || ""), callStatus: "calling",
     } }, { upsert: true });
     return res.json({ ok: true, staffName: staff.name });
+  };
+  app.post(`${apiRoot}/:leadId/customer-calls/outbound`, callCustomer);
+
+  actions?.post("/leads/:leadId/calls/outbound", async ({ leadId }, { staff }) => {
+    if (!config) actions.reject(409, "La línea del negocio no está disponible.");
+    if (typeof staff !== "string" || !Object.hasOwn(CALL_STAFF, staff)) actions.reject(400, "Indica agustin, rigoberto o daniel.");
+    if (!mongoose.Types.ObjectId.isValid(leadId)) actions.reject(400, "Cliente inválido.");
+    const lead = await leads.findById(leadId).select("phone phoneDisplay fullName").lean();
+    const recipient = normalizeCustomerPhone(lead?.phoneDisplay) || normalizeCustomerPhone(lead?.phone);
+    if (!recipient || staffByPhone.has(recipient) || recipient === config.phone)
+      actions.reject(409, "Revisa el número del cliente.");
+    return { action: "Llamar al miembro del equipo primero. Al contestar y marcar un número se conecta al cliente.",
+      staff: CALL_STAFF[staff].name, customer: lead.fullName, recipient };
+  }, (req, res, auth, data) => {
+    req.body = { staff: req.body.staff, recipient: data.recipient };
+    return callCustomer(req, res);
   });
 
   app.post(`${root}/outbound/answer`, async (req, res) => {
@@ -568,6 +585,7 @@ export function registerMetalworksCustomerCalls(app, {
       receptionist: item.receptionist || "",
       attendedBy: item.receptionist === "answered" ? "Sofía" : item.staffName || "",
       detailUrl: `${METALWORKS_API_V1_PATH}leads/${leadId}/calls/${item._id}`,
+      ...(item.recordingStatus === "completed" && { audioUrl: `${METALWORKS_API_V1_PATH}leads/${leadId}/calls/${item._id}/audio` }),
     };
   }
 
@@ -593,7 +611,7 @@ export function registerMetalworksCustomerCalls(app, {
     } });
   });
 
-  app.get(`${apiRoot}/:leadId/customer-calls/:callId/audio`, async (req, res) => {
+  const streamAudio = async (req, res) => {
     if (!await requireAuth(req, res)) return;
     if (!config || !mongoose.Types.ObjectId.isValid(req.params.leadId) || !callPattern.test(req.params.callId)) return res.sendStatus(404);
     const call = await calls.findOne({ _id: req.params.callId, leadId: req.params.leadId, recordingStatus: "completed" }).lean();
@@ -607,5 +625,7 @@ export function registerMetalworksCustomerCalls(app, {
       if (value) res.set(header, value);
     }
     await pipeline(Readable.fromWeb(recording.body), res).catch(() => {});
-  });
+  };
+  app.get(`${apiRoot}/:leadId/customer-calls/:callId/audio`, streamAudio);
+  actions?.read("/leads/:leadId/calls/:callId/audio", streamAudio);
 }

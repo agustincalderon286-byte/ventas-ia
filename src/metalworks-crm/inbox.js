@@ -78,7 +78,7 @@ function leadSignals(l, data, ctx, add) {
   if (inbound) add("sms", "Revisar el hilo y decidir si hace falta respuesta.", {
     since: l.lastSmsAt || l.lastCustomerSmsAt, preview: plain(l.lastSmsText, 200), path: "/sms", rank: 1,
   });
-  if (chat?.role === "user") add("chat", "Revisar la conversación web antes de responder desde el CRM.", {
+  if (chat?.role === "user") add("chat", "Revisar el hilo y pedir autorización para responder en el chat web.", {
     since: chat.createdAt, preview: plain(chat.content, 200), rank: 1,
   });
   const missed = call && call.direction !== "outbound" && ["no-answer","busy","failed","canceled"].includes(call.callStatus)
@@ -114,7 +114,7 @@ function leadSignals(l, data, ctx, add) {
   }
   for (const a of audio) {
     const status = a.transcriptStatus;
-    const step = { awaiting_approval: "Solicitar autorización en la ficha para transcribir este audio.",
+    const step = { awaiting_approval: "Pedir autorización para enviar este audio completo a OpenAI y transcribirlo.",
       pending: "Transcripción en proceso. Consultar el estado sin reenviar.",
       empty: "Escuchar el audio. No se obtuvo texto." }[status] || "Revisar el audio y la opción de reintento en el CRM.";
     add("transcript", step, { since: a.uploadedAt, status, assetId: String(a._id), path: "/media",

@@ -1,6 +1,6 @@
 export function registerMetalworksCrmAgendaRoutes(app, dependencies) {
   const {
-    requireAuth,
+    actions, requireAuth,
     MetalworksAgendaEvent,
     cleanAgendaEvent,
     cleanText,
@@ -32,7 +32,7 @@ export function registerMetalworksCrmAgendaRoutes(app, dependencies) {
     }
   });
 
-  app.post("/api/metalworks-crm/agenda-events", async (req, res) => {
+  const addEvent = async (req, res) => {
     const auth = await requireAuth(req, res);
 
     if (!auth) return;
@@ -82,5 +82,22 @@ export function registerMetalworksCrmAgendaRoutes(app, dependencies) {
       console.error("Error creating Metal Works agenda event:", error.message);
       respondError(res, 500, "No pude crear el evento de agenda.");
     }
+  };
+  app.post("/api/metalworks-crm/agenda-events", addEvent);
+  actions?.post("/agenda-events", async (_, input, auth) => {
+    const title = cleanText(input.title, 120);
+    const startsAt = parseCrmDatetimeInput(input.startsAt || "");
+    const endsAt = input.endsAt ? parseCrmDatetimeInput(input.endsAt) : null;
+    if (!title || !startsAt || (input.endsAt && (!endsAt || endsAt <= startsAt)) ||
+        !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(input.startsAt) ||
+        (input.endsAt && !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(input.endsAt)))
+      actions.reject(400, "Indica título, inicio y, si aplica, fin posterior con fecha y hora.");
+    const owner = cleanText(input.owner || getMetalworksCrmProfile(auth.email)?.displayName || "", 80);
+    return { action: "Crear evento interno del CRM sin invitar a clientes", title, owner, startsAt, endsAt,
+      timeZone: "America/Chicago", notes: cleanText(input.notes || "", 1000), eventType: normalizeAgendaEventType(input.eventType || "internal") };
+  }, (req, res, auth, data) => {
+    req.body = { title: data.title, owner: data.owner, eventType: data.eventType, notes: data.notes,
+      startsAt: req.body.startsAt, endsAt: req.body.endsAt, source: "assistant" };
+    return addEvent(req, res);
   });
 }

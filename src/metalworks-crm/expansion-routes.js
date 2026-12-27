@@ -49,7 +49,7 @@ function describeBatch(row, detail = false) {
 }
 
 export function registerMetalworksExpansion(app, {
-  privateDir, getAuth, requireAuth, mongoose, leads, activity, normalizePhone, getAllowedEmails,
+  actions, privateDir, getAuth, requireAuth, mongoose, leads, activity, normalizePhone, getAllowedEmails,
   parseLocal, env = process.env, fetchImpl = fetch, now, service: injectedService,
 }) {
   const service = injectedService || createExpansionService({
@@ -106,6 +106,16 @@ export function registerMetalworksExpansion(app, {
   app.post(api + "/lotes/:id", guard((req, auth) => service.batchAction(req.params.id, req.body, auth.email)));
   app.post(api + "/lotes/:id/aprobar", guard(async (req, auth) =>
     describeBatch(await service.approveBatch(req.params.id, req.body.revision, auth.email), true)));
+
+  actions?.post("/campaigns/batches/:id/approve", async ({ id }, { revision }) => {
+    const row = await service.readBatch(id);
+    if (!revision || row.revision !== revision || !row.requestedAt || !["draft","paused"].includes(row.status))
+      actions.reject(409, "Revisa el borrador, la fecha y los destinatarios.");
+    return { action: "Autorizar y programar el lote de correos", batch: describeBatch(row, true) };
+  }, async (req, res, auth) => {
+    const batch = await service.approveBatch(req.params.id, req.body.revision, auth.email);
+    return res.json({ ok: true, batch: describeBatch(batch, true) });
+  });
 
   app.get(assistantApi, guard(async req => {
     const data = await service.dashboard(req.query || {});

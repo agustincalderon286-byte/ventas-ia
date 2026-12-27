@@ -82,16 +82,16 @@ export function startVisitTranscripts({ assets, mongoose, env = process.env, fet
   };
 }
 
-export function registerVisitTranscriptionApproval(app, { assets, mongoose, requireAuth, worker }) {
-  app.post("/api/metalworks-crm/assets/:assetId/request-transcript", async (req, res) => {
+export function registerVisitTranscriptionApproval(app, { assets, mongoose, requireAuth, worker, actions, leads }) {
+  async function submit(req, res, approved = false) {
     const auth = await requireAuth(req, res);
     if (!auth) return;
     res.set("Cache-Control", "private, no-store");
     const fetchSite = req.headers?.["sec-fetch-site"];
-    if (!auth.session || (fetchSite && fetchSite !== "same-origin")) {
+    if (!approved && (!auth.session || (fetchSite && fetchSite !== "same-origin"))) {
       return res.status(403).json({ error: "Confirma este envío desde la ficha del CRM." });
     }
-    if (req.body?.confirm !== "send_full_audio_to_openai") {
+    if (!approved && req.body?.confirm !== "send_full_audio_to_openai") {
       return res.status(428).json({ error: "Confirma que quieres enviar este audio completo a OpenAI para transcribirlo." });
     }
     const { assetId } = req.params;
@@ -121,5 +121,21 @@ export function registerVisitTranscriptionApproval(app, { assets, mongoose, requ
     } catch {
       return res.status(503).json({ error: "No pude solicitar la transcripción. El audio sigue en la ficha." });
     }
-  });
+  }
+
+  app.post("/api/metalworks-crm/assets/:assetId/request-transcript", (req, res) => submit(req, res));
+  actions?.post("/assets/:assetId/request-transcript", async ({ assetId }, { leadId }) => {
+    if (!worker.available) actions.reject(409, "La transcripción no está disponible.");
+    if (typeof leadId !== "string" || !mongoose.Types.ObjectId.isValid(leadId) || !mongoose.Types.ObjectId.isValid(assetId))
+      actions.reject(400, "Revisa la ficha y la grabación.");
+    const audio = await assets.findOne({ _id: assetId, leadId, mimeType: /^audio\// })
+      .select("transcriptStatus fileName uploadedAt sizeBytes").lean();
+    const lead = await leads.findById(leadId).select("fullName projectType").lean();
+    if (!audio || !lead) actions.reject(404, "El audio no pertenece a esa ficha.");
+    if (!["awaiting_approval","failed","unavailable"].includes(audio.transcriptStatus))
+      actions.reject(409, "Consulta el estado de la transcripción antes de volver a solicitarla.");
+    return { action: "Enviar el audio completo a OpenAI para transcribirlo y guardar el texto en el CRM",
+      customer: lead.fullName, project: lead.projectType, assetId, leadId, fileName: audio.fileName,
+      uploadedAt: audio.uploadedAt, sizeBytes: audio.sizeBytes, status: audio.transcriptStatus };
+  }, (req, res) => submit(req, res, true));
 }
