@@ -12,7 +12,7 @@
     <link rel="manifest" href="/metalworks-crm/crm.webmanifest" />
     <link rel="icon" href="/metalworks-crm/crm-icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/metalworks-crm/crm-icon-180.png" />
-    <link rel="stylesheet" href="/metalworks-crm/styles.css?v=20261227-visit-moments" />
+    <link rel="stylesheet" href="/metalworks-crm/styles.css?v=20261227-visit-camera" />
     <link rel="stylesheet" href="/metalworks-crm/premium.css?v=20261222-candidate-sms" />
     <link rel="stylesheet" href="/metalworks-crm/luna.css?v=20261213-linea2" />
     <link rel="stylesheet" href="/metalworks-crm/desktop.css?v=20261215-field3" />
@@ -375,11 +375,6 @@
                       <span aria-hidden="true">🎙</span> <span data-visit-mic-label>Grabar audio</span>
                     </button>
                     <button type="button" class="crm-primary-button" data-visit-record-and-photo>Audio y fotos</button>
-                  </div>
-                  <div class="crm-visit-viewfinder" data-visit-viewfinder hidden>
-                    <video autoplay muted playsinline aria-label="Vista previa de la cámara"></video>
-                    <button class="crm-primary-button" type="button" data-visit-shutter disabled>Tomar foto mientras grabo</button>
-                    <button class="crm-secondary-button" type="button" data-visit-resume-camera hidden>Activar vista de cámara</button>
                   </div>
                   <p class="crm-field-hint">Pide permiso antes de grabar. El audio queda en la ficha privada. Puedes solicitar su transcripción después.</p>
                   <input type="file" accept="image/*" capture="environment" data-visit-file="photo" hidden>
@@ -1148,10 +1143,33 @@ Customer: 60632..."
       </details>
     </div>
 
+    <dialog class="crm-visit-viewfinder" data-visit-viewfinder aria-label="Audio y fotos de la visita">
+      <div class="crm-camera-header">
+        <div class="crm-camera-visit">
+          <div class="crm-camera-clock">Grabando <time data-camera-time>0:00</time></div>
+          <span data-camera-client></span>
+        </div>
+        <button type="button" class="crm-visit-stop" data-camera-stop>Detener y guardar</button>
+      </div>
+      <div class="crm-camera-frame">
+        <video autoplay muted playsinline tabindex="-1" autofocus aria-label="Vista previa de la cámara"></video>
+        <img data-camera-review alt="Última foto de la visita" hidden />
+        <button type="button" data-visit-resume-camera hidden>Reactivar cámara</button>
+        <div class="crm-camera-message" role="status">
+          <span data-camera-message></span>
+        </div>
+      </div>
+      <div class="crm-camera-controls">
+        <button type="button" data-camera-thumbnail aria-label="Revisar la última foto" hidden><img alt="" /></button>
+        <button type="button" data-visit-shutter aria-label="Tomar foto" disabled></button>
+        <button type="button" data-camera-back hidden>Volver a cámara</button>
+        <span data-camera-count role="status">0 fotos</span>
+      </div>
+    </dialog>
     <div class="crm-visit-recording" data-visit-recording hidden>
       <span data-visit-record-label>Grabando visita</span>
       <time data-visit-record-time aria-hidden="true"></time>
-      <button type="button" class="crm-secondary-button">Detener y guardar</button>
+      <button type="button" class="crm-visit-stop">Detener y guardar</button>
     </div>
     <dialog class="crm-visit-transcript" data-visit-transcript-dialog>
       <form method="dialog"><button class="crm-secondary-button">Cerrar</button></form>
@@ -1170,7 +1188,7 @@ Customer: 60632..."
     <script defer src="/metalworks-crm/webauthn.js"></script>
     <script defer src="/metalworks-crm/access.js?v=20261214-1"></script>
     <script src="/metalworks-crm/mobile-tools.js?v=20261227-visit-moments"></script>
-    <script src="/metalworks-crm/visit-capture.js?v=3"></script>
+    <script src="/metalworks-crm/visit-capture.js?v=4"></script>
     <script src="/metalworks-crm/app.js?v=20261227-visit-moments"></script>
     <script src="/metalworks-crm/api-keys.js?v=20261210.2"></script>
   </body>

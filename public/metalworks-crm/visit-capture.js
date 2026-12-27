@@ -167,17 +167,45 @@ function bindVisitAudioRecorder({ enqueue, notify }) {
   const liveVideo = viewfinder.querySelector("video");
   const shutter = viewfinder.querySelector("[data-visit-shutter]");
   const resume = viewfinder.querySelector("[data-visit-resume-camera]");
+  const cameraStop = viewfinder.querySelector("[data-camera-stop]");
+  const cameraTime = viewfinder.querySelector("[data-camera-time]");
+  const clientName = viewfinder.querySelector("[data-camera-client]");
+  const cameraMessage = viewfinder.querySelector("[data-camera-message]");
+  const photoCount = viewfinder.querySelector("[data-camera-count]");
+  const thumbnail = viewfinder.querySelector("[data-camera-thumbnail]");
+  const lastPhoto = thumbnail.querySelector("img");
+  const review = viewfinder.querySelector("[data-camera-review]");
+  const back = viewfinder.querySelector("[data-camera-back]");
   const photoRescueLink = document.querySelector("[data-visit-photo-rescue]");
   const pickers = [...document.querySelectorAll("[data-visit-picker]")];
   const rescue = new Map();
   const photoRescue = new Map();
   let takingPhoto = false;
+  let photoUrl = "";
+  let count = 0;
   let selected = "";
   let timer;
   let mode = "idle";
   const updateShutter = () => {
     shutter.disabled = takingPhoto || mode !== "recording" || liveVideo.paused || liveVideo.readyState < 2 || photoRescue.has(selected);
-    resume.hidden = viewfinder.hidden || !liveVideo.paused;
+    resume.hidden = !viewfinder.open || !review.hidden || !liveVideo.paused;
+  };
+  const toggleReview = reviewing => {
+    review.hidden = back.hidden = !reviewing;
+    shutter.hidden = photoCount.hidden = reviewing;
+    thumbnail.hidden = reviewing || !photoUrl;
+    if (reviewing) review.src = photoUrl;
+    else review.removeAttribute("src");
+    updateShutter();
+  };
+  const clearPreview = () => {
+    if (photoUrl) URL.revokeObjectURL(photoUrl);
+    photoUrl = "";
+    lastPhoto.removeAttribute("src");
+    count = 0;
+    photoCount.textContent = "0 fotos";
+    cameraMessage.textContent = "";
+    toggleReview(false);
   };
   const syncRescue = () => {
     for (const [links, files] of [[link, rescue], [photoRescueLink, photoRescue]]) {
@@ -186,7 +214,10 @@ function bindVisitAudioRecorder({ enqueue, notify }) {
       links.href = file?.url || "#";
       links.download = file?.name || "";
     }
-    if (mode === "idle") button.disabled = combined.disabled = !selected || rescue.has(selected);
+    if (mode === "idle") {
+      button.disabled = !selected || rescue.has(selected);
+      combined.disabled = button.disabled || takingPhoto || photoRescue.has(selected);
+    }
     updateShutter();
   };
   const warnUnload = event => {
@@ -195,28 +226,34 @@ function bindVisitAudioRecorder({ enqueue, notify }) {
   };
   const show = (message) => {
     feedback.textContent = message;
-    if (message) notify(message, 6500);
+    if (viewfinder.open) cameraMessage.textContent = message;
+    else if (message) notify(message, 6500);
   };
   const sync = ({ status, cameraStream, startedAt }) => {
     mode = status;
     clearInterval(timer);
     const recording = status === "recording";
     const saving = status === "saving";
-    bar.hidden = !recording && !saving;
-    stopButton.disabled = saving;
-    button.disabled = !selected || saving || status === "opening" || (status === "idle" && rescue.has(selected));
-    micLabel.textContent = recording ? "Detener y guardar" : status === "opening" ? "Abriendo micrófono…" : saving ? "Guardando audio…" : "Grabar audio";
-    label.textContent = saving ? "Guardando audio" : "Grabando visita";
-    combined.disabled = status !== "idle" || !selected || rescue.has(selected);
-    pickers.forEach(el => { el.disabled = status !== "idle"; });
     const preview = recording ? cameraStream : null;
-    viewfinder.hidden = !preview;
+    bar.hidden = Boolean(preview) || (!recording && !saving);
+    stopButton.disabled = saving;
+    button.disabled = status !== "idle" || !selected || rescue.has(selected);
+    micLabel.textContent = recording ? "Grabando…" : status === "opening" ? "Abriendo…" : saving ? "Guardando audio…" : "Grabar audio";
+    label.textContent = saving ? "Guardando audio" : "Grabando visita";
+    combined.disabled = button.disabled || takingPhoto || photoRescue.has(selected);
+    pickers.forEach(el => { el.disabled = status !== "idle"; });
+    if (preview && !viewfinder.open) {
+      clientName.textContent = document.querySelector("[data-crm-contact-name]")?.textContent.trim() || "";
+      cameraMessage.parentElement.append(photoRescueLink);
+      viewfinder.showModal();
+    } else if (!preview && viewfinder.open) {
+      viewfinder.close();
+      link.after(photoRescueLink);
+      clearPreview();
+    }
     if (liveVideo.srcObject !== preview) {
       liveVideo.srcObject = preview;
-      if (preview) {
-        void liveVideo.play().catch(() => {});
-        viewfinder.scrollIntoView({ block: "nearest" });
-      }
+      if (preview) void liveVideo.play().catch(updateShutter);
     }
     updateShutter();
     if (status === "idle" && !rescue.size && !photoRescue.size && !takingPhoto) window.removeEventListener("beforeunload", warnUnload);
@@ -225,6 +262,7 @@ function bindVisitAudioRecorder({ enqueue, notify }) {
       const tick = () => {
         const elapsed = Math.floor((Date.now() - startedAt) / 1000);
         time.textContent = `${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, "0")}`;
+        cameraTime.textContent = time.textContent;
       };
       tick();
       timer = setInterval(tick, 1000);
@@ -238,8 +276,15 @@ function bindVisitAudioRecorder({ enqueue, notify }) {
       } catch {
         photoRescue.set(originalLead, { url: URL.createObjectURL(file), name: file.name });
         syncRescue();
-        throw new Error("La foto quedó en este dispositivo. Descárgala desde la ficha para conservarla.");
+        throw new Error("Descarga la foto pendiente para conservarla y seguir tomando fotos.");
       }
+      if (!viewfinder.open || originalLead !== selected) return;
+      if (photoUrl) URL.revokeObjectURL(photoUrl);
+      photoUrl = URL.createObjectURL(file);
+      lastPhoto.src = photoUrl;
+      thumbnail.hidden = false;
+      count++;
+      photoCount.textContent = count === 1 ? "1 foto" : count + " fotos";
     },
     onState: sync, onError: show,
     async onSave(originalLead, file, reason, maxBytes, capture) {
@@ -266,33 +311,54 @@ function bindVisitAudioRecorder({ enqueue, notify }) {
         files.delete(id);
         URL.revokeObjectURL(saved.url);
         syncRescue();
+        if (files === photoRescue && selected === id) show("");
         if (!rescue.size && !photoRescue.size && !takingPhoto && mode === "idle") window.removeEventListener("beforeunload", warnUnload);
       }, 1000);
     });
   }
   ["loadeddata", "playing", "pause", "emptied"].forEach(event => liveVideo.addEventListener(event, updateShutter));
   resume.addEventListener("click", () => void liveVideo.play().catch(() => show("No pude reactivar la imagen de la cámara.")));
+  viewfinder.addEventListener("cancel", event => {
+    event.preventDefault();
+    if (!review.hidden) toggleReview(false);
+    else recorder.stop();
+  });
+  cameraStop.addEventListener("click", () => recorder.stop());
+  thumbnail.addEventListener("click", () => {
+    toggleReview(true);
+    back.focus();
+  });
+  back.addEventListener("click", () => {
+    toggleReview(false);
+    shutter.focus();
+  });
   combined.addEventListener("click", () => {
     if (mode === "idle") void recorder.start({ withCamera: true });
   });
   shutter.addEventListener("click", async () => {
     if (shutter.disabled) return;
     takingPhoto = true;
+    thumbnail.disabled = true;
+    show("");
     updateShutter();
     try {
-      await recorder.takePhoto(() => snapshotVisitCamera(liveVideo));
+      const capture = recorder.takePhoto(() => snapshotVisitCamera(liveVideo));
+      if (liveVideo.animate && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        liveVideo.animate([{ opacity: .35 }, { opacity: 1 }], 160);
+      }
+      await capture;
     } catch (error) {
       show(error.message || "No pude tomar la foto.");
     } finally {
       takingPhoto = false;
-      updateShutter();
+      thumbnail.disabled = false;
+      syncRescue();
       if (!rescue.size && !photoRescue.size && mode === "idle") window.removeEventListener("beforeunload", warnUnload);
     }
   });
   stopButton.addEventListener("click", () => recorder.stop());
   button.addEventListener("click", () => {
-    if (mode === "recording") recorder.stop();
-    else if (mode === "idle") void recorder.start();
+    if (mode === "idle") void recorder.start();
   });
   return {
     busy: recorder.busy,
