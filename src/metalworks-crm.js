@@ -41,6 +41,7 @@ import { registerMetalworksApplicantApiRoutes } from "./metalworks-crm/api-appli
 import { getMasterContextRevisionModel, registerMasterContextRoutes } from "./metalworks-crm/master-context.js";
 import { getMetalworksInternalCostModels, registerMetalworksInternalCosts } from "./metalworks-crm/internal-costs.js";
 import { createMetalworksMediaStore, getMediaKind } from "./metalworks-crm/media.js";
+import { resolveVisitAudioMoments, visitAssetCapture } from "./metalworks-crm/visit-audio-moments.js";
 import { startVisitTranscripts, registerVisitTranscriptionApproval } from "./metalworks-crm/visit-transcripts.js";
 import { registerMetalworksCrmEntryRedirects } from "./metalworks-crm/origin.js";
 import { getMetalworksPasamanosModel, registerMetalworksPasamanosRoutes } from "./metalworks-crm/pasamanos-routes.js";
@@ -7299,6 +7300,7 @@ function cleanLeadAsset(doc = null) {
     mimeType: doc.mimeType || "",
     kind: getMediaKind(doc.mimeType || ""),
     ...(doc.transcriptStatus && { transcriptStatus: doc.transcriptStatus }),
+    ...visitAssetCapture(doc),
     sizeBytes: Number(doc.sizeBytes || 0) || 0,
     uploadedAt: doc.uploadedAt ? new Date(doc.uploadedAt).toISOString() : "",
     downloadUrl: doc._id
@@ -9253,6 +9255,8 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     storage: { type: String, default: "mongo" },
     r2Key: String,
     uploadId: String,
+    visitSessionId: String,
+    visitOffsetMs: Number,
     transcriptStatus: String,
     transcriptRetryAt: Date,
     transcriptWorker: String,
@@ -9269,6 +9273,7 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
   metalworksLeadAssetSchema.index({ leadId: 1, uploadId: 1 }, {
     unique: true, partialFilterExpression: { uploadId: { $type: "string" } },
   });
+  metalworksLeadAssetSchema.index({ leadId: 1, sourceType: 1, visitSessionId: 1 });
   metalworksLeadAssetSchema.index({ transcriptStatus: 1, transcriptRetryAt: 1 });
 
   const metalworksCrmSessionSchema = new mongoose.Schema({
@@ -10924,7 +10929,8 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
       .limit(24)
       .lean();
 
-    return docs.map(cleanLeadAsset).filter(Boolean);
+    const assets = await resolveVisitAudioMoments(MetalworksLeadAsset, leadId, docs);
+    return assets.map(cleanLeadAsset).filter(Boolean);
   }
 
   async function findOpenLeadByPhone(phone = "", { excludeId = null } = {}) {

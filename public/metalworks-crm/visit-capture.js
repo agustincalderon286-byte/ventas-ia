@@ -1,4 +1,4 @@
-function createVisitAudioRecorder({ mediaDevices, Recorder, Stream, onState, onSave, onPhoto, onError, wakeLock }) {
+function createVisitAudioRecorder({ mediaDevices, Recorder, Stream, onState, onSave, onPhoto, onError, wakeLock, now = () => performance.now() }) {
   const maxBytes = 12 * 1024 * 1024;
   const formats = ["audio/mp4", "audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus"];
   let leadId = "";
@@ -31,9 +31,10 @@ function createVisitAudioRecorder({ mediaDevices, Recorder, Stream, onState, onS
     if (item?.stopping || track?.readyState !== "live" || track.muted) {
       throw new Error("La cámara aún no muestra una imagen disponible.");
     }
+    const capture = { sessionId: item.sessionId, offsetMs: Math.round(now() - item.startedAtTick) };
     const photo = await readFrame();
     // Keep the lead that owned the frame even if the operator has switched records.
-    await onPhoto(item.leadId, photo);
+    await onPhoto(item.leadId, photo, capture);
   }
 
   async function start({ withCamera = false } = {}) {
@@ -59,7 +60,8 @@ function createVisitAudioRecorder({ mediaDevices, Recorder, Stream, onState, onS
       const audioStream = withCamera ? new Stream(audioTracks) : stream;
       const cameraStream = cameraTrack ? new Stream([cameraTrack]) : null;
       const recorder = new Recorder(audioStream, { ...(chosen && { mimeType: chosen }), audioBitsPerSecond: 48_000 });
-      const item = { leadId: target.leadId, recorder, cameraStream, chunks: [], bytes: 0, started: Date.now() };
+      const sessionId = withCamera ? crypto.randomUUID() : "";
+      const item = { leadId: target.leadId, recorder, cameraStream, chunks: [], bytes: 0, sessionId };
       cameraTrack?.addEventListener("ended", () => {
         if (current !== item || item.stopping) return;
         item.cameraStream = null;
@@ -87,7 +89,7 @@ function createVisitAudioRecorder({ mediaDevices, Recorder, Stream, onState, onS
           const ext = { "audio/mp4": "m4a", "audio/webm": "webm", "audio/ogg": "ogg" }[type];
           const stamp = new Date(item.started).toISOString().replace(/[:.]/g, "-");
           const file = new File(item.chunks, `Visita-${stamp}.${ext || "audio"}`, { type });
-          await onSave(item.leadId, file, item.reason || "", ext ? maxBytes : 0);
+          await onSave(item.leadId, file, item.reason || "", ext ? maxBytes : 0, sessionId ? { sessionId } : undefined);
         } catch (error) {
           onError(error.message || "No pude guardar la grabación.");
         } finally {
@@ -98,6 +100,8 @@ function createVisitAudioRecorder({ mediaDevices, Recorder, Stream, onState, onS
       stream.getAudioTracks().forEach(track => track.addEventListener("ended", () => {
         stop("El micrófono se desconectó. Se guardó el audio recibido.");
       }, { once: true }));
+      item.started = Date.now();
+      item.startedAtTick = now();
       recorder.start(1000);
       current = item;
       if (wakeLock) {
@@ -228,9 +232,9 @@ function bindVisitAudioRecorder({ enqueue, notify }) {
   };
   const recorder = createVisitAudioRecorder({
     mediaDevices: navigator.mediaDevices, Recorder: window.MediaRecorder, Stream: window.MediaStream, wakeLock: navigator.wakeLock,
-    async onPhoto(originalLead, file) {
+    async onPhoto(originalLead, file, capture) {
       try {
-        await enqueue(originalLead, [file]);
+        await enqueue(originalLead, [file], capture);
       } catch {
         photoRescue.set(originalLead, { url: URL.createObjectURL(file), name: file.name });
         syncRescue();
@@ -238,10 +242,10 @@ function bindVisitAudioRecorder({ enqueue, notify }) {
       }
     },
     onState: sync, onError: show,
-    async onSave(originalLead, file, reason, maxBytes) {
+    async onSave(originalLead, file, reason, maxBytes, capture) {
       try {
         if (!maxBytes || file.size > maxBytes) throw new Error("El audio superó el límite o el formato no es compatible.");
-        await enqueue(originalLead, [file]);
+        await enqueue(originalLead, [file], capture);
         if (reason) show(reason);
       } catch (error) {
         const previous = rescue.get(originalLead);

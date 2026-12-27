@@ -6,7 +6,7 @@ import { transcribeVisitAudio, startVisitTranscripts, registerVisitTranscription
 import { registerMetalworksCrmLeadOperationRoutes } from "../src/metalworks-crm/lead-operation-routes.js";
 
 const source = readFileSync(new URL("../public/metalworks-crm/visit-capture.js", import.meta.url), "utf8");
-const createVisitAudioRecorder = runInNewContext(source + "\ncreateVisitAudioRecorder", { File, Blob, Date });
+const createVisitAudioRecorder = runInNewContext(source + "\ncreateVisitAudioRecorder", { File, Blob, Date, performance, crypto });
 
 class FakeRecorder extends EventTarget {
   static instances = [];
@@ -73,6 +73,7 @@ test("the combined mode opens both devices once and saves several stills while t
   const requests = [];
   const states = [];
   const saved = [];
+  let tick = 1000;
   const recorder = createVisitAudioRecorder({
     mediaDevices: { getUserMedia: async options => {
       requests.push(options);
@@ -80,8 +81,9 @@ test("the combined mode opens both devices once and saves several stills while t
     } },
     Recorder: FakeRecorder, Stream: FakeStream,
     onState: state => states.push(state), onError: error => assert.fail(error),
-    onPhoto: async (leadId, file) => saved.push({ leadId, file, kind: "photo" }),
-    onSave: async (leadId, file) => saved.push({ leadId, file: file.name, kind: "audio" }),
+    now: () => tick,
+    onPhoto: async (leadId, file, capture) => saved.push({ leadId, file, kind: "photo", ...capture }),
+    onSave: async (leadId, file, _reason, _maxBytes, capture) => saved.push({ leadId, file: file.name, kind: "audio", ...capture }),
   });
   recorder.selectLead("lead-a");
   await recorder.start({ withCamera: true });
@@ -92,22 +94,31 @@ test("the combined mode opens both devices once and saves several stills while t
   assert.deepEqual([...states.at(-1).cameraStream.getTracks()], [camera]);
 
   await recorder.takePhoto(async () => "first.jpg");
+  tick += 1204;
   await recorder.takePhoto(async () => "second.jpg");
   assert.equal(requests.length, 1);
   assert.equal(FakeRecorder.instances.at(-1).state, "recording");
   assert.equal(audio.readyState, "live");
+  const [{ sessionId }] = saved;
+  assert.match(sessionId, /^[a-f0-9-]{36}$/);
   assert.deepEqual(saved, [
-    { leadId: "lead-a", file: "first.jpg", kind: "photo" },
-    { leadId: "lead-a", file: "second.jpg", kind: "photo" },
+    { leadId: "lead-a", file: "first.jpg", kind: "photo", sessionId, offsetMs: 0 },
+    { leadId: "lead-a", file: "second.jpg", kind: "photo", sessionId, offsetMs: 1204 },
   ]);
 
   let encode;
   const encoding = recorder.takePhoto(() => new Promise(resolve => { encode = resolve; }));
+  tick += 2500;
   recorder.selectLead("lead-b");
   encode("third.jpg");
   await encoding;
-  assert.equal(saved.find(row => row.file === "third.jpg")?.leadId, "lead-a");
-  assert.equal(saved.find(row => row.kind === "audio")?.leadId, "lead-a");
+  assert.deepEqual(saved.find(row => row.file === "third.jpg"), {
+    leadId: "lead-a", file: "third.jpg", kind: "photo", sessionId, offsetMs: 1204,
+  });
+  const audioFile = saved.find(row => row.kind === "audio");
+  assert.equal(audioFile.leadId, "lead-a");
+  assert.equal(audioFile.sessionId, sessionId);
+  assert.equal(audioFile.offsetMs, undefined);
   assert.equal(audio.readyState, "ended");
   assert.equal(camera.readyState, "ended");
 });

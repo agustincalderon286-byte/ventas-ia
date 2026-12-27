@@ -21,6 +21,7 @@ import {
   parseMediaDataUrl,
   readRequestBody,
 } from "./media.js";
+import { parseVisitCaptureHeaders, resolveVisitAudioMoments, visitAssetCapture } from "./visit-audio-moments.js";
 
 const API_GUIDE = readFileSync(new URL("./api-guide.md", import.meta.url), "utf8");
 
@@ -351,6 +352,7 @@ export function registerMetalworksCrmApiRoutes(app, dependencies) {
       sizeBytes: Number(doc?.sizeBytes || 0) || 0,
       uploadedAt: doc?.uploadedAt ? new Date(doc.uploadedAt).toISOString() : "",
       downloadUrl: `${V1}/assets/${id}/content`,
+      ...visitAssetCapture(doc),
       ...(getMediaKind(doc?.mimeType) === "audio" && {
         transcriptStatus: doc?.transcriptStatus || "unavailable",
         transcriptUrl: `${V1}/assets/${id}/transcript`,
@@ -1144,7 +1146,8 @@ export function registerMetalworksCrmApiRoutes(app, dependencies) {
     }
     const rows = await MetalworksLeadAsset.find(filter).select("-fileData -visitTranscript")
       .sort({ uploadedAt: -1, _id: -1 }).limit(25).lean();
-    const assets = rows.slice(0, 24).map(apiAsset);
+    const page = await resolveVisitAudioMoments(MetalworksLeadAsset, leadDoc._id, rows.slice(0, 24));
+    const assets = page.map(apiAsset);
     return res.json({ assets, nextBefore: rows.length > 24 ? assets.at(-1).id : null });
   });
 
@@ -1219,7 +1222,11 @@ export function registerMetalworksCrmApiRoutes(app, dependencies) {
     if (!leadDoc) return;
 
     fileName = cleanMediaFileName(fileName, fileLabel);
-    const uploadId = type.kind === "audio" ? req.headers?.["x-upload-id"] : "";
+    const capture = parseVisitCaptureHeaders(req.headers, type.kind);
+    if (!capture) {
+      return apiError(res, 422, "invalid_visit_capture", "Revisa X-Visit-Session-Id y X-Visit-Offset-Ms.");
+    }
+    const uploadId = type.kind === "audio" || capture.visitSessionId ? req.headers?.["x-upload-id"] : "";
     if (uploadId && !/^[0-9a-f-]{36}$/i.test(uploadId)) {
       return apiError(res, 422, "invalid_upload_id", "Usa un UUID en X-Upload-Id.");
     }
@@ -1240,6 +1247,7 @@ export function registerMetalworksCrmApiRoutes(app, dependencies) {
         leadId: leadDoc._id,
         sourceType: type.kind === "audio" ? "field_visit_audio" : "api_upload",
         ...(uploadId && { uploadId }),
+        ...capture,
         ...(type.kind === "audio" && { transcriptStatus: "awaiting_approval" }),
         fileName,
         mimeType: type.mimeType,

@@ -117,12 +117,12 @@ const mobileTools = (() => {
     pending = items.filter(item => item.staff === staff).sort((a,b) => a.time - b.time);
     showQueue();
   }
-  async function enqueue(leadId, files) {
+  async function enqueue(leadId, files, visitCapture) {
     if (!allowed() || !leadId) throw Error("Vuelve a iniciar sesión para subir archivos.");
     const items = files.map(file => {
       if (file.type.startsWith("audio/") && file.size > 12 * 1024 * 1024) throw Error("El audio admite hasta 12 MB por archivo.");
       if (!file.size || file.size > 100 * 1024 * 1024) throw Error("Selecciona archivos de hasta 100 MB que no estén vacíos.");
-      return { id: crypto.randomUUID(), staff, leadId, file, time: Date.now(), error: "" };
+      return { id: crypto.randomUUID(), staff, leadId, file, time: Date.now(), error: "", visitCapture };
     });
     await transaction(store => items.forEach(item => store.add(item)));
     notify("Archivos en cola. Puedes seguir trabajando.");
@@ -140,7 +140,9 @@ const mobileTools = (() => {
         method: "POST", credentials: "same-origin", body: file, signal: active.signal,
         headers: { "Content-Type": file.type, "X-File-Name": encodeURIComponent(file.name),
           "X-Crm-Staff": encodeURIComponent(item.staff),
-          ...(file.type.startsWith("audio/") && { "X-Upload-Id": item.id }) },
+          ...((file.type.startsWith("audio/") || item.visitCapture) && { "X-Upload-Id": item.id }),
+          ...(item.visitCapture && { "X-Visit-Session-Id": item.visitCapture.sessionId }),
+          ...(item.visitCapture?.offsetMs !== undefined && { "X-Visit-Offset-Ms": String(item.visitCapture.offsetMs) }) },
       });
       const result = await response.json().catch(() => null);
       if (!response.ok || !result?.ok) throw Error(result?.error || "No se pudo subir el archivo. Revisa tu sesión y reintenta.");

@@ -574,6 +574,7 @@ const photoUploadInput = document.querySelector("[data-crm-photo-upload-input]")
 const photoUploadFeedback = document.querySelector("[data-crm-photo-upload-feedback]");
 const visitMore = document.querySelector("[data-visit-more]");
 const visitTranscriptDialog = document.querySelector("[data-visit-transcript-dialog]");
+const visitMomentDialog = document.querySelector("[data-visit-moment-dialog]");
 let visitRecorder;
 let visitGallery = { leadId: "", older: [], nextBefore: undefined };
 
@@ -4409,6 +4410,37 @@ function renderVisitAudio(asset) {
     </article>`;
 }
 
+function formatVisitMoment(moment) {
+  const offset = moment.offsetMs / 1000;
+  const seconds = moment.approximate ? Math.round(offset) : Math.floor(offset);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+function renderVisitPhoto(asset) {
+  const name = escapeHtml(asset.fileName || "Foto de la visita");
+  const url = escapeAttribute(asset.downloadUrl || "#");
+  const image = `<img src="${url}" alt="${name}" loading="lazy" />`;
+  const moment = asset.audioMoment;
+  if (moment?.status === "ready") {
+    return `
+      <article class="crm-photo-card">
+        <button type="button" class="crm-photo-moment" data-visit-moment="${escapeAttribute(asset.id)}"
+          data-audio-url="${escapeAttribute(moment.audioUrl)}" data-offset-ms="${moment.offsetMs}"
+          data-moment-label="${escapeAttribute(formatVisitMoment(moment))}" data-approximate="${Boolean(moment.approximate)}">
+          ${image}
+          <span>▶ Audio · ${moment.approximate ? "≈ " : ""}${formatVisitMoment(moment)}</span>
+        </button>
+        <a class="crm-card-action" href="${url}" target="_blank" rel="noreferrer">Abrir foto</a>
+      </article>`;
+  }
+  return `
+    <a class="crm-photo-card" href="${url}" target="_blank" rel="noreferrer">
+      ${image}
+      <span>${name}</span>
+      ${moment?.status === "pending" ? `<small>${formatVisitMoment(moment)} · Audio pendiente</small>` : ""}
+    </a>`;
+}
+
 function renderLeadAssets(assets = [], smsMediaUrls = []) {
   if (!photoSection || !photoGrid || !photoSummary) return;
 
@@ -4418,7 +4450,14 @@ function renderLeadAssets(assets = [], smsMediaUrls = []) {
   }
   const current = Array.isArray(assets) ? assets.filter(item => item?.downloadUrl) : [];
   const savedIds = new Set(current.map(item => item.id));
-  const safeAssets = current.concat(visitGallery.older.filter(item => !savedIds.has(item.id)));
+  const currentAudio = new Map(current.filter(item => item.visitSessionId && visitAssetKind(item) === "audio")
+    .map(item => [item.visitSessionId, item]));
+  const older = visitGallery.older.filter(item => !savedIds.has(item.id)).map(item => {
+    const audio = currentAudio.get(item.visitSessionId);
+    if (!audio || item.audioMoment?.status !== "pending") return item;
+    return { ...item, audioMoment: { ...item.audioMoment, status: "ready", audioUrl: audio.downloadUrl } };
+  });
+  const safeAssets = current.concat(older);
   const safeSmsMediaUrls = Array.isArray(smsMediaUrls)
     ? smsMediaUrls.map(normalizeSearchKingsSmsMediaUrl).filter(Boolean) : [];
   if (visitMore) {
@@ -4428,7 +4467,7 @@ function renderLeadAssets(assets = [], smsMediaUrls = []) {
     visitMore.dataset.before = next || "";
   }
   photoSection.hidden = !leadId;
-  const signature = JSON.stringify([leadId, safeAssets.map(x => [x.id, x.downloadUrl, x.transcriptStatus]), safeSmsMediaUrls]);
+  const signature = JSON.stringify([leadId, safeAssets.map(x => [x.id, x.downloadUrl, x.transcriptStatus, x.audioMoment]), safeSmsMediaUrls]);
   if (photoGrid.dataset.visitSignature === signature) return;
   photoGrid.dataset.visitSignature = signature;
 
@@ -4466,21 +4505,7 @@ function renderLeadAssets(assets = [], smsMediaUrls = []) {
           <a href="${escapeHtml(asset.downloadUrl || "#")}" target="_blank" rel="noreferrer">Abrir video</a>
         </article>
       `
-        : `
-        <a
-          class="crm-photo-card"
-          href="${escapeHtml(asset.downloadUrl || "#")}"
-          target="_blank"
-          rel="noreferrer"
-        >
-          <img
-            src="${escapeHtml(asset.downloadUrl || "")}"
-            alt="${escapeHtml(asset.fileName || "Project photo")}"
-            loading="lazy"
-          />
-          <span>${escapeHtml(asset.fileName || "Project photo")}</span>
-        </a>
-      `,
+        : renderVisitPhoto(asset),
     ),
     ...safeSmsMediaUrls.map(
       (mediaUrl, index) => `
@@ -4565,9 +4590,34 @@ async function requestVisitTranscript(button) {
   }
 }
 
+function playVisitMoment(button) {
+  if (!visitMomentDialog || state.selectedLeadId !== state.leadDetail?.lead?.id) return;
+  const player = visitMomentDialog.querySelector("audio");
+  const title = visitMomentDialog.querySelector("h2");
+  const status = visitMomentDialog.querySelector("[data-visit-moment-status]");
+  const { audioUrl, offsetMs, momentLabel, approximate } = button.dataset;
+  const offset = Number(offsetMs) / 1000;
+  if (!audioUrl || !Number.isFinite(offset) || offset < 0) return;
+
+  photoGrid.querySelectorAll("audio").forEach(audio => audio.pause());
+  title.textContent = `Audio de la foto · ${approximate === "true" ? "≈ " : ""}${momentLabel}`;
+  status.textContent = "";
+  player.onloadedmetadata = () => {
+    if (Math.abs(player.currentTime - offset) > 0.05) player.currentTime = offset;
+  };
+  // A temporal fragment lets playback begin at the offset before any audio is played.
+  player.src = `${audioUrl}#t=${offset}`;
+  visitMomentDialog.showModal();
+  void player.play().catch(error => {
+    if (error.name === "NotAllowedError" && visitMomentDialog.open) {
+      status.textContent = "Toca reproducir para escuchar este momento.";
+    }
+  });
+}
+
 function bindVisitMedia() {
   visitRecorder = bindVisitAudioRecorder({
-    enqueue: (leadId, files) => mobileTools.enqueue(leadId, files),
+    enqueue: mobileTools.enqueue,
     notify: mobileTools.notify,
   });
   document.querySelectorAll("[data-visit-picker]").forEach(button => {
@@ -4582,7 +4632,21 @@ function bindVisitMedia() {
     input.addEventListener("change", handleManualPhotoUpload);
   });
   visitMore?.addEventListener("click", loadOlderVisitMedia);
+  const momentPlayer = visitMomentDialog?.querySelector("audio");
+  momentPlayer?.addEventListener("error", () => {
+    if (visitMomentDialog.open) {
+      visitMomentDialog.querySelector("[data-visit-moment-status]").textContent = "No pude reproducir el audio. Vuelve a tocar la foto para reintentar.";
+    }
+  });
+  visitMomentDialog?.addEventListener("close", () => {
+    momentPlayer.pause();
+    momentPlayer.onloadedmetadata = null;
+    momentPlayer.removeAttribute("src");
+    momentPlayer.load();
+  });
   photoGrid?.addEventListener("click", (event) => {
+    const moment = event.target.closest("[data-visit-moment]");
+    if (moment) playVisitMoment(moment);
     const show = event.target.closest("[data-visit-transcript]");
     const request = event.target.closest("[data-visit-request-transcript]");
     const estimate = event.target.closest("[data-visit-estimate]");
@@ -5164,7 +5228,10 @@ function renderLeadDetail(detail = null, fromCache = false) {
 
   state.leadDetail = detail;
   visitRecorder?.selectLead(state.view === "leads" ? detail?.lead?.id : "");
-  if (previousLeadId !== detail?.lead?.id && visitTranscriptDialog?.open) visitTranscriptDialog.close();
+  if (previousLeadId !== detail?.lead?.id) {
+    if (visitTranscriptDialog?.open) visitTranscriptDialog.close();
+    if (visitMomentDialog?.open) visitMomentDialog.close();
+  }
 
   if (!detail?.lead) {
     detailWrap.hidden = true;

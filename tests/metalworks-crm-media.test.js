@@ -54,7 +54,7 @@ test("reading an upload stops at the size limit", async () => {
   await assert.rejects(readRequestBody(Readable.from([Buffer.alloc(6), Buffer.alloc(6)]), 10), { code: "too_large" });
 });
 
-function setup({ mediaStore = null, existing = null } = {}) {
+function setup({ mediaStore = null, existing = null, olderRecordings = [] } = {}) {
   const routes = new Map();
   const app = {};
   for (const method of ["get", "post", "patch", "all", "delete"]) {
@@ -76,9 +76,20 @@ function setup({ mediaStore = null, existing = null } = {}) {
     mongoose: { Types: { ObjectId: { isValid: (value) => /^[a-f0-9]{24}$/.test(String(value)) } } },
     MetalworksLead: { findById: () => ({ lean: async () => lead, then: (resolve) => resolve(lead) }) },
     MetalworksLeadAsset: {
-      findOne: () => ({ select: () => ({ lean: async () => existing }) }),
+      findOne: query => ({ select: () => ({
+        lean: async () => existing || created.find(row => query.uploadId && row.uploadId === query.uploadId),
+      }) }),
+      find: query => ({
+        select: () => ({
+          sort: () => ({ limit: () => ({ lean: async () => created }) }),
+          lean: async () => [...created, ...olderRecordings].filter(row => row.leadId === query.leadId
+            && row.sourceType === query.sourceType && query.$or.some(filter => filter.fileName
+              ? !row.visitSessionId && filter.fileName.test(row.fileName)
+              : filter.visitSessionId.$in.includes(row.visitSessionId))),
+        }),
+      }),
       create: async (fields) => {
-        const doc = { _id: "64b0000000000000000000aa", ...fields };
+        const doc = { _id: (BigInt("0x64b0000000000000000000aa") + BigInt(created.length)).toString(16), ...fields };
         created.push(doc);
         return doc;
       },
@@ -93,7 +104,12 @@ function setup({ mediaStore = null, existing = null } = {}) {
     mediaStore,
   });
 
-  return { upload: routes.get(`post ${V1}/leads/:leadId/media`), lead, created, activities };
+  const list = async () => {
+    const res = fakeResponse();
+    await routes.get(`get ${V1}/leads/:leadId/media`)({ params: { leadId: LEAD_ID }, query: {} }, res);
+    return res.body.assets;
+  };
+  return { upload: routes.get(`post ${V1}/leads/:leadId/media`), lead, created, activities, list };
 }
 
 function rawRequest(bytes, headers) {
@@ -117,6 +133,7 @@ function fakeResponse() {
       this.body = body;
       return this;
     },
+    set(name, value) { this.headers[name] = value; },
     setHeader(name, value) {
       this.headers[name] = value;
     },
@@ -201,6 +218,81 @@ test("an uploaded recording is associated with the lead and listed as audio", as
   assert.deepEqual(created[0].fileData, bytes);
   assert.deepEqual(lead.photoFileNames, ["old.jpg"]);
   assert.equal(activities[0].title, "Audio de visita agregado");
+});
+
+test("a photo keeps its shutter offset before and after its recording arrives, including a retry", async () => {
+  const sessionId = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+  const olderRecordings = [{ _id: "foreign", leadId: "other-lead", visitSessionId: sessionId,
+    mimeType: "audio/mp4", sourceType: "field_visit_audio" }];
+  const { upload, list, created, lead } = setup({ olderRecordings });
+  const photoHeaders = {
+    "content-type": "image/jpeg", "x-visit-session-id": sessionId,
+    "x-visit-offset-ms": "26826", "x-upload-id": "bbbbbbbb-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+  };
+  const uploadPhoto = async () => {
+    const res = fakeResponse();
+    await upload(rawRequest(Buffer.from("jpeg"), photoHeaders), res);
+    return res;
+  };
+  assert.equal((await uploadPhoto()).statusCode, 201);
+  assert.equal((await uploadPhoto()).body.duplicate, true);
+  assert.equal(lead.saved, 1);
+  assert.deepEqual((await list())[0].audioMoment, { status: "pending", offsetMs: 26826, approximate: false });
+
+  const res = fakeResponse();
+  await upload(rawRequest(Buffer.from("audio"), {
+    "content-type": "audio/mp4", "x-visit-session-id": sessionId,
+  }), res);
+  assert.equal(res.statusCode, 201);
+  const audio = created.pop(); // The audio is outside the photo's page of media.
+  olderRecordings.push(audio);
+  const [photo] = await list();
+  assert.equal(photo.visitSessionId, sessionId);
+  assert.equal(photo.visitOffsetMs, 26826);
+  assert.deepEqual(photo.audioMoment, {
+    status: "ready", audioAssetId: audio._id, offsetMs: 26826, approximate: false,
+    audioUrl: `${V1}/assets/${audio._id}/content`,
+    transcriptUrl: `${V1}/assets/${audio._id}/transcript`,
+  });
+});
+
+test("capture metadata requires a session and a nonnegative photo offset, and preserves zero", async () => {
+  const sessionId = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+  const { upload, created } = setup();
+  for (const headers of [
+    { "x-visit-offset-ms": "0" },
+    { "x-visit-session-id": sessionId },
+    { "x-visit-session-id": sessionId, "x-visit-offset-ms": "-1" },
+    { "x-visit-session-id": sessionId, "x-visit-offset-ms": "1.5" },
+    { "x-visit-session-id": "bad", "x-visit-offset-ms": "0" },
+  ]) {
+    const res = fakeResponse();
+    await upload(rawRequest(Buffer.from("jpeg"), { "content-type": "image/jpeg", ...headers }), res);
+    assert.equal(res.statusCode, 422);
+  }
+  assert.equal(created.length, 0);
+  const res = fakeResponse();
+  await upload(rawRequest(Buffer.from("jpeg"), {
+    "content-type": "image/jpeg", "x-visit-session-id": sessionId, "x-visit-offset-ms": "0",
+  }), res);
+  assert.equal(res.body.asset.visitOffsetMs, 0);
+});
+
+test("legacy photos show an approximate time only with one candidate recording on the lead", async () => {
+  const olderRecordings = [{
+    _id: "64b0000000000000000000bb", leadId: LEAD_ID, sourceType: "field_visit_audio", mimeType: "audio/mp4",
+    fileName: "Visita-2026-12-26T23-01-00-812Z.m4a", uploadedAt: new Date("2026-12-26T23:03:00Z"),
+  }];
+  const { upload, list } = setup({ olderRecordings });
+  const res = fakeResponse();
+  await upload(rawRequest(Buffer.from("jpeg"), {
+    "content-type": "image/jpeg", "x-file-name": "Visita-foto-2026-12-26T23-01-27-098Z-abcdef12.jpg",
+  }), res);
+  const [photo] = await list();
+  assert.equal(photo.audioMoment.offsetMs, 26286);
+  assert.equal(photo.audioMoment.approximate, true);
+  olderRecordings.push({ ...olderRecordings[0], _id: "64b0000000000000000000bc" });
+  assert.equal((await list())[0].audioMoment, undefined);
 });
 
 test("the same file twice is not saved twice", async () => {

@@ -12,7 +12,7 @@
     <link rel="manifest" href="/metalworks-crm/crm.webmanifest" />
     <link rel="icon" href="/metalworks-crm/crm-icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/metalworks-crm/crm-icon-180.png" />
-    <link rel="stylesheet" href="/metalworks-crm/styles.css?v=20261227-visit-audio-and-photos" />
+    <link rel="stylesheet" href="/metalworks-crm/styles.css?v=20261227-visit-moments" />
     <link rel="stylesheet" href="/metalworks-crm/premium.css?v=20261222-candidate-sms" />
     <link rel="stylesheet" href="/metalworks-crm/luna.css?v=20261213-linea2" />
     <link rel="stylesheet" href="/metalworks-crm/desktop.css?v=20261215-field3" />
@@ -1159,13 +1159,19 @@ Customer: 60632..."
       <p data-visit-transcript-status role="status"></p>
       <div data-visit-transcript-text></div>
     </dialog>
+    <dialog class="crm-visit-transcript" data-visit-moment-dialog aria-labelledby="visit-moment-title">
+      <form method="dialog"><button class="crm-secondary-button">Cerrar</button></form>
+      <h2 id="visit-moment-title"></h2>
+      <audio controls preload="metadata" aria-label="Audio de la foto"></audio>
+      <p data-visit-moment-status role="status"></p>
+    </dialog>
     <div data-mobile-status role="status" hidden></div>
     <script src="/metalworks-crm/theme.js?v=20261213-linea2"></script>
     <script defer src="/metalworks-crm/webauthn.js"></script>
     <script defer src="/metalworks-crm/access.js?v=20261214-1"></script>
-    <script src="/metalworks-crm/mobile-tools.js?v=20261227-visit-capture"></script>
-    <script src="/metalworks-crm/visit-capture.js?v=2"></script>
-    <script src="/metalworks-crm/app.js?v=20261227-visit-capture-opt-in"></script>
+    <script src="/metalworks-crm/mobile-tools.js?v=20261227-visit-moments"></script>
+    <script src="/metalworks-crm/visit-capture.js?v=3"></script>
+    <script src="/metalworks-crm/app.js?v=20261227-visit-moments"></script>
     <script src="/metalworks-crm/api-keys.js?v=20261210.2"></script>
   </body>
 </html>

@@ -2050,6 +2050,19 @@ body[data-crm-skin="executive-steel"] .crm-status-badge[data-status="paused"] {
   text-decoration: none;
 }
 
+.crm-photo-moment {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
 .crm-photo-card img {
   width: 100%;
   aspect-ratio: 1 / 1;
@@ -4749,6 +4762,7 @@ a.crm-gcal-status[href]:hover {
 }
 .crm-visit-transcript::backdrop { background: #0007; }
 .crm-visit-transcript form { display: flex; justify-content: flex-end; }
+[data-visit-moment-dialog] audio { width: 100%; }
 .crm-visit-transcript [data-visit-transcript-text] { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .crm-visit-viewfinder {
