@@ -417,6 +417,18 @@ body.crm-app-page[data-crm-skin] .crm-panel-head > .crm-chip {
     font-size: 16px;
   }
   body[data-crm-mobile-layout] .crm-thread-row:active { background: var(--crm-fill-strong); }
+  body[data-crm-mobile-layout] .crm-thread-row[data-lead-id] {
+    --job-photo-size: clamp(62px, 19.5vw, 80px);
+    grid-template-columns: 8px var(--job-photo-size) minmax(0, 1fr);
+    column-gap: 8px;
+    padding: 9px 5px 9px 0;
+  }
+  .crm-thread-row[data-lead-id] .crm-thread-dot { width: 8px; height: 8px; }
+  .crm-thread-row[data-lead-id] .crm-thread-avatar { justify-self: center; }
+  .crm-thread-row[data-lead-id] .crm-thread-avatar:has(.crm-job-photo) {
+    width: var(--job-photo-size);
+    height: var(--job-photo-size);
+  }
   body[data-crm-mobile-layout] .crm-detail-panel { padding: 9px; }
   body[data-crm-mobile-layout] .crm-opening-lead { padding: 24px 10px; text-align: center; overflow-wrap: anywhere; }
   body[data-crm-mobile-layout] .crm-detail-panel[aria-busy="true"] > :not(.crm-opening-lead) { display: none; }
@@ -430,6 +442,7 @@ body.crm-app-page[data-crm-skin] .crm-panel-head > .crm-chip {
   body[data-crm-mobile-layout] .crm-phone-tabs .crm-tab-button { position: relative; }
   body[data-crm-mobile-layout] .crm-phone-contact { gap: 10px; }
   body[data-crm-mobile-layout] .crm-phone-avatar { width: 68px; height: 68px; font-size: 26px; }
+  body[data-crm-mobile-layout] .crm-phone-avatar:has(.crm-job-photo) { width: 96px; height: 96px; }
   body[data-crm-mobile-layout] .crm-phone-contact-hero h3 { font-size: 22px; }
   body[data-crm-mobile-layout] .crm-phone-quick { margin: 2px 0 4px; }
   body[data-crm-mobile-layout] .crm-phone-link-button { min-height: 38px; }
