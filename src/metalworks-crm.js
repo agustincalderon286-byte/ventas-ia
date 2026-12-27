@@ -18,6 +18,7 @@ import { registerMetalworksCustomerSms } from "./metalworks-crm/customer-sms.js"
 import {
   buildCustomerCallPushCopy, findApplicantLeadId, findApplicantSourceLeadId, registerMetalworksCustomerCalls,
 } from "./metalworks-crm/customer-calls.js";
+import { registerCardPayments } from "./metalworks-crm/card-payments.js";
 import { CHICAGO_DOCUMENT_EMAIL, documentTextPhone } from "./metalworks-crm/client-document.js";
 import { chicagoDocumentKey, createChicagoDocumentDelivery } from "./metalworks-crm/client-document-mail.js";
 import { registerMetalworksEstimateApproval } from "./metalworks-crm/estimate-approval.js";
@@ -9102,6 +9103,8 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     estimateDiscount: { type: Number, default: 0 },
     estimateAmount: { type: Number, default: 0 },
     invoiceDepositAmount: { type: Number, default: 0 },
+    stripePaidSessions: { type: [String], default: undefined },
+    stripeCollectedCents: { type: Number, default: 0 },
     estimateValidUntil: Date,
     estimateNotes: String,
     clientDocumentType: { type: String, default: "estimate" },
@@ -14144,11 +14147,17 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     if (lead) await sendMetalworksPushAlert({ lead, alertType: "estimate_approved" });
   };
   const estimateApproval = registerMetalworksEstimateApproval(app, {
+    paymentView: (...args) => cardPayments.display(...args),
     mongoose,
     leads: MetalworksLead,
     appendActivity,
     // Every phone and browser with CRM alerts on hears when a customer approves an estimate.
     notifyTeam: ({ leadId }) => notifyEstimateApproval(leadId),
+  });
+  const cardPayments = registerCardPayments(app, {
+    mongoose, leads: MetalworksLead, requireAuth, verifyPassword: confirmStaffPassword,
+    buildSnapshot: buildMetalworksClientDocumentSnapshot, delivery: documentDelivery,
+    sms: customerSms, approvals: estimateApproval, appendActivity,
   });
   registerMetalworksEstimateOptions(app, {
     mongoose,
@@ -14167,6 +14176,7 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
   const visitTranscripts = startVisitTranscripts({ assets: MetalworksLeadAsset, mongoose });
   registerVisitTranscriptionApproval(app, { assets: MetalworksLeadAsset, mongoose, requireAuth, worker: visitTranscripts });
   const leadOperationHandlers = registerMetalworksCrmLeadOperationRoutes(app, {
+    hasActiveCardRequest: cardPayments.isActive,
     mediaStore: metalworksMediaStore,
     moveInternalCosts,
     METALWORKS_CALLBACK_TIME_ZONE,

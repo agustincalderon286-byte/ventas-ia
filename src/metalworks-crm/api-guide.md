@@ -258,3 +258,10 @@ Los estimados llevan una segunda hoja con los términos del proyecto y un botón
 
 ### Claves
 Las claves se crean y se revocan en el CRM: **More → Claves de API**. Para crear una hay que escribir la contraseña del CRM. Cada persona ve solo las suyas. La clave completa se muestra una sola vez. Si la persona cambia su contraseña, sus claves dejan de servir.
+
+### Cobros con tarjeta desde un estimado o una factura
+
+- Consulta `GET /leads/{id}/card-payments`. Muestra el documento guardado y los cobros. Los importes de la respuesta están en **centavos USD**. Comprueba el total y los pagos previos con el equipo.
+- Para preparar un anticipo de $125.50 usa `POST /leads/{id}/card-payments` con `{"kind":"deposit","amount":"125.50","channel":"email"}`. El importe de entrada está en **dólares**. Para el saldo restante usa `{"kind":"balance","channel":"sms"}`. Elige un solo canal. La ficha guardada determina el destinatario. No inventes otro importe ni otro teléfono.
+- La API guarda un borrador y devuelve `sent: false`. Nunca autoriza, envía ni proporciona el enlace de pago. Indica a la persona que abra **Cliente → Cobrar con tarjeta → Revisar envío** en el CRM. No pidas su contraseña ni reenvíes enlaces de cobro por otro medio. Si cambia el documento, descarta el borrador anterior desde la ficha y prepara otro.
+- El cliente aprueba el estimado antes del pago. Únicamente `paid` confirma que el pago se aplicó al saldo. Si aparece `review`, el equipo debe comprobar el pago en Stripe. No solicites otro cobro. No hay recordatorios automáticos.

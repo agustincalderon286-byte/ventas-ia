@@ -1,5 +1,7 @@
-const CACHE_NAME = "cmwf-operator-shell-v27";
+const CACHE_NAME = "cmwf-operator-shell-v28";
 const SHELL_URLS = [
+  "/metalworks-crm/card-payments.js?v=1",
+  "/metalworks-crm/card-payments.css?v=1",
   "/metalworks-crm/",
   "/metalworks-crm/operator/",
   "/metalworks-crm/app.js?v=20261227-job-photo",

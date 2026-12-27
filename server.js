@@ -2580,6 +2580,7 @@ const CoachMarketingAutomationRun =
   mongoose.models.CoachMarketingAutomationRun ||
   mongoose.model("CoachMarketingAutomationRun", coachMarketingAutomationRunSchema);
 
+app.post("/api/metalworks-crm/stripe/events", express.raw({ type: "application/json", limit: "256kb" }));
 app.post("/webhooks/stripe", express.raw({ type: "application/json" }), manejarWebhookStripe);
 // Meta signs the exact bytes, so these routes must run before the global JSON parser.
 const coachMetaWebhook = createCoachMetaWebhook({ store: createCoachMetaInboundModel(mongoose) });

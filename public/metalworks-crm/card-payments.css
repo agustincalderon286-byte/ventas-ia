@@ -1,0 +1,24 @@
+dialog.crm-pay{color-scheme:light;box-sizing:border-box;width:min(440px,94vw);max-height:88vh;max-height:88dvh;overscroll-behavior:contain;padding:0 18px 16px;border:0;border-radius:20px;background:#fff;color:#172335;box-shadow:0 14px 56px #101d3438;font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;overflow-wrap:anywhere}
+.crm-pay::backdrop{background:#0e182e83}
+.crm-pay header{position:sticky;top:0;z-index:1;display:flex;justify-content:space-between;align-items:center;background:#fff;padding:10px 0}
+.crm-pay header button{width:42px;background:#f2f4f7;font-size:23px;line-height:1;padding:0;margin:0}
+.crm-pay section,.crm-pay article{margin:12px 0;padding:14px;border:1px solid #dae0e8;border-radius:15px}
+.crm-pay section.pay-summary{margin-top:0;background:#142d49;color:#fff;border:0}
+.crm-pay small{font-size:13px;letter-spacing:.02em;opacity:.86}
+.crm-pay h2,.crm-pay h3,.crm-pay p{color:inherit;margin:5px 0;line-height:1.34}
+.crm-pay h2{font-size:21px}.crm-pay h3{font-size:17px}.crm-pay p{font-size:14px}
+.crm-pay .pay-summary div{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:12px;border-top:1px solid #ffffff38;padding-top:10px}
+.crm-pay .pay-summary span{font-size:13px;color:#d3dfea}
+.crm-pay .pay-summary b{display:block;color:white;font-size:16px;font-variant-numeric:tabular-nums}
+.crm-pay .pay-summary span:last-child b{color:#8eebd0}
+.crm-pay label:not([hidden]){display:block;font-size:14px;font-weight:600;margin-top:14px}
+.crm-pay input,.crm-pay select,.crm-pay button{box-sizing:border-box;width:100%;min-height:44px;margin-top:6px;border-radius:11px;font:inherit;font-size:16px;background:#fff;color:#172335;border:1px solid #cad2dc;padding:10px}
+.crm-pay button{font-weight:600;cursor:pointer}.crm-pay .pay-main{margin:16px 0 6px;background:#086648;color:white;border:0}
+.crm-pay .pay-link{font-size:14px;border:0;color:#1759a5}.crm-pay .pay-alert,.crm-pay .error{background:#fff4e4;color:#833c0a;border-radius:10px;padding:10px}
+.crm-pay [inert]{opacity:.65}.crm-pay details{margin-top:12px;font-size:14px}
+/* Keep the financial review legible in both CRM themes. */
+body.crm-app-page[data-crm-skin] dialog.crm-pay{--crm-ink:#172335}
+body.crm-app-page[data-crm-skin] dialog.crm-pay .pay-summary{--crm-ink:white}
+body.crm-app-page[data-crm-skin] dialog.crm-pay :is(.pay-summary h2,.pay-summary p){color:white}
+body.crm-app-page[data-crm-skin] dialog.crm-pay :is(.pay-alert,.error){color:#833c0a}
+@media(max-width:359px){.crm-pay .pay-summary span:last-child{width:100%}.crm-pay .pay-summary span:last-child b{display:inline;margin-left:8px}}

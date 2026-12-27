@@ -72,6 +72,7 @@ export function registerMetalworksCrmLeadOperationRoutes(app, dependencies) {
     buildMetalworksClientDocumentSnapshot,
     requestMetalworksResponse,
     sendMetalworksClientDocument,
+    hasActiveCardRequest = async () => false,
     documentTextStatus = async () => ({ canText: false, reason: "not_configured" }),
     labelStatus,
     labelAppointmentType,
@@ -684,6 +685,17 @@ export function registerMetalworksCrmLeadOperationRoutes(app, dependencies) {
         return respondError(res, 400, "Amount collected can't be higher than the total.");
       }
 
+      if (Math.round(nextInvoiceDepositAmount * 100) < (leadDoc.stripeCollectedCents || 0)) {
+        return respondError(res, 409, "El cobrado no puede ser inferior a los pagos recibidos por Stripe. Actualiza la ficha.");
+      }
+      const changingCollection = invoiceDepositAmount !== null && normalizeMoney(leadDoc.invoiceDepositAmount || 0) !== invoiceDepositAmount;
+      if (changingCollection || estimateChanged) {
+        if (await hasActiveCardRequest(leadId)) {
+          return respondError(res, 409, "Hay una solicitud de tarjeta activa. Cancélala o espera la confirmación antes de cambiar los importes.");
+        }
+        // Guard against a card settlement racing a manual edit.
+        leadDoc.$where = { ...leadDoc.$where, stripeCollectedCents: leadDoc.stripeCollectedCents || { $in: [null, 0] } };
+      }
       if (invoiceDepositAmount !== null) {
         if (normalizeMoney(leadDoc.invoiceDepositAmount || 0) !== invoiceDepositAmount) {
           clientDocumentChanged = true;
