@@ -91,7 +91,7 @@ function messageFor(p, url) {
 }
 
 export function registerCardPayments(app, {
-  mongoose, leads, requireAuth, buildSnapshot, delivery, sms, approvals, appendActivity,
+  mongoose, leads, requireAuth, verifyPassword, buildSnapshot, delivery, sms, approvals, appendActivity,
   env = process.env, model, client, now = () => new Date(), background = true,
 }) {
   const payments = model || paymentModel(mongoose);
@@ -332,8 +332,10 @@ export function registerCardPayments(app, {
     const p = await payments.findOne({ _id: req.params.id, leadId }).lean();
     if (!p) stop(404, "No se encontró la solicitud.");
     if (req.params.action === "cancel") return cancel(p, auth.email);
-    if (req.params.action !== "approve") stale();
-    checkConfirmation(p, body);
+    if (req.params.action !== "approve" || !body.confirm || body.confirm.id !== p._id ||
+      !["cents","kind","channel","destination","collected","total","documentType"].every(k => body.confirm[k] === p[k])) stale();
+    const verified = typeof body.password === "string" && await verifyPassword(req, auth.email, body.password);
+    if (!verified || verified.blocked) stop(403, "Comprueba tu contraseña del CRM o espera si hay demasiados intentos.");
     return approve(p, auth);
   }, true));
 

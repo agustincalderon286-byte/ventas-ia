@@ -76,7 +76,7 @@ function setup(type = "invoice") {
   };
   const card = registerCardPayments(app,{ model,leads,client,approvals,buildSnapshot,background:false,now,
     env:{CMWF_STRIPE_SECRET_KEY:"rk_live_"+"fixture",CMWF_DOCUMENT_MAIL_TOKEN:"demo"},
-    requireAuth:async req=>req.auth,
+    requireAuth:async req=>req.auth, verifyPassword:async(req,email,password)=>password==="staff",
     appendActivity:async event=>events.push(event),
     delivery:{send:async({message})=>{messages.push(message.text);return {delivered:settings.sent};},
       sendText:async({deliver})=>({delivered:(await deliver()).ok})},
@@ -92,7 +92,7 @@ function setup(type = "invoice") {
     return res;
   };
   const draft = async(body=deposit)=>(await call("post"+base.replace("/leads","/v1/leads"),body,{api:true})).body.draft;
-  const send = (p,opts={})=>call("post"+base+"/:id/:action",{confirm:p,approved:true},opts);
+  const send = (p,opts={})=>call("post"+base+"/:id/:action",{confirm:p,password:"staff"},opts);
   return {lead,settings,events,sessions,messages,model,card,call,draft,send,checkout:()=>call("post"+checkout)};
 }
 
@@ -103,12 +103,12 @@ test("amounts use cents, subtract prior collections and reject unsafe proposals"
   assert.throws(()=>paymentTerms(s,"balance",45,"sms"));
   assert.throws(()=>paymentTerms(s,"balance",null,"both"));
 });
-test("assistant draft has no payment URL. Web approval requires a staff session, same origin, explicit yes and unchanged terms",async()=>{
+test("assistant draft has no payment URL. Web approval requires human credentials, same origin and unchanged terms",async()=>{
   const h=setup(), p=await h.draft();
   assert.equal(p.status,"draft");assert.doesNotMatch(JSON.stringify(p),/https:|sessionId|linkId/);
   assert.equal((await h.send(p,{api:true})).code,403);
   assert.equal((await h.send(p,{origin:"https://untrusted.example"})).code,403);
-  assert.equal((await h.call("post"+base+"/:id/:action",{confirm:p})).code,428);
+  assert.equal((await h.call("post"+base+"/:id/:action",{confirm:p})).code,403);
   for (const change of [{cents:1},{channel:"sms"},{destination:"bad@example.test"}]) assert.equal((await h.send({...p,...change})).code,409);
   h.lead.email="new@example.test";
   assert.equal((await h.send(p)).code,409);

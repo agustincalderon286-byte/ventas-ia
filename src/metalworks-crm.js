@@ -14155,7 +14155,7 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     notifyTeam: ({ leadId }) => notifyEstimateApproval(leadId),
   });
   const cardPayments = registerCardPayments(app, {
-    mongoose, leads: MetalworksLead, requireAuth,
+    mongoose, leads: MetalworksLead, requireAuth, verifyPassword: confirmStaffPassword,
     buildSnapshot: buildMetalworksClientDocumentSnapshot, delivery: documentDelivery,
     sms: customerSms, approvals: estimateApproval, appendActivity,
   });
