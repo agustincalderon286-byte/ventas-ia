@@ -6,6 +6,7 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 // Photos stay in MongoDB like the ones uploaded from the CRM screen. Videos are too big
 // for a database document, so they go to Cloudflare R2 and the CRM hands out short links.
 export const METALWORKS_MEDIA_IMAGE_MAX_BYTES = 8 * 1024 * 1024;
+export const METALWORKS_MEDIA_AUDIO_MAX_BYTES = 12 * 1024 * 1024;
 export const METALWORKS_MEDIA_VIDEO_MAX_BYTES = 100 * 1024 * 1024;
 export const METALWORKS_MEDIA_LINK_SECONDS = 300;
 export const METALWORKS_MEDIA_DEFAULT_BUCKET = "metalworks-crm-media";
@@ -28,7 +29,19 @@ const VIDEO_TYPES = new Map([
   ["video/x-m4v", "video/x-m4v"],
 ]);
 
-export const METALWORKS_MEDIA_ACCEPTED_TYPES = [...new Set([...IMAGE_TYPES.values(), ...VIDEO_TYPES.values()])];
+const AUDIO_TYPES = new Map([
+  ["audio/mp4", "audio/mp4"],
+  ["audio/m4a", "audio/mp4"],
+  ["audio/x-m4a", "audio/mp4"],
+  ["audio/webm", "audio/webm"],
+  ["audio/ogg", "audio/ogg"],
+  ["audio/mpeg", "audio/mpeg"],
+  ["audio/wav", "audio/wav"],
+  ["audio/x-wav", "audio/wav"],
+  ["audio/flac", "audio/flac"],
+]);
+
+export const METALWORKS_MEDIA_ACCEPTED_TYPES = [...new Set([...IMAGE_TYPES.values(), ...VIDEO_TYPES.values(), ...AUDIO_TYPES.values()])];
 
 export function classifyMediaType(value = "") {
   const type = String(value || "").split(";")[0].trim().toLowerCase();
@@ -41,11 +54,15 @@ export function classifyMediaType(value = "") {
     return { mimeType: VIDEO_TYPES.get(type), kind: "video", maxBytes: METALWORKS_MEDIA_VIDEO_MAX_BYTES };
   }
 
+  if (AUDIO_TYPES.has(type)) {
+    return { mimeType: AUDIO_TYPES.get(type), kind: "audio", maxBytes: METALWORKS_MEDIA_AUDIO_MAX_BYTES };
+  }
+
   return null;
 }
 
 export function getMediaKind(mimeType = "") {
-  return String(mimeType || "").toLowerCase().startsWith("video/") ? "video" : "image";
+  return classifyMediaType(mimeType)?.kind || "image";
 }
 
 export function cleanMediaFileName(value = "", fallback = "archivo") {

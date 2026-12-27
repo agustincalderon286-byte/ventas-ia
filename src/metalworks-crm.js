@@ -41,6 +41,7 @@ import { registerMetalworksApplicantApiRoutes } from "./metalworks-crm/api-appli
 import { getMasterContextRevisionModel, registerMasterContextRoutes } from "./metalworks-crm/master-context.js";
 import { getMetalworksInternalCostModels, registerMetalworksInternalCosts } from "./metalworks-crm/internal-costs.js";
 import { createMetalworksMediaStore, getMediaKind } from "./metalworks-crm/media.js";
+import { startVisitTranscripts, registerVisitTranscriptionApproval } from "./metalworks-crm/visit-transcripts.js";
 import { registerMetalworksCrmEntryRedirects } from "./metalworks-crm/origin.js";
 import { getMetalworksPasamanosModel, registerMetalworksPasamanosRoutes } from "./metalworks-crm/pasamanos-routes.js";
 import { registerMetalworksFabrication } from "./metalworks-crm/fabrication-routes.js";
@@ -7297,6 +7298,7 @@ function cleanLeadAsset(doc = null) {
     fileName: doc.fileName || "",
     mimeType: doc.mimeType || "",
     kind: getMediaKind(doc.mimeType || ""),
+    ...(doc.transcriptStatus && { transcriptStatus: doc.transcriptStatus }),
     sizeBytes: Number(doc.sizeBytes || 0) || 0,
     uploadedAt: doc.uploadedAt ? new Date(doc.uploadedAt).toISOString() : "",
     downloadUrl: doc._id
@@ -9250,10 +9252,24 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     // "mongo" keeps the bytes in fileData; "r2" keeps them in Cloudflare R2 under r2Key (videos).
     storage: { type: String, default: "mongo" },
     r2Key: String,
+    uploadId: String,
+    transcriptStatus: String,
+    transcriptRetryAt: Date,
+    transcriptWorker: String,
+    transcriptAttempts: Number,
+    visitTranscript: { type: String, select: false },
+    visitTranscriptTruncated: Boolean,
+    visitTranscriptionApprovedAt: Date,
+    visitTranscriptionApprovedBy: { type: String, select: false },
     uploadedAt: { type: Date, default: Date.now, index: true },
     updatedAt: Date,
     createdAt: { type: Date, default: Date.now },
   });
+
+  metalworksLeadAssetSchema.index({ leadId: 1, uploadId: 1 }, {
+    unique: true, partialFilterExpression: { uploadId: { $type: "string" } },
+  });
+  metalworksLeadAssetSchema.index({ transcriptStatus: 1, transcriptRetryAt: 1 });
 
   const metalworksCrmSessionSchema = new mongoose.Schema({
     adminEmail: { type: String, required: true, index: true },
@@ -10903,8 +10919,8 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     }
 
     const docs = await MetalworksLeadAsset.find({ leadId })
-      .select("-fileData")
-      .sort({ uploadedAt: -1, createdAt: -1 })
+      .select("-fileData -visitTranscript")
+      .sort({ uploadedAt: -1, _id: -1 })
       .limit(24)
       .lean();
 
@@ -14134,6 +14150,8 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     notifyTeam: notifyEstimateApproval,
   });
   const metalworksMediaStore = createMetalworksMediaStore();
+  const visitTranscripts = startVisitTranscripts({ assets: MetalworksLeadAsset, mongoose });
+  registerVisitTranscriptionApproval(app, { assets: MetalworksLeadAsset, mongoose, requireAuth, worker: visitTranscripts });
   const leadOperationHandlers = registerMetalworksCrmLeadOperationRoutes(app, {
     mediaStore: metalworksMediaStore,
     moveInternalCosts,

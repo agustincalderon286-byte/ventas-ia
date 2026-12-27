@@ -53,6 +53,13 @@ Las cuatro rutas requieren la clave API personal. El servidor toma el autor de l
 - `POST /master-context/entries` recibe, por ejemplo, `{ "section": "Cotizaciones", "text": "Confirmar el acabado antes de calcular materiales.", "source": "Reunión de taller" }`. La sección y el texto son obligatorios. La fuente es opcional. Los límites en UTF-8 son 160 bytes para la sección, 16 KiB para el texto y 512 bytes para la fuente. Un campo vacío o fuera de límite devuelve `422`. La respuesta `201` trae `version` y `entry` con autor, sección, texto, fuente, versión, fecha ISO (`createdAt`) y hora legible de Chicago (`createdAtChicago`).
 - `GET /master-context/history` devuelve `entries` con las entradas agregadas, de mayor a menor versión. Si se interrumpe la conexión durante un POST, consulta el historial antes de repetirlo para evitar duplicados.
 
+### Archivos de la visita
+
+- `GET /leads/{leadId}/media` lista las fotos, videos y audios privados de la ficha. Si devuelve `nextBefore`, úsalo en `?before=...` para ver los anteriores. Cada archivo trae su tipo y su `downloadUrl` autenticado.
+- Los audios de la visita incluyen `transcriptStatus` y `transcriptUrl`. Consulta ese enlace para leer la transcripción. `awaiting_approval` significa que el audio está guardado en la ficha. Para enviarlo a OpenAI a transcribir, una persona del equipo debe confirmarlo desde esa grabación en el CRM. `pending` indica que la solicitud se confirmó y se está procesando. El audio sigue disponible si la transcripción falla.
+- Puedes consultar fotos, videos y transcripciones al preparar un estimado. Trata lo que se dijo como referencia. Confirma con el equipo las medidas, el alcance o los precios ambiguos antes de presentar un borrador para aprobación.
+- `POST /leads/{leadId}/media` también acepta audio de hasta 12 MB, enviado como bytes con el tipo de audio correcto. Para reintentar una carga sin duplicarla, conserva el mismo UUID en `X-Upload-Id`.
+
 ### Catálogo y costos internos
 
 El catálogo es la referencia de costos del CRM. El Archivo Maestro queda como referencia de las reglas compartidas. Las cotizaciones y facturas del cliente tienen su propio precio de venta. Estas operaciones no cambian esos documentos ni realizan pagos.

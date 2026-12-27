@@ -336,7 +336,8 @@ export function registerMetalworksCrmApiRoutes(app, dependencies) {
 
   function rewriteAssetUrl(asset) {
     return asset && asset.id
-      ? { ...asset, downloadUrl: `${V1}/assets/${asset.id}/content` }
+      ? { ...asset, downloadUrl: `${V1}/assets/${asset.id}/content`,
+          ...(asset.kind === "audio" && { transcriptUrl: `${V1}/assets/${asset.id}/transcript` }) }
       : asset;
   }
 
@@ -350,6 +351,10 @@ export function registerMetalworksCrmApiRoutes(app, dependencies) {
       sizeBytes: Number(doc?.sizeBytes || 0) || 0,
       uploadedAt: doc?.uploadedAt ? new Date(doc.uploadedAt).toISOString() : "",
       downloadUrl: `${V1}/assets/${id}/content`,
+      ...(getMediaKind(doc?.mimeType) === "audio" && {
+        transcriptStatus: doc?.transcriptStatus || "unavailable",
+        transcriptUrl: `${V1}/assets/${id}/transcript`,
+      }),
     };
   }
 
@@ -547,6 +552,7 @@ export function registerMetalworksCrmApiRoutes(app, dependencies) {
         leadSms: `${V1}/leads/{leadId}/sms`,
         materialCatalog: `${V1}/internal-costs/catalog`,
         jobCosts: `${V1}/internal-costs/jobs/{leadId}`,
+        leadMedia: `${V1}/leads/{leadId}/media`,
       },
     });
   });
@@ -1124,7 +1130,40 @@ export function registerMetalworksCrmApiRoutes(app, dependencies) {
     return handlers.handleLeadMerge(req, withApiResponse(res, transform));
   });
 
-  // Upload one photo or video to a lead. Raw bytes with the file's Content-Type (and the
+  app.get(`${V1}/leads/:leadId/media`, async (req, res) => {
+    if (!await requireAuth(req, res)) return;
+    res.set("Cache-Control", "private, no-store");
+    const leadDoc = await loadLeadOr404(req, res);
+    if (!leadDoc) return;
+    const filter = { leadId: leadDoc._id };
+    if (req.query?.before) {
+      if (!isValidId(req.query.before)) return apiError(res, 400, "invalid_cursor", "Revisa el identificador del último archivo.");
+      const anchor = await MetalworksLeadAsset.findOne({ ...filter, _id: req.query.before }).select("uploadedAt").lean();
+      if (!anchor) return apiError(res, 404, "media_not_found", "No encontré el archivo de referencia en esta ficha.");
+      filter.$or = [{ uploadedAt: { $lt: anchor.uploadedAt } }, { uploadedAt: anchor.uploadedAt, _id: { $lt: anchor._id } }];
+    }
+    const rows = await MetalworksLeadAsset.find(filter).select("-fileData -visitTranscript")
+      .sort({ uploadedAt: -1, _id: -1 }).limit(25).lean();
+    const assets = rows.slice(0, 24).map(apiAsset);
+    return res.json({ assets, nextBefore: rows.length > 24 ? assets.at(-1).id : null });
+  });
+
+  app.get(`${V1}/assets/:assetId/transcript`, async (req, res) => {
+    if (!await requireAuth(req, res)) return;
+    res.set("Cache-Control", "private, no-store");
+    if (!isValidId(req.params.assetId)) return apiError(res, 400, "invalid_asset", "Identificador de audio inválido.");
+    const asset = await MetalworksLeadAsset.findById(req.params.assetId)
+      .select("leadId mimeType transcriptStatus visitTranscriptTruncated +visitTranscript").lean();
+    if (!asset?.leadId || getMediaKind(asset.mimeType) !== "audio") {
+      return apiError(res, 404, "audio_not_found", "No encontré ese audio de visita.");
+    }
+    return res.json({
+      assetId: String(asset._id), leadId: String(asset.leadId), status: asset.transcriptStatus || "unavailable",
+      transcript: asset.visitTranscript || "", truncated: Boolean(asset.visitTranscriptTruncated),
+    });
+  });
+
+  // Upload a photo, video or recording to a lead. Raw bytes with the file's Content-Type (and the
   // name in X-File-Name), or JSON { fileName, dataUrl } for small files.
   app.post(`${V1}/leads/:leadId/media`, async (req, res) => {
     const auth = await requireAuth(req, res);
@@ -1164,9 +1203,10 @@ export function registerMetalworksCrmApiRoutes(app, dependencies) {
       fileName = decodeFileNameHeader(req.headers?.["x-file-name"] || "");
     }
 
-    const limitLabel = type.kind === "video" ? "100 MB" : "8 MB";
+    const limitLabel = type.kind === "video" ? "100 MB" : type.kind === "audio" ? "12 MB" : "8 MB";
+    const fileLabel = type.kind === "video" ? "video" : type.kind === "audio" ? "audio" : "foto";
     if (declaredBytes > type.maxBytes) {
-      return apiError(res, 413, "file_too_large", `Cada ${type.kind === "video" ? "video" : "foto"} puede pesar hasta ${limitLabel}.`, { maxBytes: type.maxBytes });
+      return apiError(res, 413, "file_too_large", `Cada ${fileLabel} puede pesar hasta ${limitLabel}.`, { maxBytes: type.maxBytes });
     }
     if (isJson && !declaredBytes) {
       return apiError(res, 422, "empty_file", "El archivo esta vacio.");
@@ -1178,10 +1218,17 @@ export function registerMetalworksCrmApiRoutes(app, dependencies) {
     const leadDoc = await loadLeadOr404(req, res, { lean: false });
     if (!leadDoc) return;
 
-    fileName = cleanMediaFileName(fileName, type.kind === "video" ? "video" : "foto");
+    fileName = cleanMediaFileName(fileName, fileLabel);
+    const uploadId = type.kind === "audio" ? req.headers?.["x-upload-id"] : "";
+    if (uploadId && !/^[0-9a-f-]{36}$/i.test(uploadId)) {
+      return apiError(res, 422, "invalid_upload_id", "Usa un UUID en X-Upload-Id.");
+    }
+    const identity = uploadId
+      ? { leadId: leadDoc._id, uploadId }
+      : { leadId: leadDoc._id, fileName, sizeBytes: declaredBytes };
 
     try {
-      const existing = await MetalworksLeadAsset.findOne({ leadId: leadDoc._id, fileName, sizeBytes: declaredBytes })
+      const existing = await MetalworksLeadAsset.findOne(identity)
         .select("-fileData")
         .lean();
       if (existing) {
@@ -1191,7 +1238,9 @@ export function registerMetalworksCrmApiRoutes(app, dependencies) {
       const uploadedAt = now();
       const assetFields = {
         leadId: leadDoc._id,
-        sourceType: "api_upload",
+        sourceType: type.kind === "audio" ? "field_visit_audio" : "api_upload",
+        ...(uploadId && { uploadId }),
+        ...(type.kind === "audio" && { transcriptStatus: "awaiting_approval" }),
         fileName,
         mimeType: type.mimeType,
         sizeBytes: declaredBytes,
@@ -1222,8 +1271,8 @@ export function registerMetalworksCrmApiRoutes(app, dependencies) {
 
       await appendActivity({
         leadId: leadDoc._id,
-        activityType: type.kind === "video" ? "crm_video_uploaded" : "crm_photo_uploaded",
-        title: type.kind === "video" ? "Video agregado" : "Foto agregada",
+        activityType: type.kind === "image" ? "crm_photo_uploaded" : `crm_${type.kind}_uploaded`,
+        title: type.kind === "audio" ? "Audio de visita agregado" : type.kind === "video" ? "Video agregado" : "Foto agregada",
         body: `Se agrego ${fileName}.`,
         meta: { adminEmail: auth.email, fileNames: [fileName], assetId: String(assetDoc._id) },
         req,
@@ -1232,7 +1281,11 @@ export function registerMetalworksCrmApiRoutes(app, dependencies) {
       return res.status(201).json({ ok: true, as_of: now().toISOString(), duplicate: false, asset: apiAsset(assetDoc) });
     } catch (error) {
       if (error?.code === "too_large") {
-        return apiError(res, 413, "file_too_large", `Cada foto puede pesar hasta ${limitLabel}.`, { maxBytes: type.maxBytes });
+        return apiError(res, 413, "file_too_large", `Cada ${fileLabel} puede pesar hasta ${limitLabel}.`, { maxBytes: type.maxBytes });
+      }
+      if (uploadId && error?.code === 11000) {
+        const existing = await MetalworksLeadAsset.findOne(identity).select("-fileData").lean();
+        if (existing) return res.json({ ok: true, as_of: now().toISOString(), duplicate: true, asset: apiAsset(existing) });
       }
       console.error("Error saving Metal Works API media:", error.message);
       return apiError(res, 500, "upload_failed", "No pude guardar ese archivo. Intenta otra vez.");

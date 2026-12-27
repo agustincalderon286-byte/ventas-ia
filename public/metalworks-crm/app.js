@@ -572,6 +572,10 @@ const photoSummary = document.querySelector("[data-crm-photo-summary]");
 const photoUploadTrigger = document.querySelector("[data-crm-photo-upload-trigger]");
 const photoUploadInput = document.querySelector("[data-crm-photo-upload-input]");
 const photoUploadFeedback = document.querySelector("[data-crm-photo-upload-feedback]");
+const visitMore = document.querySelector("[data-visit-more]");
+const visitTranscriptDialog = document.querySelector("[data-visit-transcript-dialog]");
+let visitRecorder;
+let visitGallery = { leadId: "", older: [], nextBefore: undefined };
 
 function escapeHtml(value = "") {
   return String(value || "")
@@ -4020,6 +4024,7 @@ async function openLeadWorkspace(leadId = "") {
 
   const mobile = isMobileCrmLayout();
   const current = state.leadDetail?.lead?.id === safeLeadId;
+  if (!current) visitRecorder?.selectLead("");
   rememberSelectedLead(safeLeadId);
   document.querySelectorAll(".crm-thread-row[data-lead-id]").forEach(row => {
     row.classList.toggle("is-active", row.dataset.leadId === safeLeadId);
@@ -4378,44 +4383,77 @@ function mountSearchKingsSmsMediaPreviews() {
   });
 }
 
-function renderLeadAssets(assets = [], smsMediaUrls = []) {
-  if (!photoSection || !photoGrid || !photoSummary) {
-    return;
-  }
+function visitAssetKind(asset) {
+  if (asset.kind === "video" || asset.mimeType?.startsWith("video/")) return "video";
+  if (asset.kind === "audio" || asset.mimeType?.startsWith("audio/")) return "audio";
+  return "image";
+}
 
-  const safeAssets = Array.isArray(assets) ? assets.filter((item) => item?.downloadUrl) : [];
+function renderVisitAudio(asset) {
+  const status = asset.transcriptStatus || "unavailable";
+  const statusText = {
+    awaiting_approval: "Audio guardado", pending: "Preparando transcripción", ready: "Transcripción lista",
+    empty: "No se detectó voz", failed: "No se pudo transcribir", unavailable: "Audio disponible",
+  }[status] || "";
+  return `
+    <article class="crm-photo-card crm-visit-audio">
+      <span>${escapeHtml(asset.fileName || "Audio de visita")}</span>
+      <audio controls preload="none" data-visit-audio="${escapeAttribute(asset.id)}" src="${escapeAttribute(asset.downloadUrl)}"></audio>
+      <small>${escapeHtml([asset.uploadedAt && formatDate(asset.uploadedAt), statusText].filter(Boolean).join(" · "))}</small>
+      <div class="crm-card-actions">
+        ${["awaiting_approval", "failed", "unavailable"].includes(status)
+          ? `<button class="crm-card-action" type="button" data-visit-request-transcript="${escapeAttribute(asset.id)}">${status === "failed" ? "Reintentar transcripción" : "Transcribir audio"}</button>`
+          : `<button class="crm-card-action" type="button" data-visit-transcript="${escapeAttribute(asset.id)}">Ver transcripción</button>`}
+        ${status === "ready" ? `<button type="button" class="crm-card-action" data-visit-estimate="${escapeAttribute(asset.id)}">Preparar borrador con este audio</button>` : ""}
+      </div>
+    </article>`;
+}
+
+function renderLeadAssets(assets = [], smsMediaUrls = []) {
+  if (!photoSection || !photoGrid || !photoSummary) return;
+
+  const leadId = state.leadDetail?.lead?.id || "";
+  if (visitGallery.leadId !== leadId) {
+    visitGallery = { leadId, older: [], nextBefore: undefined };
+  }
+  const current = Array.isArray(assets) ? assets.filter(item => item?.downloadUrl) : [];
+  const savedIds = new Set(current.map(item => item.id));
+  const safeAssets = current.concat(visitGallery.older.filter(item => !savedIds.has(item.id)));
   const safeSmsMediaUrls = Array.isArray(smsMediaUrls)
-    ? smsMediaUrls.map(normalizeSearchKingsSmsMediaUrl).filter(Boolean)
-    : [];
-  photoSection.hidden = false;
+    ? smsMediaUrls.map(normalizeSearchKingsSmsMediaUrl).filter(Boolean) : [];
+  if (visitMore) {
+    const next = visitGallery.nextBefore === undefined && current.length >= 24
+      ? current.at(-1)?.id : visitGallery.nextBefore;
+    visitMore.hidden = !next || !leadId;
+    visitMore.dataset.before = next || "";
+  }
+  photoSection.hidden = !leadId;
+  const signature = JSON.stringify([leadId, safeAssets.map(x => [x.id, x.downloadUrl, x.transcriptStatus]), safeSmsMediaUrls]);
+  if (photoGrid.dataset.visitSignature === signature) return;
+  photoGrid.dataset.visitSignature = signature;
+
+  const keepPlaying = new Map();
+  photoGrid.querySelectorAll("audio[data-visit-audio]").forEach(element => {
+    if (safeAssets.some(asset => asset.id === element.dataset.visitAudio)) keepPlaying.set(element.dataset.visitAudio, element);
+    else element.pause();
+  });
 
   if (!safeAssets.length && !safeSmsMediaUrls.length) {
-    photoSummary.textContent = "Todavía no hay fotos ni videos.";
-    photoGrid.innerHTML = `
-      <div class="crm-photo-empty">
-        Sube fotos del lugar o del avance para que todo el equipo las vea en este lead. Los asistentes también pueden subir fotos y videos.
-      </div>
-    `;
+    photoSummary.textContent = "Todavía no hay archivos de la visita.";
+    photoGrid.replaceChildren();
     return;
   }
-
-  const isVideoAsset = (asset) => asset?.kind === "video" || String(asset?.mimeType || "").startsWith("video/");
-  const videoCount = safeAssets.filter(isVideoAsset).length;
-  const photoCount = safeAssets.length - videoCount;
-  const savedPhotosLabel = [
-    photoCount ? `${photoCount} foto${photoCount === 1 ? "" : "s"}` : "",
-    videoCount ? `${videoCount} video${videoCount === 1 ? "" : "s"}` : "",
-  ]
-    .filter(Boolean)
-    .join(" · ")
-    .concat(safeAssets.length ? " guardados" : "");
-  const smsMediaLabel = safeSmsMediaUrls.length
-    ? `${safeSmsMediaUrls.length} archivo${safeSmsMediaUrls.length === 1 ? "" : "s"} de SMS`
-    : "";
-  photoSummary.textContent = [savedPhotosLabel, smsMediaLabel].filter(Boolean).join(" · ");
+  const counts = { image: 0, video: 0, audio: 0 };
+  safeAssets.forEach(asset => { counts[visitAssetKind(asset)] += 1; });
+  const label = (count, word) => count ? `${count} ${word}${count === 1 ? "" : "s"}` : "";
+  photoSummary.textContent = [
+    label(counts.image, "foto"), label(counts.video, "video"), label(counts.audio, "audio"),
+    safeSmsMediaUrls.length ? `${label(safeSmsMediaUrls.length, "archivo")} de SMS` : "",
+  ].filter(Boolean).join(" · ");
   photoGrid.innerHTML = [
     ...safeAssets.map((asset) =>
-      isVideoAsset(asset)
+      visitAssetKind(asset) === "audio" ? renderVisitAudio(asset)
+        : visitAssetKind(asset) === "video"
         ? `
         <article class="crm-photo-card crm-video-card">
           <video
@@ -4454,7 +4492,112 @@ function renderLeadAssets(assets = [], smsMediaUrls = []) {
       `,
     ),
   ].join("");
+  photoGrid.querySelectorAll("audio[data-visit-audio]").forEach(element => {
+    const previous = keepPlaying.get(element.dataset.visitAudio);
+    if (previous) element.replaceWith(previous);
+  });
   mountSearchKingsSmsMediaPreviews();
+}
+
+async function loadOlderVisitMedia() {
+  const gallery = visitGallery;
+  const before = visitMore?.dataset.before;
+  if (!before || !gallery.leadId || visitMore.disabled) return;
+  visitMore.disabled = true;
+  try {
+    const data = await apiRequest("/api/metalworks-crm/v1/leads/" + encodeURIComponent(gallery.leadId)
+      + "/media?before=" + encodeURIComponent(before));
+    if (gallery !== visitGallery) return;
+    gallery.older.push(...(data.assets || []));
+    gallery.nextBefore = data.nextBefore || null;
+    renderLeadAssets(state.leadDetail?.assets || [], getSearchKingsSmsMediaUrls(state.leadDetail));
+  } catch (error) {
+    if (gallery === visitGallery) mobileTools.notify(error.message, 6000);
+  } finally {
+    visitMore.disabled = false;
+  }
+}
+
+async function showVisitTranscript(assetId) {
+  if (!visitTranscriptDialog || visitTranscriptDialog.open) return;
+  const leadId = state.leadDetail?.lead?.id;
+  const status = visitTranscriptDialog.querySelector("[data-visit-transcript-status]");
+  const content = visitTranscriptDialog.querySelector("[data-visit-transcript-text]");
+  status.textContent = "Consultando la transcripción…";
+  content.textContent = "";
+  visitTranscriptDialog.showModal();
+  try {
+    const result = await apiRequest("/api/metalworks-crm/v1/assets/" + encodeURIComponent(assetId) + "/transcript");
+    if (!visitTranscriptDialog.open || state.leadDetail?.lead?.id !== leadId) return;
+    content.textContent = result.transcript || "";
+    status.textContent = {
+      ready: result.truncated ? "La transcripción disponible se acortó. El audio completo sigue en la ficha." : "",
+      awaiting_approval: "El audio está guardado. Puedes solicitar su transcripción desde la ficha.",
+      pending: "El audio está guardado. La transcripción todavía se está preparando.",
+      empty: "No se detectó conversación. Puedes escuchar el audio en la ficha.",
+      failed: "El audio está guardado, pero no se pudo transcribir.",
+      unavailable: "La transcripción no está disponible para este audio.",
+    }[result.status] || "";
+    if (result.status !== "pending") void loadLeadDetail(leadId).catch(() => {});
+  } catch (error) {
+    if (visitTranscriptDialog.open && state.leadDetail?.lead?.id === leadId) status.textContent = error.message;
+  }
+}
+
+async function requestVisitTranscript(button) {
+  const leadId = state.leadDetail?.lead?.id;
+  const assetId = button.dataset.visitRequestTranscript;
+  if (!leadId || leadId !== state.selectedLeadId || !assetId || button.disabled) return;
+  if (!window.confirm("Se enviará el audio completo de esta grabación a OpenAI para transcribirlo. Confirma que tienes permiso del cliente para compartir la grabación con ese fin.")) return;
+  button.disabled = true;
+  try {
+    await apiRequest("/api/metalworks-crm/assets/" + encodeURIComponent(assetId) + "/request-transcript", {
+      method: "POST", body: { leadId, confirm: "send_full_audio_to_openai" },
+    });
+    if (state.selectedLeadId === leadId) {
+      mobileTools.notify("Transcripción solicitada.");
+      await loadLeadDetail(leadId);
+    }
+  } catch (error) {
+    mobileTools.notify(error.message, 6000);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function bindVisitMedia() {
+  visitRecorder = bindVisitAudioRecorder({
+    enqueue: (leadId, files) => mobileTools.enqueue(leadId, files),
+    notify: mobileTools.notify,
+  });
+  document.querySelectorAll("[data-visit-picker]").forEach(button => {
+    const input = photoSection?.querySelector(`[data-visit-file="${button.dataset.visitPicker}"]`);
+    if (!input) return;
+    button.addEventListener("click", () => {
+      const leadId = state.leadDetail?.lead?.id;
+      if (!leadId || state.selectedLeadId !== leadId || visitRecorder?.busy()) return;
+      input.dataset.lead = leadId;
+      input.click();
+    });
+    input.addEventListener("change", handleManualPhotoUpload);
+  });
+  visitMore?.addEventListener("click", loadOlderVisitMedia);
+  photoGrid?.addEventListener("click", (event) => {
+    const show = event.target.closest("[data-visit-transcript]");
+    const request = event.target.closest("[data-visit-request-transcript]");
+    const estimate = event.target.closest("[data-visit-estimate]");
+    if (request) void requestVisitTranscript(request);
+    if (show) void showVisitTranscript(show.dataset.visitTranscript);
+    if (estimate && state.selectedLeadId === state.leadDetail?.lead?.id) {
+      setDetailTab("profile");
+      const section = documentDictation?.closest("details");
+      if (section) {
+        section.open = true;
+        section.scrollIntoView({ block: "start" });
+      }
+      void prepareClientDocument(estimate.dataset.visitEstimate);
+    }
+  });
 }
 
 function syncManualPhotoUploadUi(lead = null) {
@@ -4462,7 +4605,7 @@ function syncManualPhotoUploadUi(lead = null) {
 
   if (photoUploadTrigger) {
     photoUploadTrigger.disabled = !enabled;
-    photoUploadTrigger.textContent = "Agregar fotos o videos";
+    photoUploadTrigger.textContent = "Adjuntar archivos";
   }
 
   if (photoUploadInput) {
@@ -4479,7 +4622,6 @@ const contactGroups = contactView?.querySelector("[data-crm-contact-groups]");
 const contactFieldsToggle = contactView?.querySelector("[data-crm-contact-fields-toggle]");
 const contactFieldsPicker = contactView?.querySelector("[data-crm-contact-fields-picker]");
 const contactFieldsOptions = contactView?.querySelector("[data-crm-contact-fields-options]");
-const contactPhotoCount = contactView?.querySelector("[data-crm-contact-photo-count]");
 
 const CRM_CONTACT_GROUPS = [
   { key: "contact", label: "" },
@@ -4562,7 +4704,7 @@ function renderContactFieldsPicker() {
     </label>`).join("");
 }
 
-function renderContactCard(lead = null, assets = []) {
+function renderContactCard(lead = null) {
   if (!contactView) return;
   if (!lead) {
     contactGroups.innerHTML = "";
@@ -4614,8 +4756,6 @@ function renderContactCard(lead = null, assets = []) {
     return rows.length ? `<div class="crm-phone-group">${rows.join("")}</div>` : "";
   }).join("") || '<p class="crm-phone-empty">No hay datos para mostrar. Usa «Elegir datos» o llénalos en Detalles.</p>';
 
-  const photos = (assets || []).length;
-  if (contactPhotoCount) contactPhotoCount.textContent = photos ? `${photos} ›` : "›";
 }
 
 function bindContactCard() {
@@ -4630,7 +4770,7 @@ function bindContactCard() {
   contactFieldsOptions?.addEventListener("change", () => {
     const keys = Array.from(contactFieldsOptions.querySelectorAll("input:checked")).map((input) => input.value);
     saveVisibleContactFields(keys);
-    renderContactCard(state.leadDetail?.lead || null, state.leadDetail?.assets || []);
+    renderContactCard(state.leadDetail?.lead || null);
   });
   contactView.querySelectorAll("[data-crm-contact-quick]").forEach((element) => {
     element.addEventListener("click", (event) => {
@@ -4647,11 +4787,6 @@ function bindContactCard() {
   contactView.querySelectorAll("[data-crm-contact-open]").forEach((button) => {
     button.addEventListener("click", () => {
       const target = button.dataset.crmContactOpen;
-      if (target === "photos") {
-        setDetailTab("profile");
-        document.querySelector("[data-crm-photo-section]")?.scrollIntoView({ block: "start", behavior: "smooth" });
-        return;
-      }
       setDetailTab(target);
     });
   });
@@ -5028,6 +5163,8 @@ function renderLeadDetail(detail = null, fromCache = false) {
   }
 
   state.leadDetail = detail;
+  visitRecorder?.selectLead(state.view === "leads" ? detail?.lead?.id : "");
+  if (previousLeadId !== detail?.lead?.id && visitTranscriptDialog?.open) visitTranscriptDialog.close();
 
   if (!detail?.lead) {
     detailWrap.hidden = true;
@@ -5278,7 +5415,7 @@ function renderLeadDetail(detail = null, fromCache = false) {
     conversationSummary: lead.conversationSummary || "",
   });
   renderActivityCards(activityList, detail.activity || []);
-  renderContactCard(lead, detail.assets || []);
+  renderContactCard(lead);
   if (lead.id !== previousLeadId && state.detailTab !== "conversation") void refreshCustomerSms();
   renderPhoneThread();
   setDetailTab(state.detailTab || "contact");
@@ -5889,10 +6026,11 @@ function dictateClientDocument() {
   }
 }
 
-async function prepareClientDocument() {
+async function prepareClientDocument(visitAudioId = "") {
   const leadId = state.selectedLeadId;
   const transcript = documentDictation?.value.trim();
-  if (!leadId || !detailForm || !transcript) {
+  if (prepareDocumentButton?.disabled) return;
+  if (!leadId || !detailForm || (!transcript && !visitAudioId)) {
     setDocumentFeedback("Dicta o escribe los datos del documento.");
     return;
   }
@@ -5903,7 +6041,7 @@ async function prepareClientDocument() {
   setDocumentFeedback("Revisando los datos…");
   try {
     const result = await apiRequest("/api/metalworks-crm/leads/" + encodeURIComponent(leadId) + "/prepare-document", {
-      method: "POST", body: { transcript, current },
+      method: "POST", body: { transcript, current, ...(visitAudioId && { visitAudioId }) },
     });
     if (state.selectedLeadId !== leadId) return;
     const warnings = [];
@@ -6034,22 +6172,16 @@ async function handleSendEstimate() {
   }
 }
 
-function handlePhotoUploadTrigger() {
-  if (!state.selectedLeadId || !photoUploadInput) {
-    return;
-  }
-
-  photoUploadInput.click();
-}
-
 async function handleManualPhotoUpload(event) {
-  const selectedFiles = Array.from(event.target?.files || []);
-
-  if (photoUploadInput) {
-    photoUploadInput.value = "";
+  const input = event.target;
+  const selectedFiles = Array.from(input?.files || []);
+  const leadId = input?.dataset.lead;
+  if (input) {
+    input.value = "";
+    delete input.dataset.lead;
   }
 
-  if (!state.selectedLeadId || !selectedFiles.length) {
+  if (!leadId || !selectedFiles.length) {
     return;
   }
 
@@ -6058,8 +6190,6 @@ async function handleManualPhotoUpload(event) {
     return;
   }
 
-  const leadId = state.selectedLeadId;
-  if (leadId !== state.leadDetail?.lead?.id) return;
   try {
     await mobileTools.enqueue(leadId, selectedFiles);
   } catch (error) {
@@ -6125,6 +6255,7 @@ async function setCrmView(view = "leads") {
   ++applicantListRequest;
   ++applicantDetailRequest;
   rememberSelectedView(nextView);
+  visitRecorder?.selectLead(nextView === "leads" ? state.leadDetail?.lead?.id : "");
   applyMobilePaneLayout();
   if (nextView === "applicants") {
     renderApplicantList(getFilteredApplicants(state.applicants));
@@ -6154,6 +6285,10 @@ async function setCrmView(view = "leads") {
 }
 
 async function handleLogout() {
+  if (visitRecorder?.busy()) {
+    mobileTools.notify("Detén y guarda el audio de la visita antes de salir.");
+    return;
+  }
   if (!mobileTools.allowExit()) return;
   try {
     await apiRequest("/api/metalworks-crm/logout", { method: "POST" });
@@ -6251,14 +6386,13 @@ function bindDetailActions() {
   markQuotedButton?.addEventListener("click", handleMarkQuoted);
   sendEstimateButton?.addEventListener("click", handleSendEstimate);
   dictateDocumentButton?.addEventListener("click", dictateClientDocument);
-  prepareDocumentButton?.addEventListener("click", prepareClientDocument);
+  prepareDocumentButton?.addEventListener("click", () => void prepareClientDocument());
   openEmailDraftButton?.addEventListener("click", () => {
     openEmailDraft();
   });
   copyEstimateButton?.addEventListener("click", copyEstimateText);
   deleteLeadButton?.addEventListener("click", handleDeleteLead);
-  photoUploadTrigger?.addEventListener("click", handlePhotoUploadTrigger);
-  photoUploadInput?.addEventListener("change", handleManualPhotoUpload);
+  bindVisitMedia();
 
   const syncDetailFormActions = (event) => {
     const fieldName = event.target?.name || "";

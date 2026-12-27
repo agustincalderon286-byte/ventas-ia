@@ -1,9 +1,10 @@
-const CACHE_NAME = "cmwf-operator-shell-v21";
+const CACHE_NAME = "cmwf-operator-shell-v22";
 const SHELL_URLS = [
   "/metalworks-crm/",
   "/metalworks-crm/operator/",
-  "/metalworks-crm/app.js?v=20261227-internal-costs",
-  "/metalworks-crm/mobile-tools.js?v=20261222-candidate-sms",
+  "/metalworks-crm/app.js?v=20261227-visit-capture-opt-in",
+  "/metalworks-crm/visit-capture.js?v=1",
+  "/metalworks-crm/mobile-tools.js?v=20261227-visit-capture",
   "/metalworks-crm/api-keys.js?v=20261210.2",
   "/metalworks-crm/premium.css?v=20261222-candidate-sms",
   "/metalworks-crm/access.js?v=20261214-1",
@@ -11,7 +12,7 @@ const SHELL_URLS = [
   "/metalworks-crm/theme.js?v=20261213-linea2",
   "/metalworks-crm/luna.css?v=20261213-linea2",
   "/metalworks-crm/desktop.css?v=20261215-field3",
-  "/metalworks-crm/styles.css?v=20261214-mobile3",
+  "/metalworks-crm/styles.css?v=20261227-visit-capture",
   "/metalworks-crm/crm.webmanifest",
   "/metalworks-crm/crm-icon.svg",
   "/metalworks-crm/crm-icon-180.png",

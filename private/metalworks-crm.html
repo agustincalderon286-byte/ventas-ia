@@ -12,7 +12,7 @@
     <link rel="manifest" href="/metalworks-crm/crm.webmanifest" />
     <link rel="icon" href="/metalworks-crm/crm-icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/metalworks-crm/crm-icon-180.png" />
-    <link rel="stylesheet" href="/metalworks-crm/styles.css?v=20261214-mobile3" />
+    <link rel="stylesheet" href="/metalworks-crm/styles.css?v=20261227-visit-capture" />
     <link rel="stylesheet" href="/metalworks-crm/premium.css?v=20261222-candidate-sms" />
     <link rel="stylesheet" href="/metalworks-crm/luna.css?v=20261213-linea2" />
     <link rel="stylesheet" href="/metalworks-crm/desktop.css?v=20261215-field3" />
@@ -358,15 +358,45 @@
                 </a>
               </div>
               <p class="crm-phone-notice" data-crm-contact-notice hidden></p>
+              <section class="crm-photo-section" data-crm-photo-section>
+                <div class="crm-panel-head tight">
+                  <h3>Captura de visita</h3>
+                  <p data-crm-photo-summary>Todavía no hay archivos de la visita.</p>
+                </div>
+                <div class="crm-upload-panel crm-photo-upload-panel">
+                  <div class="crm-visit-buttons">
+                    <button type="button" class="crm-secondary-button" data-visit-picker="photo">
+                      <span aria-hidden="true">📷</span> Tomar foto
+                    </button>
+                    <button type="button" class="crm-secondary-button" data-visit-picker="video">
+                      <span aria-hidden="true">🎥</span> Grabar video
+                    </button>
+                    <button type="button" class="crm-primary-button" data-visit-record>
+                      <span aria-hidden="true">🎙</span> <span data-visit-mic-label>Grabar audio</span>
+                    </button>
+                  </div>
+                  <p class="crm-field-hint">Pide permiso antes de grabar. El audio queda en la ficha privada. Puedes solicitar su transcripción después.</p>
+                  <input type="file" accept="image/*" capture="environment" data-visit-file="photo" hidden>
+                  <input type="file" accept="video/*" capture="environment" data-visit-file="video" hidden>
+                  <button type="button" class="crm-card-action" data-visit-picker="files" data-crm-photo-upload-trigger>Adjuntar archivos</button>
+                  <input type="file" accept="image/*,video/*,audio/*" multiple data-visit-file="files" data-crm-photo-upload-input hidden>
+                  <p class="crm-form-result" data-visit-feedback role="status"></p>
+                  <a class="crm-secondary-button" data-visit-audio-rescue hidden>Descargar el audio pendiente</a>
+                  <div class="crm-photo-actions">
+                    <p class="crm-form-result crm-photo-upload-feedback" data-crm-photo-upload-feedback role="status"></p>
+                    <button type="button" class="crm-card-action" data-retry-media hidden>Reintentar pendientes</button>
+                    <button type="button" class="crm-card-action" data-cancel-media hidden>Cancelar pendientes</button>
+                  </div>
+                </div>
+                <div class="crm-photo-grid" data-crm-photo-grid></div>
+                <button type="button" class="crm-secondary-button" data-visit-more hidden>Ver archivos anteriores</button>
+              </section>
               <fieldset class="crm-phone-field-picker" data-crm-contact-fields-picker hidden>
                 <legend>Datos que quieres ver en esta tarjeta</legend>
                 <div data-crm-contact-fields-options></div>
               </fieldset>
               <div class="crm-phone-groups" data-crm-contact-groups></div>
               <div class="crm-phone-group crm-phone-links">
-                <button type="button" class="crm-phone-row-button" data-crm-contact-open="photos">
-                  <span>Fotos y videos</span><span class="crm-phone-row-end" data-crm-contact-photo-count></span>
-                </button>
                 <button type="button" class="crm-phone-row-button" data-crm-contact-open="profile">
                   <span>Estimado y detalles</span><span class="crm-phone-row-end">›</span>
                 </button>
@@ -411,37 +441,6 @@
                 </button>
               </div>
               <p class="crm-form-result crm-action-feedback" data-crm-action-feedback></p>
-
-              <section class="crm-photo-section" data-crm-photo-section>
-                <div class="crm-panel-head tight">
-                  <h3>Fotos y videos del proyecto</h3>
-                  <p data-crm-photo-summary>Todavía no hay fotos.</p>
-                </div>
-                <div class="crm-upload-panel crm-photo-upload-panel">
-                  <div class="crm-upload-panel-head">
-                    <div>
-                      <strong>Subir fotos y videos</strong>
-                      <p>Videos de hasta 100 MB. Puedes seguir trabajando mientras se suben.</p>
-                    </div>
-                  </div>
-                  <div class="crm-photo-actions">
-                    <button type="button" class="crm-secondary-button" data-crm-photo-upload-trigger>
-                      Agregar fotos o videos
-                    </button>
-                    <input
-                      type="file"
-                      accept="image/*,video/mp4,video/quicktime,video/webm,video/3gpp,video/x-m4v"
-                      multiple
-                      data-crm-photo-upload-input
-                      hidden
-                    />
-                    <p class="crm-form-result crm-photo-upload-feedback" data-crm-photo-upload-feedback role="status"></p>
-                    <button type="button" class="crm-card-action" data-retry-media hidden>Reintentar pendientes</button>
-                    <button type="button" class="crm-card-action" data-cancel-media hidden>Cancelar pendientes</button>
-                  </div>
-                </div>
-                <div class="crm-photo-grid" data-crm-photo-grid></div>
-              </section>
 
               <form class="crm-detail-form" data-crm-detail-form>
                 <p class="crm-form-section crm-field-full">Contacto</p>
@@ -1142,12 +1141,24 @@ Customer: 60632..."
       </details>
     </div>
 
+    <div class="crm-visit-recording" data-visit-recording hidden>
+      <span data-visit-record-label>Grabando visita</span>
+      <time data-visit-record-time aria-hidden="true"></time>
+      <button type="button" class="crm-secondary-button">Detener y guardar</button>
+    </div>
+    <dialog class="crm-visit-transcript" data-visit-transcript-dialog>
+      <form method="dialog"><button class="crm-secondary-button">Cerrar</button></form>
+      <h2>Transcripción de la visita</h2>
+      <p data-visit-transcript-status role="status"></p>
+      <div data-visit-transcript-text></div>
+    </dialog>
     <div data-mobile-status role="status" hidden></div>
     <script src="/metalworks-crm/theme.js?v=20261213-linea2"></script>
     <script defer src="/metalworks-crm/webauthn.js"></script>
     <script defer src="/metalworks-crm/access.js?v=20261214-1"></script>
-    <script src="/metalworks-crm/mobile-tools.js?v=20261222-candidate-sms"></script>
-    <script src="/metalworks-crm/app.js?v=20261227-internal-costs"></script>
+    <script src="/metalworks-crm/mobile-tools.js?v=20261227-visit-capture"></script>
+    <script src="/metalworks-crm/visit-capture.js?v=1"></script>
+    <script src="/metalworks-crm/app.js?v=20261227-visit-capture-opt-in"></script>
     <script src="/metalworks-crm/api-keys.js?v=20261210.2"></script>
   </body>
 </html>

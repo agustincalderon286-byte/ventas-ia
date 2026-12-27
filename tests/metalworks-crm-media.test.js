@@ -184,6 +184,25 @@ test("videos go to the video store; without it the API says so and saves nothing
   assert.equal(on.activities[0].title, "Video agregado");
 });
 
+test("an uploaded recording is associated with the lead and listed as audio", async () => {
+  const { upload, created, activities, lead } = setup();
+  const res = fakeResponse();
+  const bytes = Buffer.from("recording-test-data");
+  await upload(rawRequest(bytes, { "content-type": "audio/mp4", "x-file-name": "visita.m4a",
+    "x-upload-id": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee" }), res);
+  assert.equal(res.statusCode, 201);
+  assert.equal(res.body.asset.kind, "audio");
+  assert.equal(res.body.asset.transcriptStatus, "awaiting_approval");
+  assert.equal(created[0].transcriptRetryAt, undefined);
+  assert.equal(created[0].visitTranscriptionApprovedAt, undefined);
+  assert.match(res.body.asset.transcriptUrl, /\/transcript$/);
+  assert.equal(created[0].leadId, LEAD_ID);
+  assert.equal(created[0].sourceType, "field_visit_audio");
+  assert.deepEqual(created[0].fileData, bytes);
+  assert.deepEqual(lead.photoFileNames, ["old.jpg"]);
+  assert.equal(activities[0].title, "Audio de visita agregado");
+});
+
 test("the same file twice is not saved twice", async () => {
   const { upload, created } = setup({ existing: { _id: "64b0000000000000000000bb", fileName: "a.jpg", mimeType: "image/jpeg", sizeBytes: 3 } });
   const res = fakeResponse();

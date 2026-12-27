@@ -120,6 +120,7 @@ const mobileTools = (() => {
   async function enqueue(leadId, files) {
     if (!allowed() || !leadId) throw Error("Vuelve a iniciar sesión para subir archivos.");
     const items = files.map(file => {
+      if (file.type.startsWith("audio/") && file.size > 12 * 1024 * 1024) throw Error("El audio admite hasta 12 MB por archivo.");
       if (!file.size || file.size > 100 * 1024 * 1024) throw Error("Selecciona archivos de hasta 100 MB que no estén vacíos.");
       return { id: crypto.randomUUID(), staff, leadId, file, time: Date.now(), error: "" };
     });
@@ -138,7 +139,8 @@ const mobileTools = (() => {
       const response = await fetch("/api/metalworks-crm/v1/leads/" + encodeURIComponent(item.leadId) + "/media", {
         method: "POST", credentials: "same-origin", body: file, signal: active.signal,
         headers: { "Content-Type": file.type, "X-File-Name": encodeURIComponent(file.name),
-          "X-Crm-Staff": encodeURIComponent(item.staff) },
+          "X-Crm-Staff": encodeURIComponent(item.staff),
+          ...(file.type.startsWith("audio/") && { "X-Upload-Id": item.id }) },
       });
       const result = await response.json().catch(() => null);
       if (!response.ok || !result?.ok) throw Error(result?.error || "No se pudo subir el archivo. Revisa tu sesión y reintenta.");
@@ -164,7 +166,7 @@ const mobileTools = (() => {
         }
         item.error = error.message || "Error de carga. Reintenta.";
         await transaction(store => store.put(item));
-        notify("Quedaron archivos pendientes. Revisa Fotos y videos en la ficha.", 6000);
+        notify("Quedaron archivos pendientes. Revisa Captura de visita en la ficha.", 6000);
         continue;
       }
       await transaction(store => store.delete(item.id));

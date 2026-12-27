@@ -4707,3 +4707,46 @@ a.crm-gcal-status[href]:hover {
 .crm-call-toast[data-tone="error"] { background: rgba(176, 0, 32, 0.94); }
 .crm-call-toast[hidden] { display: none; }
 
+
+.crm-visit-buttons {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
+  gap: .5rem;
+}
+
+.crm-visit-buttons button { min-height: 44px; }
+.crm-visit-audio { grid-column: 1 / -1; }
+.crm-visit-audio audio { width: 100%; min-width: 0; }
+
+.crm-visit-recording {
+  position: fixed;
+  z-index: 110;
+  top: max(10px, env(safe-area-inset-top));
+  right: max(10px, env(safe-area-inset-right));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .55rem;
+  max-width: calc(100% - 20px);
+  padding: .55rem .7rem;
+  border: 1px solid #ac3b46;
+  border-radius: 14px;
+  background: #58151c;
+  color: white;
+  box-shadow: 0 5px 20px #0004;
+}
+.crm-visit-recording[hidden] { display: none; }
+.crm-visit-recording time { font-variant-numeric: tabular-nums; }
+
+.crm-visit-transcript {
+  width: min(44rem, calc(100% - 2rem));
+  max-height: 85vh;
+  padding: 1.15rem;
+  border: 1px solid var(--crm-line, #c8ced4);
+  border-radius: 16px;
+  background: var(--crm-card, #fff);
+  color: var(--crm-ink, #18232d);
+}
+.crm-visit-transcript::backdrop { background: #0007; }
+.crm-visit-transcript form { display: flex; justify-content: flex-end; }
+.crm-visit-transcript [data-visit-transcript-text] { white-space: pre-wrap; overflow-wrap: anywhere; }

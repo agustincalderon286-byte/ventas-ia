@@ -1,4 +1,5 @@
 import { prepareChicagoDocument, validateChicagoDocument } from "./client-document.js";
+import { classifyMediaType, getMediaKind } from "./media.js";
 
 const documentTextReasons = {
   no_consent: "el cliente todavía no ha dado permiso para recibir textos (debe mandar START o escribir primero a la línea del negocio)",
@@ -1105,19 +1106,35 @@ export function registerMetalworksCrmLeadOperationRoutes(app, dependencies) {
       }
 
       if (!assetDoc?.fileData) {
-        return respondError(res, 404, "No encontre esa foto.");
+        return respondError(res, 404, "No encontré ese archivo.");
       }
 
       res.setHeader(
         "Content-Type",
-        normalizeLeadAssetMimeType(assetDoc.mimeType || "") || "application/octet-stream",
+        classifyMediaType(assetDoc.mimeType)?.mimeType || normalizeLeadAssetMimeType(assetDoc.mimeType || "") || "application/octet-stream",
       );
       res.setHeader(
         "Content-Disposition",
         `inline; filename="${sanitizeLeadAssetFileName(assetDoc.fileName || "project-photo.jpg")}"`,
       );
-      res.setHeader("Cache-Control", "private, max-age=3600");
-      res.send(assetDoc.fileData);
+      if (getMediaKind(assetDoc.mimeType) === "audio") {
+        res.setHeader("Cache-Control", "private, no-store");
+        res.setHeader("Accept-Ranges", "bytes");
+        const data = assetDoc.fileData;
+        const ranges = req.headers?.range ? req.range(data.length) : null;
+        if (ranges && ranges.type === "bytes" && ranges.length === 1) {
+          const { start, end } = ranges[0];
+          res.setHeader("Content-Range", `bytes ${start}-${end}/${data.length}`);
+          return res.status(206).send(data.subarray(start, end + 1));
+        }
+        if (ranges === -1) {
+          res.setHeader("Content-Range", `bytes */${data.length}`);
+          return res.status(416).end();
+        }
+      } else {
+        res.setHeader("Cache-Control", "private, max-age=3600");
+      }
+      return res.send(assetDoc.fileData);
     } catch (error) {
       console.error("Error loading Metal Works asset:", error.message);
       respondError(res, 500, "No pude cargar esa foto.");
@@ -1131,13 +1148,30 @@ export function registerMetalworksCrmLeadOperationRoutes(app, dependencies) {
     const leadId = String(req.params?.leadId || "").trim();
     if (!mongoose.Types.ObjectId.isValid(leadId)) return respondError(res, 400, "Lead inválido.");
     const transcript = cleanMultilineText(req.body?.transcript || "", 4000);
-    if (!transcript) return respondError(res, 400, "Escribe o dicta los datos del documento.");
+    const visitAudioId = req.body?.visitAudioId;
+    if (!transcript && !visitAudioId) return respondError(res, 400, "Escribe o dicta los datos del documento.");
+    if (visitAudioId && !mongoose.Types.ObjectId.isValid(visitAudioId)) return respondError(res, 400, "Audio inválido.");
     const apiKey = String(process.env.OPENAI_API_KEY || "").trim();
     if (!apiKey) return respondError(res, 503, "La IA del CRM no está disponible en este momento.");
     try {
+      let visitTranscript = "";
+      let truncated = false;
+      if (visitAudioId) {
+        const audio = await MetalworksLeadAsset.findOne({ _id: visitAudioId, leadId, transcriptStatus: "ready" })
+          .select("mimeType visitTranscriptTruncated +visitTranscript").lean();
+        if (!audio?.visitTranscript || getMediaKind(audio.mimeType) !== "audio") {
+          return respondError(res, 404, "La transcripción aún no está disponible en esta ficha.");
+        }
+        visitTranscript = audio.visitTranscript;
+        truncated = Boolean(audio.visitTranscriptTruncated);
+      }
       const result = await prepareChicagoDocument({
-        transcript, current: req.body?.current, request: requestMetalworksResponse, apiKey,
+        transcript, visitTranscript, current: req.body?.current, request: requestMetalworksResponse, apiKey,
       });
+      if (truncated || visitTranscript.length > 48000) {
+        result.issues.push("Se usó una transcripción parcial. Escucha el audio de la visita para revisar lo que falta.");
+        result.ready = false;
+      }
       return res.json(result);
     } catch {
       return respondError(res, 503, "No pude preparar el documento con IA. Inténtalo de nuevo.");
