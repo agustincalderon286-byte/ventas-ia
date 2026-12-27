@@ -206,10 +206,12 @@ const mobileTools = (() => {
     if (!window.EventSource || offline || !allowed() || document.hidden) return;
     stream = new EventSource("/api/metalworks-crm/events");
     stream.onopen = () => { if (phoneThreadVisible()) void refreshCustomerSms(); };
-    stream.onmessage = () => {
+    stream.onmessage = event => {
       if (!allowed()) return;
-      if (customerSmsThread?.loading) customerSmsThread.pending = true;
-      else if (lead()) void refreshCustomerSms();
+      if (event.data === "sms") {
+        if (customerSmsThread?.loading) customerSmsThread.pending = true;
+        else if (lead()) void refreshCustomerSms();
+      }
       clearTimeout(timer);
       timer = setTimeout(() => {
         if (document.hidden || !allowed()) return;

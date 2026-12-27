@@ -36,6 +36,7 @@ import {
 } from "./metalworks-crm/api-keys.js";
 import { registerMetalworksExpansion } from "./metalworks-crm/expansion-routes.js";
 import { registerMetalworksEmailFollowups } from "./metalworks-crm/email-followups.js";
+import { inheritJobPhoto, jobPhotoInfo } from "./metalworks-crm/job-photo.js";
 import { registerMetalworksCrmApiRoutes } from "./metalworks-crm/api-routes.js";
 import { registerMetalworksApplicantApiRoutes } from "./metalworks-crm/api-applicants.js";
 import { getMasterContextRevisionModel, registerMasterContextRoutes } from "./metalworks-crm/master-context.js";
@@ -124,6 +125,7 @@ const METALWORKS_CRM_DASHBOARD_LEAD_SELECT = [
   "sourceProspectorEmail",
   "details",
   "photoFileNames",
+  "jobPhotoId",
   "status",
   "nextAction",
   "nextActionAt",
@@ -7645,6 +7647,7 @@ function cleanLead(doc = null, { includeConversation = false } = {}) {
     sourceProspectorName: doc.sourceProspectorName || "",
     sourceProspectorEmail: doc.sourceProspectorEmail || "",
     details: doc.details || "",
+    jobPhoto: jobPhotoInfo(doc),
     photoFileNames: Array.isArray(doc.photoFileNames) ? doc.photoFileNames : [],
     status: normalizeStatus(doc.status || "new"),
     statusLabel: labelStatus(doc.status || "new"),
@@ -9078,6 +9081,8 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     clientSubmissionId: { type: String, index: true },
     details: String,
     photoFileNames: [String],
+    jobPhotoId: String,
+    jobPhotoThumbnail: { type: Buffer, select: false },
     status: { type: String, default: "new", index: true },
     nextAction: String,
     nextActionAt: Date,
@@ -9885,8 +9890,9 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
         .sort({ updatedAt: -1, _id: -1 }).select("_id").session(session).lean();
     },
   };
+  const signalCrmChange = registerSmsStream(app, getAuth);
   const customerSms = registerMetalworksCustomerSms(app, {
-    onIncoming: registerSmsStream(app, getAuth),
+    onIncoming: () => signalCrmChange(),
     ...customerLineDependencies,
     findApplicant: (id) => MetalworksApplicant.findById(id).select("phone phoneDisplay status").lean(),
     assets: MetalworksLeadAsset,
@@ -10352,6 +10358,7 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
       leadDocs.map((doc) => cleanText(doc.city || "", 120)).find(Boolean) || primaryDoc.city || "";
     primaryDoc.details =
       pickBestText(...leadDocs.map((doc) => doc.details || "")) || primaryDoc.details || "";
+    await inheritJobPhoto(MetalworksLead, primaryDoc, duplicateDocs);
     primaryDoc.photoFileNames = mergeAssistantUniqueValues(
       ...leadDocs.map((doc) => (Array.isArray(doc.photoFileNames) ? doc.photoFileNames : [])),
     ).slice(0, 20);
@@ -14308,6 +14315,7 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
   });
   registerMetalworksCrmApiRoutes(app, {
     requireAuth,
+    onJobPhotoChanged: () => signalCrmChange("job-photo"),
     mongoose,
     MetalworksLead,
     MetalworksLeadActivity,

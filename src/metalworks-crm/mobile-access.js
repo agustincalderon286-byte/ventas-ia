@@ -149,9 +149,9 @@ export function registerSmsStream(app, getAuth) {
       clients.delete(res);
     });
   });
-  return () => {
+  return (change = "sms") => {
     for (const client of clients) {
-      if (!client.destroyed && !client.writableEnded) client.write("data: sms\n\n");
+      if (!client.destroyed && !client.writableEnded) client.write(`data: ${change}\n\n`);
     }
   };
 }

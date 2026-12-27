@@ -1,3 +1,4 @@
+import { registerJobPhotoRoutes } from "./job-photo.js";
 import {
   cleanMetalworksApiKey,
   createMetalworksApiKeyToken,
@@ -373,6 +374,7 @@ export function registerMetalworksCrmApiRoutes(app, dependencies) {
     return {
       id: lead.id,
       shortId: String(lead.id).slice(-6),
+      jobPhoto: lead.jobPhoto || null,
       fullName: lead.fullName,
       phone: lead.phoneDisplay || lead.phone || "",
       email: lead.email || "",
@@ -1130,6 +1132,12 @@ export function registerMetalworksCrmApiRoutes(app, dependencies) {
     req.body = { into: String(req.body.into), confirm: req.body.confirm === true, note: req.body?.note || "" };
     const transform = (body) => (body?.executed ? detailPayload(body) : { ok: true, as_of: now().toISOString(), ...body });
     return handlers.handleLeadMerge(req, withApiResponse(res, transform));
+  });
+
+  registerJobPhotoRoutes(app, {
+    requireAuth, loadLeadOr404, isValidId, apiError, appendActivity,
+    onJobPhotoChanged: dependencies.onJobPhotoChanged,
+    MetalworksLead, MetalworksLeadAsset, MetalworksLeadActivity,
   });
 
   app.get(`${V1}/leads/:leadId/media`, async (req, res) => {

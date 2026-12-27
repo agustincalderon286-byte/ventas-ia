@@ -4182,6 +4182,27 @@ a.crm-gcal-status[href]:hover {
   padding: 0 8px 4px;
 }
 
+.crm-thread-avatar, .crm-phone-avatar {
+  position: relative;
+  overflow: hidden;
+}
+.crm-job-photo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.crm-visit-photo-link {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+  text-decoration: none;
+  color: inherit;
+}
+[data-job-photo-clear] { margin-right: auto; }
 .crm-phone-avatar {
   display: grid;
   place-items: center;

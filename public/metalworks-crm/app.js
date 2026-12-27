@@ -3984,12 +3984,17 @@ function contactTone(person) {
   return [...String(person.id || "")].reduce((sum, char) => sum + char.charCodeAt(0), 0) % 4;
 }
 
+function jobPhotoMarkup(lead) {
+  if (!lead.jobPhoto?.thumbnailUrl) return "";
+  return `<img class="crm-job-photo" src="${escapeAttribute(lead.jobPhoto.thumbnailUrl)}" alt="" loading="lazy" decoding="async" />`;
+}
+
 function phoneListRow(person, { candidate = false, isActive, unreadText = false, meta, preview, time }) {
   const tone = contactTone(person);
   return `
     <article class="crm-thread-row ${isActive ? "is-active" : ""} ${unreadText ? "is-unread" : ""}" ${candidate ? "data-applicant-id" : "data-lead-id"}="${escapeAttribute(person.id)}" role="button" tabindex="0">
       <span class="crm-thread-dot" aria-hidden="true"></span>
-      <span class="crm-thread-avatar" data-tone="${tone}" aria-hidden="true">${escapeHtml(getContactInitials(person))}</span>
+      <span class="crm-thread-avatar" data-tone="${tone}" aria-hidden="true">${escapeHtml(getContactInitials(person))}${candidate ? "" : jobPhotoMarkup(person)}</span>
       <span class="crm-thread-body">
         <span class="crm-thread-top">
           <strong class="crm-thread-name">${escapeHtml(getContactDisplayName(person))}</strong>
@@ -4356,6 +4361,7 @@ function mountSearchKingsSmsMediaPreviews() {
   photoGrid.querySelectorAll("[data-crm-sms-media-preview]").forEach((preview) => {
     const mediaUrl = preview.dataset.crmSmsMediaPreview || "";
     const openLink = preview.closest(".crm-sms-media-card")?.querySelector("[data-crm-sms-media-link]");
+    const choose = preview.closest(".crm-sms-media-card").querySelector("[data-job-sms-photo]");
     const showFallback = () => {
       preview.replaceChildren();
       const message = document.createElement("span");
@@ -4371,12 +4377,13 @@ function mountSearchKingsSmsMediaPreviews() {
       video.src = mediaUrl;
       video.addEventListener("error", showFallback, { once: true });
       preview.replaceChildren(video);
-      openLink.textContent = "Open video";
+      openLink.textContent = "Abrir video";
     };
     const image = document.createElement("img");
 
+    image.addEventListener("load", () => { choose.hidden = false; }, { once: true });
     image.src = mediaUrl;
-    image.alt = "SMS media from the customer";
+    image.alt = "Foto recibida por SMS";
     image.loading = "lazy";
     image.referrerPolicy = "no-referrer";
     image.addEventListener("error", showVideo, { once: true });
@@ -4416,10 +4423,13 @@ function formatVisitMoment(moment) {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
-function renderVisitPhoto(asset) {
+function renderVisitPhoto(asset, selectedPhotoId) {
   const name = escapeHtml(asset.fileName || "Foto de la visita");
   const url = escapeAttribute(asset.downloadUrl || "#");
   const image = `<img src="${url}" alt="${name}" loading="lazy" />`;
+  const selected = selectedPhotoId === asset.id;
+  const choose = `<button type="button" class="crm-card-action" data-job-photo="${escapeAttribute(asset.id)}"
+    ${selected ? "disabled" : ""}>${selected ? "✓ Foto de la ficha" : "Usar en la ficha"}</button>`;
   const moment = asset.audioMoment;
   if (moment?.status === "ready") {
     return `
@@ -4431,14 +4441,18 @@ function renderVisitPhoto(asset) {
           <span>▶ Audio · ${moment.approximate ? "≈ " : ""}${formatVisitMoment(moment)}</span>
         </button>
         <a class="crm-card-action" href="${url}" target="_blank" rel="noreferrer">Abrir foto</a>
+        ${choose}
       </article>`;
   }
   return `
-    <a class="crm-photo-card" href="${url}" target="_blank" rel="noreferrer">
-      ${image}
-      <span>${name}</span>
+    <article class="crm-photo-card">
+      <a class="crm-visit-photo-link" href="${url}" target="_blank" rel="noreferrer">
+        ${image}
+        <span>${name}</span>
+      </a>
       ${moment?.status === "pending" ? `<small>${formatVisitMoment(moment)} · Audio pendiente</small>` : ""}
-    </a>`;
+      ${choose}
+    </article>`;
 }
 
 function renderLeadAssets(assets = [], smsMediaUrls = []) {
@@ -4467,7 +4481,8 @@ function renderLeadAssets(assets = [], smsMediaUrls = []) {
     visitMore.dataset.before = next || "";
   }
   photoSection.hidden = !leadId;
-  const signature = JSON.stringify([leadId, safeAssets.map(x => [x.id, x.downloadUrl, x.transcriptStatus, x.audioMoment]), safeSmsMediaUrls]);
+  const selectedPhotoId = state.leadDetail?.lead?.jobPhoto?.assetId;
+  const signature = JSON.stringify([leadId, selectedPhotoId, safeAssets.map(x => [x.id, x.downloadUrl, x.transcriptStatus, x.audioMoment]), safeSmsMediaUrls]);
   if (photoGrid.dataset.visitSignature === signature) return;
   photoGrid.dataset.visitSignature = signature;
 
@@ -4505,14 +4520,15 @@ function renderLeadAssets(assets = [], smsMediaUrls = []) {
           <a href="${escapeHtml(asset.downloadUrl || "#")}" target="_blank" rel="noreferrer">Abrir video</a>
         </article>
       `
-        : renderVisitPhoto(asset),
+        : renderVisitPhoto(asset, selectedPhotoId),
     ),
     ...safeSmsMediaUrls.map(
       (mediaUrl, index) => `
         <article class="crm-photo-card crm-sms-media-card">
           <div class="crm-sms-media-preview" data-crm-sms-media-preview="${escapeAttribute(mediaUrl)}"></div>
-          <span>Customer SMS media ${index + 1}</span>
-          <a data-crm-sms-media-link href="${escapeAttribute(mediaUrl)}" target="_blank" rel="noreferrer">Open media</a>
+          <span>Archivo de SMS ${index + 1}</span>
+          <a data-crm-sms-media-link href="${escapeAttribute(mediaUrl)}" target="_blank" rel="noreferrer">Abrir archivo</a>
+          <button type="button" class="crm-card-action" data-job-sms-photo="${escapeAttribute(mediaUrl)}" hidden>Usar en la ficha</button>
         </article>
       `,
     ),
@@ -4615,7 +4631,34 @@ function playVisitMoment(button) {
   });
 }
 
+async function changeJobPhoto(button) {
+  const lead = state.leadDetail?.lead;
+  if (!lead?.id || lead.id !== state.selectedLeadId || button.disabled) return;
+  const body = { previousId: lead.jobPhoto?.id || null };
+  if (button.hasAttribute("data-job-photo-clear")) body.clear = true;
+  else if (button.dataset.jobSmsPhoto) body.smsUrl = button.dataset.jobSmsPhoto;
+  else body.assetId = button.dataset.jobPhoto;
+  button.disabled = true;
+  try {
+    await apiRequest(`/api/metalworks-crm/v1/leads/${encodeURIComponent(lead.id)}/job-photo`, { method: "POST", body });
+    if (lead.id === state.selectedLeadId) {
+      mobileTools.notify(body.clear ? "Iniciales restauradas." : "Foto del trabajo actualizada.");
+    }
+    await refreshDashboardSafely();
+  } catch (error) {
+    mobileTools.notify(error.message, 6000);
+    if (error.status === 409) await refreshDashboardSafely();
+  } finally {
+    button.disabled = false;
+  }
+}
+
 function bindVisitMedia() {
+  document.addEventListener("error", event => {
+    if (event.target.matches?.("img.crm-job-photo")) event.target.remove();
+  }, true);
+  const clearPhoto = document.querySelector("[data-job-photo-clear]");
+  clearPhoto.addEventListener("click", () => void changeJobPhoto(clearPhoto));
   visitRecorder = bindVisitAudioRecorder({
     enqueue: mobileTools.enqueue,
     notify: mobileTools.notify,
@@ -4645,6 +4688,8 @@ function bindVisitMedia() {
     momentPlayer.load();
   });
   photoGrid?.addEventListener("click", (event) => {
+    const choose = event.target.closest("[data-job-photo], [data-job-sms-photo]");
+    if (choose) return void changeJobPhoto(choose);
     const moment = event.target.closest("[data-visit-moment]");
     if (moment) playVisitMoment(moment);
     const show = event.target.closest("[data-visit-transcript]");
@@ -4775,7 +4820,8 @@ function renderContactCard(lead = null) {
     return;
   }
   const initials = getContactInitials(lead);
-  contactAvatar.textContent = initials;
+  contactAvatar.innerHTML = escapeHtml(initials) + jobPhotoMarkup(lead);
+  document.querySelector("[data-job-photo-clear]").hidden = !lead.jobPhoto;
   contactAvatar.dataset.tone = String(contactTone(lead));
   contactName.textContent = getContactDisplayName(lead);
   contactSubtitle.textContent = [lead.statusLabel, lead.projectType, lead.appointmentAssignedTo].filter(Boolean).join(" · ");

@@ -1,3 +1,4 @@
+import { inheritJobPhoto } from "./job-photo.js";
 import { prepareChicagoDocument, validateChicagoDocument } from "./client-document.js";
 import { classifyMediaType, getMediaKind } from "./media.js";
 
@@ -1373,6 +1374,7 @@ export function registerMetalworksCrmLeadOperationRoutes(app, dependencies) {
       filled.forEach((field) => {
         keep[field] = duplicate[field];
       });
+      await inheritJobPhoto(MetalworksLead, keep, [duplicate]);
       keep.photoFileNames = mergeAssistantUniqueValues(keep.photoFileNames || [], duplicate.photoFileNames || []);
       keep.updatedAt = now;
       await keep.save();
@@ -1380,6 +1382,8 @@ export function registerMetalworksCrmLeadOperationRoutes(app, dependencies) {
       if (moveInternalCosts) await moveInternalCosts([duplicate._id], keep._id);
 
       const previousStatus = duplicate.status;
+      duplicate.jobPhotoId = undefined;
+      duplicate.jobPhotoThumbnail = undefined;
       duplicate.status = "archived";
       duplicate.updatedAt = now;
       await duplicate.save();

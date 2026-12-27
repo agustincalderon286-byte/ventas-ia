@@ -53,6 +53,15 @@ Las cuatro rutas requieren la clave API personal. El servidor toma el autor de l
 - `POST /master-context/entries` recibe, por ejemplo, `{ "section": "Cotizaciones", "text": "Confirmar el acabado antes de calcular materiales.", "source": "Reunión de taller" }`. La sección y el texto son obligatorios. La fuente es opcional. Los límites en UTF-8 son 160 bytes para la sección, 16 KiB para el texto y 512 bytes para la fuente. Un campo vacío o fuera de límite devuelve `422`. La respuesta `201` trae `version` y `entry` con autor, sección, texto, fuente, versión, fecha ISO (`createdAt`) y hora legible de Chicago (`createdAtChicago`).
 - `GET /master-context/history` devuelve `entries` con las entradas agregadas, de mayor a menor versión. Si se interrumpe la conexión durante un POST, consulta el historial antes de repetirlo para evitar duplicados.
 
+### Foto del trabajo en la burbuja del cliente
+
+Cuando el equipo te pida poner una foto a un cliente, identifica la ficha correcta y consulta `GET /leads/{leadId}`. Revisa el tipo de trabajo, la conversación y las imágenes de `GET /leads/{leadId}/media`, incluidas las enviadas por el cliente y las de visitas. Sigue `nextBefore` si hay más páginas. Abre los `downloadUrl` autenticados para comparar visualmente las fotos. Los SMS antiguos de SearchKings también pueden traer enlaces de `media.plivo.com` en `activity[].meta.mediaUrls` o en líneas `Media:` de `lead.details`. Abre esos enlaces externos sin la clave del CRM.
+
+Elige la toma más clara, con el trabajo centrado y reconocible en un círculo pequeño. Para un portón o pasamanos, busca una vista completa. Para una reparación, prioriza la zona dañada con contexto. Evita rostros, documentos, recibos y direcciones. Si no puedes ver las imágenes o ninguna representa bien el trabajo, conserva la selección actual e informa al equipo.
+
+- Usa `POST /leads/{leadId}/job-photo` con `{"assetId":"ID de la imagen","previousId":null}`. Para un SMS antiguo sustituye `assetId` por `smsUrl` con el enlace exacto de la ficha. Para volver a las iniciales usa `{"clear":true,"previousId":"ID actual"}`.
+- Envía como `previousId` el valor de `lead.jobPhoto.id` o `null` si se ven las iniciales. Ante un conflicto 409, vuelve a revisar la ficha. Comprueba el resultado en `jobPhoto.thumbnailUrl` con tu clave. La miniatura es privada, se muestra en la lista y en Contacto y conserva las fotos originales.
+
 ### Archivos de la visita
 
 En Contacto → Captura de visita, el modo **Audio y fotos** abre la cámara y el micrófono juntos. Cada foto que toma el operador se guarda en la misma ficha que el audio sin interrumpirlo.

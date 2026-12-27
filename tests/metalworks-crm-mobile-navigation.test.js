@@ -79,7 +79,7 @@ test("refreshing a visible conversation leaves the reading position intact and p
 });
 
 test("applicants and leads share the phone row and tabs without sharing click targets or unread flags", () => {
-  const { phoneListRow } = browserFunctions(["phoneListRow", "contactTone", "getContactDisplayName",
+  const { phoneListRow } = browserFunctions(["phoneListRow", "jobPhotoMarkup", "contactTone", "getContactDisplayName",
     "getContactInitials", "escapeHtml", "escapeAttribute"], { formatThreadListTime: () => "Hoy" });
   const person = { id: "123", fullName: "Prueba Uno", status: "new" };
   const settings = { preview: "<test>", meta: "Nuevo", isActive: true };
@@ -87,6 +87,9 @@ test("applicants and leads share the phone row and tabs without sharing click ta
   const lead = phoneListRow(person, settings);
   assert.equal(applicant.replace("data-applicant-id", "data-lead-id"), lead);
   assert.match(applicant, /crm-thread-avatar.*>PU</);
+  const withPhoto = { ...person, jobPhoto: { thumbnailUrl: "/api/metalworks-crm/v1/leads/123/job-photo/abc" } };
+  assert.match(phoneListRow(withPhoto, settings), /PU<img class="crm-job-photo".*job-photo\/abc/);
+  assert.equal(phoneListRow(withPhoto, { ...settings, candidate: true }), applicant);
   assert.match(applicant, /&lt;test&gt;/);
   assert.doesNotMatch(applicant, /data-lead-id|is-unread/);
   const html = readFileSync(new URL("../private/metalworks-crm.html", import.meta.url), "utf8");
