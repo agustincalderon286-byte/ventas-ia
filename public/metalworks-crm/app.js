@@ -49,7 +49,7 @@ const CRM_LEAD_SOURCE_GROUP_FALLBACK_OPTIONS = [
   { value: "search_kings_google_ads", label: "Search Kings Google Ads" },
   { value: "google_ads", label: "Google Ads" },
   { value: "atlas_commercial_outreach", label: "Atlas Commercial Outreach" },
-  { value: "assistant_organic", label: "Agustin 2.0 / SEO organico" },
+  { value: "assistant_organic", label: "Ferro / SEO organico" },
   { value: "prospector", label: "Prospector" },
   { value: "website", label: "Website form/chat" },
   { value: "manual", label: "Manual CRM" },
@@ -4277,7 +4277,7 @@ function renderConversationThread(
   summaryTarget,
   messages = [],
   {
-    assistantLabel = "Agustin 2.0",
+    assistantLabel = "Ferro",
     userLabel = "Cliente",
     emptySummary = "Sin transcript guardado.",
     emptyBody = "Todavia no hay conversacion guardada para este registro.",
@@ -5523,7 +5523,7 @@ function renderLeadDetail(detail = null, fromCache = false) {
   syncLiveChatComposer(lead);
   renderLeadAssets(detail.assets || [], getSearchKingsSmsMediaUrls(detail));
   renderConversationThread(conversationThread, conversationSummary, lead.conversationHistory || [], {
-    assistantLabel: isLiveChatThread ? "Chicago Metal Works" : "Agustin 2.0",
+    assistantLabel: isLiveChatThread ? "Chicago Metal Works" : "Ferro",
     userLabel: isLiveChatThread ? "Cliente web" : "Cliente",
     conversationSummary: lead.conversationSummary || "",
   });

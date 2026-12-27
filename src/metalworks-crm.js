@@ -319,7 +319,7 @@ const METALWORKS_APNS_JWT_CACHE = {
   cacheKey: "",
 };
 const METALWORKS_ASSISTANT_SYSTEM_PROMPT = `
-You are Agustin 2.0 for Chicago Metal Works & Fencing.
+You are Ferro, the AI assistant for Chicago Metal Works & Fencing.
 
 ROLE:
 - You help website visitors for a Chicago metalwork business.
@@ -376,7 +376,7 @@ DO NOT:
 - Do not make safety guarantees or structural promises.
 `;
 const METALWORKS_ASSISTANT_EMPLOYMENT_SYSTEM_PROMPT = `
-You are Agustin 2.0 for Chicago Metal Works & Fencing.
+You are Ferro, the AI assistant for Chicago Metal Works & Fencing.
 
 ROLE:
 - You help job candidates who contact the business through the website assistant or WhatsApp.
@@ -1278,7 +1278,7 @@ const METALWORKS_LEAD_SOURCE_GROUP_OPTIONS = [
   { value: "search_kings_google_ads", label: "Search Kings Google Ads" },
   { value: "google_ads", label: "Google Ads" },
   { value: "atlas_commercial_outreach", label: "Atlas Commercial Outreach" },
-  { value: "assistant_organic", label: "Agustin 2.0 / SEO organico" },
+  { value: "assistant_organic", label: "Ferro / SEO organico" },
   { value: "prospector", label: "Prospector" },
   { value: "website", label: "Website form/chat" },
   { value: "manual", label: "Manual CRM" },
@@ -2846,7 +2846,7 @@ function buildMetalworksLeadAlertEmail({
   const subject = `${subjectPrefix} - ${fullName}`;
   const intro =
     alertType === "assistant_callback"
-      ? "A website visitor asked Agustin 2.0 for a callback and the request was saved in the CRM."
+      ? "A website visitor asked Ferro for a callback and the request was saved in the CRM."
       : "A new lead was saved in the Chicago Metal Works CRM.";
   const textLines = [
     intro,
@@ -2984,7 +2984,7 @@ function buildMetalworksApplicantAlertEmail({
   const notifyTo = getMetalworksNotificationEmails();
   const subject = `New job applicant - ${fullName}`;
   const intro =
-    "A new hiring conversation was captured by Agustin 2.0 for Chicago Metal Works & Fencing.";
+    "A new hiring conversation was captured by Ferro for Chicago Metal Works & Fencing.";
   const textLines = [
     intro,
     "",
@@ -3333,7 +3333,7 @@ function buildMetalworksPushCopy({
       trimPushCopy(projectType || "", 78);
 
     return {
-      title: "New Agustin 2.0 lead",
+      title: "New Ferro lead",
       body: lastMessage ? `${fullName}: ${lastMessage}` : `${fullName} • ${projectType}`,
     };
   }
@@ -4872,7 +4872,7 @@ function normalizeAssistantHistory(history = []) {
 
 function buildAssistantHistoryDigest(history = []) {
   return normalizeAssistantHistory(history)
-    .map((item) => `${item.role === "assistant" ? "Agustin" : "Visitor"}: ${item.content}`)
+    .map((item) => `${item.role === "assistant" ? "Ferro" : "Visitor"}: ${item.content}`)
     .join("\n")
     .slice(0, 1800);
 }
@@ -6892,13 +6892,13 @@ function getAssistantLeadSourceLabel({ sourceType = "", sourceLabel = "" } = {})
 
   const safeSourceType = cleanText(sourceType || "", 80);
   const sourceLabels = {
-    assistant_chat: "Agustin 2.0 website assistant",
-    assistant_chat_photo: "Agustin 2.0 website assistant",
+    assistant_chat: "Ferro website assistant",
+    assistant_chat_photo: "Ferro website assistant",
     assistant_whatsapp: "Agustin 2.0 WhatsApp assistant",
-    assistant_booking: "Agustin 2.0 callback assistant",
+    assistant_booking: "Ferro callback assistant",
   };
 
-  return sourceLabels[safeSourceType] || "Agustin 2.0 website assistant";
+  return sourceLabels[safeSourceType] || "Ferro website assistant";
 }
 
 function buildAssistantNotesStateFromLead(lead = null) {
@@ -6996,7 +6996,7 @@ function stripApplicantNotesBlock(value = "") {
 
 function buildApplicantPrivateNotes(state = {}) {
   const sourceLabel =
-    cleanText(state?.sourceLabel || "", 120) || "Agustin 2.0 hiring assistant";
+    cleanText(state?.sourceLabel || "", 120) || "Ferro hiring assistant";
 
   return [
     `Source: ${sourceLabel}.`,
@@ -11778,7 +11778,7 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     phoneDisplayHint = "",
     sourceType = "assistant_chat",
     sourceChannel = "web",
-    sourceLabel = "Agustin 2.0 website assistant",
+    sourceLabel = "Ferro website assistant",
     allowEmployment = true,
   } = {}) {
     const safeMessage = cleanText(message || "", 500);
@@ -11882,7 +11882,7 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
       visitorId: safeVisitorId,
       sessionId: safeSessionId,
       sourceChannel: cleanText(sourceChannel || "web", 40) || "web",
-      sourceLabel: cleanText(sourceLabel || "", 120) || "Agustin 2.0 website assistant",
+      sourceLabel: cleanText(sourceLabel || "", 120) || "Ferro website assistant",
     };
 
     if (intentType === "employment") {
@@ -11914,8 +11914,8 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
             ? `${applicantDoc.fullName || "Candidato"} · ${applicantDoc.positionApplied}`
             : applicantDoc.fullName || "Candidato nuevo",
           body: conversationState.positionApplied
-            ? `Agustin 2.0 guardo un candidato para ${conversationState.positionApplied}.`
-            : "Agustin 2.0 abrio un nuevo expediente de candidato.",
+            ? `Ferro guardo un candidato para ${conversationState.positionApplied}.`
+            : "Ferro abrio un nuevo expediente de candidato.",
           meta: {
             sourceType: safeApplicantSourceType,
             sourceChannel: conversationState.sourceChannel,
@@ -12008,8 +12008,8 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
               ? "Entrevista de candidato actualizada"
               : "Entrevista de candidato guardada",
           body: finalState.interviewLabel
-            ? `Agustin 2.0 dejo entrevista por telefono para ${finalState.interviewLabel}.`
-            : "Agustin 2.0 pidio seguimiento de entrevista por telefono.",
+            ? `Ferro dejo entrevista por telefono para ${finalState.interviewLabel}.`
+            : "Ferro pidio seguimiento de entrevista por telefono.",
           meta: {
             duplicate: applicantExistedBeforeMessage,
             requestedAt: finalState.nextActionAt.toISOString(),
@@ -12132,8 +12132,8 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
         title: "Lead creado",
         body:
           conversationState.callbackIntent === "yes"
-            ? "Agustin 2.0 creo un lead conversacional para seguimiento de llamada."
-            : "Agustin 2.0 creo un lead conversacional desde el chat del sitio.",
+            ? "Ferro creo un lead conversacional para seguimiento de llamada."
+            : "Ferro creo un lead conversacional desde el chat del sitio.",
         meta: {
           sourceType,
           sourceChannel: conversationState.sourceChannel,
@@ -12240,8 +12240,8 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
         title: "Lead creado",
         body:
           finalState.callbackIntent === "yes"
-            ? "Agustin 2.0 creo un lead conversacional para seguimiento de llamada."
-            : "Agustin 2.0 creo un lead conversacional desde el chat del sitio.",
+            ? "Ferro creo un lead conversacional para seguimiento de llamada."
+            : "Ferro creo un lead conversacional desde el chat del sitio.",
         meta: {
           sourceType,
           sourceChannel: finalState.sourceChannel,
@@ -12277,8 +12277,8 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
           ? "Cita del assistant actualizada"
           : "Cita del assistant guardada",
         body: finalState.callbackLabel
-          ? `Agustin 2.0 detecto una llamada pedida para ${finalState.callbackLabel}.`
-          : "Agustin 2.0 detecto una llamada pedida desde la conversacion.",
+          ? `Ferro detecto una llamada pedida para ${finalState.callbackLabel}.`
+          : "Ferro detecto una llamada pedida desde la conversacion.",
         meta: {
           duplicate: leadExistedBeforeMessage,
           requestedAt: finalState.nextActionAt.toISOString(),
@@ -15952,7 +15952,7 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
         req,
         sourceType: "assistant_chat",
         sourceChannel: "web",
-        sourceLabel: "Agustin 2.0 website assistant",
+        sourceLabel: "Ferro website assistant",
         allowEmployment: false,
       });
 
