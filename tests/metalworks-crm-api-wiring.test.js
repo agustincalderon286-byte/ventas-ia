@@ -72,6 +72,7 @@ test("the CRM registers the API and keeps keys away from the screen routes", asy
     ["get", "/api/metalworks-crm/v1/leads/:leadId/document"],
     ["post", "/api/metalworks-crm/v1/leads/:leadId/document/send"],
     ["get", "/api/metalworks-crm/v1/agenda"],
+    ["get", "/api/metalworks-crm/v1/inbox"],
     ["get", "/api/metalworks-crm/v1/metrics"],
     ["get", "/api/metalworks-crm/v1/guide"],
     ["get", "/api/metalworks-crm/v1/internal-costs/catalog"],
@@ -188,7 +189,15 @@ async function masterContextApi(t) {
   const authors = keys.map(({ _id, ownerEmail, label }) => ({
     email: ownerEmail, apiKeyId: String(_id), apiKeyLabel: label,
   }));
-  return { request, authors };
+  async function inbox(query = {}, user = 0, resource = "inbox") {
+    const originalUrl = "/api/metalworks-crm/v1/" + resource;
+    const route = routes.find(r => r.method === "get" && [].concat(r.path).includes(originalUrl));
+    const headers = tokens[user] ? { authorization: "Bearer " + tokens[user] } : {};
+    const res = fakeResponse();
+    await route.handler({ originalUrl, headers, query, cookies: {} }, res);
+    return res;
+  }
+  return { request, authors, inbox };
 }
 
 test("master context requires an API key on all four routes", async (t) => {
@@ -275,4 +284,59 @@ test("master context keeps entries before a late seed and serializes competing w
   assert.equal(state.entriesCount, 3);
   const winningBase = results[0].statusCode === 201 ? "Base A" : "Base B";
   assert.ok(state.content.startsWith(`${winningBase}\n\n## Materiales\n\nPrimera entrada`));
+});
+
+test("inbox uses real assistant authentication and Mongoose projections without exposing secrets", async t => {
+  const { inbox } = await masterContextApi(t);
+  assert.equal((await inbox({}, 9)).statusCode, 401);
+  for (const q of [{ type:"bogus" },{ timing:"yesterday" },{ limit:"101" },{ offset:"-1" },{ assigned_to:"nonexistent" },{ type: { $gt:"" } }]) {
+    assert.equal((await inbox(q)).statusCode, 422);
+  }
+  const me = await inbox({}, 0, "me");
+  assert.equal(me.body.endpoints.inbox, "/api/metalworks-crm/v1/inbox");
+  const id = new mongoose.Types.ObjectId(), now = new Date(Date.now() - 600000);
+  const lead = { _id:id, fullName:"Example", projectType:"Gate", appointmentAssignedTo:"writer", status:"booked",
+    lastSmsText:"Please call",lastSmsDirection:"in",lastSmsAt:now, privateNotes:"hidden", phone:"hidden",
+    appointmentType:"job", nextActionAt:now, createdAt:now };
+  const fake = {
+    MetalworksLead:[lead],
+    MetalworksCustomerCall:[],
+    MetalworksCardPayment:[{_id:"request",leadId:String(id),status:"open",cents:12050,kind:"deposit",sentAt:now,
+      expiresAt:new Date(Date.now()+3600000),destination:"hidden",previewHash:"hidden",linkId:"hidden"}],
+    MetalworksEstimateOptions:[],
+    MetalworksLeadAsset:[{_id:new mongoose.Types.ObjectId(),leadId:id,transcriptStatus:"awaiting_approval",uploadedAt:now,fileData:"hidden"}],
+    MetalworksAgendaEvent:[], MetalworksApplicant:[],
+  };
+  const queries = {};
+  for (const [name,rows] of Object.entries(fake)) {
+    t.mock.method(mongoose.models[name].collection, "find", (filter,opts) => {
+      queries[name] = {filter,projection:opts.projection};
+      return { toArray: async()=>rows };
+    });
+  }
+  for (const user of [0,1]) {
+    const res = await inbox({},user);
+    assert.equal(res.statusCode,200);
+    assert.match(res.headers["Cache-Control"],/no-store/);
+    assert.equal(res.body.uniqueLeads,1);
+    assert.deepEqual(Object.fromEntries(Object.entries(res.body.counts.byType).filter(([,n])=>n)),{ sms:1,job:1,transcript:1,payment:1 });
+    assert.equal(res.body.items.find(i=>i.type==="payment").cents,12050);
+    assert.equal(res.body.items.find(i=>i.type==="sms").ageMinutes,10);
+    assert.equal(res.body.items.find(i=>i.type==="job").timing,"overdue");
+    assert.doesNotMatch(JSON.stringify(res.body),/hidden|previewHash|fileData|linkId|destination/);
+  }
+  assert.deepEqual(queries.MetalworksLead.projection.conversationHistory,{$slice:-1});
+  assert.deepEqual(queries.MetalworksLead.filter.status.$nin,["lost","archived"]);
+  assert.equal(queries.MetalworksLead.filter.campaignDetachedAt,null);
+  assert.equal(queries.MetalworksLeadAsset.projection.fileData,undefined);
+  assert.equal(queries.MetalworksCardPayment.projection.linkId,undefined);
+  assert.equal(queries.MetalworksCardPayment.filter.leadId.$in[0],String(id));
+  assert.equal((await inbox({assigned_to:"writer",type:"sms"})).body.total,1);
+  assert.equal((await inbox({assigned_to:"editor"})).body.total,0);
+  assert.equal((await inbox({assigned_to:"unassigned"})).body.total,0);
+  const first=(await inbox({limit:"2"})).body;
+  const second=(await inbox({limit:"2",offset:String(first.nextOffset)})).body;
+  assert.equal(first.total,4);
+  assert.equal(second.nextOffset,null);
+  assert.equal(new Set(first.items.concat(second.items).map(i=>i.id)).size,4);
 });

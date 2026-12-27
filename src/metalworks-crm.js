@@ -14325,6 +14325,7 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
   });
   registerMetalworksCrmApiRoutes(app, {
     requireAuth,
+    inboxRules: { visible: visibleCustomer, isChat: isWebsiteLiveChatLead, appointmentType: inferLeadAppointmentType },
     onJobPhotoChanged: () => signalCrmChange("job-photo"),
     mongoose,
     MetalworksLead,

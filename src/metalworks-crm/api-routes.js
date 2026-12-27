@@ -1,3 +1,4 @@
+import { inboxFilters, inboxTypes, inboxTimings, readInbox } from "./inbox.js";
 import { registerJobPhotoRoutes } from "./job-photo.js";
 import {
   cleanMetalworksApiKey,
@@ -556,6 +557,7 @@ export function registerMetalworksCrmApiRoutes(app, dependencies) {
         leadSms: `${V1}/leads/{leadId}/sms`,
         materialCatalog: `${V1}/internal-costs/catalog`,
         jobCosts: `${V1}/internal-costs/jobs/{leadId}`,
+        inbox: `${V1}/inbox`,
         cardPayments: `${V1}/leads/{leadId}/card-payments`,
         sendCardPayment: `${V1}/leads/{leadId}/card-payments/{requestId}/send`,
         leadMedia: `${V1}/leads/{leadId}/media`,
@@ -1470,6 +1472,29 @@ export function registerMetalworksCrmApiRoutes(app, dependencies) {
     } catch (error) {
       console.error("Error loading Metal Works agenda over the API:", error.message);
       apiError(res, 500, "server_error", "No pude cargar la agenda.");
+    }
+  });
+
+  app.get(`${V1}/inbox`, async (req, res) => {
+    res.set("Cache-Control", "private, no-store");
+    const auth = await requireAuth(req, res);
+    if (!auth) return;
+    try {
+      const team = getTeam();
+      const filters = inboxFilters(req.query || {}, team, matchTeamMember);
+      if (!filters) return apiError(res, 422, "invalid_filter", "Revisa los filtros de la bandeja, limit (1–100) y offset.", {
+        type: inboxTypes, timing: inboxTimings, assigned_to: [...team, "unassigned"],
+      });
+      const current = now();
+      const today = zonedDayKey(current, timeZone);
+      const result = await readInbox(mongoose.models, filters, {
+        ...dependencies.inboxRules, base: V1, now: current, today, timeZone,
+        start: zonedDayStart(today, timeZone), tomorrow: zonedDayStart(addDaysToKey(today, 1), timeZone),
+      });
+      return res.json(result);
+    } catch (err) {
+      console.error("[crm-inbox] Read failed", err.name);
+      return apiError(res, 503, "inbox_unavailable", "No pude consultar todos los pendientes. Intenta de nuevo.");
     }
   });
 
