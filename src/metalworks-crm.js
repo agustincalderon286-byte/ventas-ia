@@ -1,3 +1,4 @@
+import { registerCustomerGrowth, referral } from "./metalworks-crm/customer-growth.js";
 import { createAssistantActions } from "./metalworks-crm/assistant-actions.js";
 import { fieldTools, streetOf } from "./metalworks-crm/field-map.js";
 import { registerMobileAccess, registerSmsStream } from "./metalworks-crm/mobile-access.js";
@@ -7718,6 +7719,7 @@ function cleanLead(doc = null, { includeConversation = false } = {}) {
     pagePath: doc.pagePath || "",
     pageUrl: doc.pageUrl || "",
     referrer: doc.referrer || "",
+    referral: referral(doc.referral),
     sourceType: doc.sourceType || "website_form",
     sourceGroup: getLeadSourceGroup(doc),
     sourceGroupLabel: labelLeadSourceGroup(getLeadSourceGroup(doc)),
@@ -9122,6 +9124,7 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     // When the customer pressed "Approve Estimate" in the estimate email.
     estimateApprovedAt: Date,
     soldAt: Date,
+    referral: String,
     sourceType: { type: String, default: "website_form", index: true },
     sourceExternalId: { type: String, index: true },
     sourceExternalSystem: String,
@@ -14340,6 +14343,10 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     respondError,
   });
 
+  registerCustomerGrowth(app, {
+    actions: assistantActions, mongoose, leads: MetalworksLead, sms: customerSms,
+    visible: visibleCustomer, normalizePhone, appendActivity, notify: () => signalCrmChange("mail"),
+  });
   registerMetalworksCrmApiRoutes(app, {
     actions: assistantActions,
     requireAuth,
@@ -14513,6 +14520,7 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
           photoFileNames,
           status: "new",
           sourceType: "website_form",
+          referral: referral(req.body?.referral),
           pageTitle,
           pagePath,
           pageUrl,

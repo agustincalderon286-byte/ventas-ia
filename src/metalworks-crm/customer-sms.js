@@ -532,13 +532,14 @@ export function registerMetalworksCustomerSms(app, {
 
   // An estimate or invoice link for the customer. It goes into their conversation like any text
   // from the CRM, under the same permission rules.
-  async function sendDocumentText(rawPhone, text, { leadId = "", actor = "", agent = "" } = {}) {
+  async function sendDocumentText(rawPhone, text, { leadId = "", actor = "", agent = "", historyText = "" } = {}) {
     const status = await textStatus(rawPhone);
     if (!status.canText) return { ok: false, reason: status.reason };
     const { phone } = status;
     const id = randomUUID();
     const clean = messageText(text).slice(0, 1450);
-    await messages.create({ _id: id, phone, direction: "outgoing", text: clean, actor, ...(agent ? { agent } : {}), status: "sending", createdAt: new Date() });
+    const visibleText = historyText || clean;
+    await messages.create({ _id: id, phone, direction: "outgoing", text: visibleText, actor, ...(agent ? { agent } : {}), status: "sending", createdAt: new Date() });
     const body = new URLSearchParams({ From: config.phone, To: phone, MessagingServiceSid: config.serviceSid,
       Body: `${brand}: ${clean}\nReply STOP to opt out.`,
       StatusCallback: `https://totalelitecoaching.com${webhook}/status/${id}`,
@@ -553,7 +554,7 @@ export function registerMetalworksCustomerSms(app, {
       if (leadId) {
         const sentAt = new Date();
         await leads.updateOne({ _id: leadId }, {
-          $set: { lastSmsAt: sentAt, lastSmsText: clean.slice(0, 300), lastSmsDirection: "out" },
+          $set: { lastSmsAt: sentAt, lastSmsText: visibleText.slice(0, 300), lastSmsDirection: "out" },
         }).catch((err) => console.error("[metalworks-customer-sms] Lead preview failed", { message: err?.message }));
       }
       return { ok: true, sid: result.sid };

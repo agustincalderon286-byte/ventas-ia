@@ -249,3 +249,91 @@ test("map and workshop calculations do not save automatically, changing a route 
   assert.equal((await h.call(sheets,preview)).body.ficha.id,id);
   assert.equal(saved,1);
 });
+
+import { registerCustomerGrowth, receiveReview, referral } from "../src/metalworks-crm/customer-growth.js";
+function growth() {
+  const tools=setup();
+  const {app,shared,lead}=tools;
+  const sent=[],records=[],received=[],messages=new Set();
+  let row=null;
+  const reviews={
+    findOne:()=>lean(row),findById:()=>lean(row),
+    findOneAndUpdate:(_,op)=>lean(row={_id:id,...op.$set}),
+    exists:q=>q.token===row?.token && !row.receivedAt,
+    updateOne:async(q,op)=>{
+      if(q.token && !reviews.exists(q))return {modifiedCount:0};
+      Object.assign(row,op.$set);
+      if(op.$unset)delete row.token;
+      return {modifiedCount:1};
+    }
+  };
+  registerCustomerGrowth(app,{...shared,visible:()=>true,normalizePhone:p=>p,
+    store:{reviews,imports:{exists:q=>messages.has(q._id),create:async v=>messages.add(v._id),updateOne:async()=>{}},counts:{}},
+    leads:{...shared.leads,create:async v=>records.push(v),find:q=>lean(q._id?[lead]:[]),updateOne:async()=>{}},
+    appendActivity:async v=>received.push(v),
+    sms:{textStatus:async()=>({canText:true}),sendDocumentText:async(to,message,options)=>{
+      sent.push({to,message,options});return {ok:true};
+    }},
+    mail:{enabled:true,send:async({message},{email})=>{sent.push({to:email,message});return {kind:"accepted"}}}
+  });
+  return {...tools,reviews,sent,records,received,row:()=>row};
+}
+test("review requests need a yes and a completed job, hide private links and accept one response",async()=>{
+  const {call,prepare,reviews,sent,row}=growth();
+  const path="/leads/:leadId/reviews/request";
+  assert.equal((await call(path,{channel:"sms"})).code,428);
+  assert.equal((await call(path+"/preview",{channel:"sms"})).code,400);
+  const body={channel:"sms",completed:true,language:"es"};
+  const yes=await prepare(path,body);
+  assert.equal(sent.length,0);
+  assert.equal((await call(path,yes)).body.accepted,true);
+  assert.equal((await call(path,yes)).code,409);
+  assert.equal((await call(path+"/preview",body)).code,409);
+  assert.equal(sent.length,1);
+  const token=sent[0].message.split("#")[1];
+  assert.equal(token.length,64);
+  assert.notEqual(token,row().token);
+  assert.ok(!sent[0].options.historyText.includes(token));
+  const review={token,text:"Private",stars:1,consent:false};
+  assert.equal(await receiveReview(reviews,{...review,photo:"a"}),400);
+  assert.equal(await receiveReview(reviews,{...review,stars:6}),400);
+  assert.equal(await receiveReview(reviews,review),201);
+  assert.equal(await receiveReview(reviews,review),410);
+  assert.equal((await call("/reviews/:id/publish/preview",{privacyChecked:true})).code,409);
+});
+test("a low rating may be published with permission, then removed, with separate approvals",async()=>{
+  const {call,prepare,reviews,sent,row}=growth();
+  const path="/leads/:leadId/reviews/request";
+  const yes=await prepare(path,{channel:"email",completed:true});
+  await call(path,yes);
+  const token=sent[0].message.split("#")[1];
+  const {default:sharp}=await import("sharp");
+  const photo=await sharp({create:{width:5,height:5,channels:3,background:"white"}}).jpeg().toBuffer();
+  const input={token,text:"Late",stars:1,consent:true,photo:photo.toString("base64")};
+  assert.equal(await receiveReview(reviews,input),400);
+  assert.equal(await receiveReview(reviews,{...input,photoConsent:true}),201);
+  const publish="/reviews/:id/publish",remove="/reviews/:id/unpublish";
+  assert.ok(!row().publishedAt);
+  assert.equal((await call(publish+"/preview",{privacyChecked:true})).code,400);
+  assert.equal((await call(publish,await prepare(publish,{privacyChecked:true,photoChecked:true}))).body.published,true);
+  assert.ok(row().publishedAt);
+  assert.equal((await call(remove,await prepare(remove))).body.published,false);
+  assert.equal(row().publishedAt,null);
+});
+test("approved selected email creates or attaches once without sending or granting consent",async()=>{
+  const {call,prepare,received,records,sent,lead}=growth();
+  const path="/mail/import";
+  const body={provider:"gmail",messageId:"message",email:lead.email,subject:"Gate",details:"Broken lock"};
+  const yes=await prepare(path,body);
+  assert.equal(records.length,0);
+  assert.equal((await call(path,yes)).body.operation,"create");
+  assert.equal(records[0].status,"new");
+  assert.equal((await call(path+"/preview",body)).code,409);
+  const next=await prepare(path,{...body,provider:"hostinger",leadId});
+  assert.equal((await call(path,next)).body.operation,"attach");
+  assert.equal(records.length,1);
+  assert.equal(received.length,2);
+  assert.equal(sent.length,0);
+  assert.equal(referral("qr"),"qr");
+  assert.equal(referral("untrusted"),"");
+});
