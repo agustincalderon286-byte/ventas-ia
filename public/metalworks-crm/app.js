@@ -526,6 +526,7 @@ const headerMenu = document.querySelector("[data-crm-header-menu]");
 const markQuotedButton = document.querySelector("[data-crm-mark-quoted]");
 const sendEstimateButton = document.querySelector("[data-crm-send-estimate]");
 const estimateOptionsLink = document.querySelector("[data-crm-estimate-options]");
+const internalCostsLink = document.querySelector("[data-crm-internal-costs]");
 const documentDictation = document.querySelector("[data-crm-document-dictation]");
 const dictateDocumentButton = document.querySelector("[data-crm-dictate-document]");
 const prepareDocumentButton = document.querySelector("[data-crm-prepare-document]");
@@ -4697,6 +4698,11 @@ function syncDetailQuickActions(lead = null) {
   if (estimateOptionsLink) {
     estimateOptionsLink.hidden = !lead?.id;
     estimateOptionsLink.href = lead?.id ? "/metalworks-crm/estimate-options/?lead=" + encodeURIComponent(lead.id) : "#";
+  }
+
+  if (internalCostsLink) {
+    internalCostsLink.hidden = !lead?.id;
+    internalCostsLink.href = lead?.id ? "/metalworks-crm/costs/?lead=" + encodeURIComponent(lead.id) : "#";
   }
 
   if (openEmailDraftButton) {

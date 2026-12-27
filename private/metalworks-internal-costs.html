@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Costos internos · Chicago Metal Works</title>
+  <link rel="stylesheet" href="/metalworks-crm/internal-costs.css?v=1">
+  <script src="/metalworks-crm/internal-costs.js?v=1" defer></script>
+</head>
+<body>
+  <header class="top">
+    <a data-back href="/metalworks-crm/">← CRM</a>
+    <span>Chicago Metal Works &amp; Fencing</span>
+  </header>
+  <main>
+    <section data-job hidden aria-labelledby="job-title">
+      <h1 id="job-title">Costos del trabajo</h1>
+      <p data-job-name class="muted"></p>
+      <p data-job-status role="status"></p>
+      <dl class="metrics" data-job-metrics hidden>
+        <div><dt>Material previsto</dt><dd data-total="plannedMaterialsCents"></dd></div>
+        <div><dt>Material pagado</dt><dd data-total="paidMaterialsCents"></dd></div>
+        <div><dt>Mano de obra pagada</dt><dd data-total="paidLaborCents"></dd></div>
+        <div><dt>Total pagado registrado</dt><dd data-total="totalPaidCents"></dd></div>
+      </dl>
+      <div data-person-panel hidden>
+        <h2>Pagos por persona</h2>
+        <ul class="people" data-people></ul>
+      </div>
+      <h2>Movimientos</h2>
+      <ul class="records" data-job-rows></ul>
+    </section>
+    <section aria-labelledby="catalog-title">
+      <h1 id="catalog-title">Catálogo de materiales</h1>
+      <form data-catalog-search class="search">
+        <label for="query">Buscar producto, medida, SKU o proveedor</label>
+        <div><input id="query" name="q" type="search" maxlength="120"><button>Buscar</button></div>
+      </form>
+      <p data-catalog-status role="status"></p>
+      <div class="table-wrap">
+        <table data-catalog-table hidden>
+          <thead><tr><th scope="col">Material</th><th scope="col">Proveedor</th><th scope="col">Precio de referencia</th><th scope="col">Respaldo</th></tr></thead>
+          <tbody data-catalog-rows></tbody>
+        </table>
+      </div>
+      <button type="button" data-more hidden>Cargar más</button>
+    </section>
+  </main>
+</body>
+</html>

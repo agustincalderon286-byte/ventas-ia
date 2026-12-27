@@ -93,6 +93,7 @@ export function registerMetalworksCrmLeadOperationRoutes(app, dependencies) {
     listLeadAssets,
     sendWebsiteLiveChatReplyPushAlert,
     mediaStore = null,
+    moveInternalCosts,
   } = dependencies;
 
   const handleLeadDetail = async (req, res) => {
@@ -1341,6 +1342,8 @@ export function registerMetalworksCrmLeadOperationRoutes(app, dependencies) {
       keep.photoFileNames = mergeAssistantUniqueValues(keep.photoFileNames || [], duplicate.photoFileNames || []);
       keep.updatedAt = now;
       await keep.save();
+
+      if (moveInternalCosts) await moveInternalCosts([duplicate._id], keep._id);
 
       const previousStatus = duplicate.status;
       duplicate.status = "archived";

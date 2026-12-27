@@ -1,0 +1,71 @@
+:root {
+  color-scheme: light dark;
+  --surface: #fff;
+  --page: #f2f5f8;
+  --ink: #18232d;
+  --muted: #465b6a;
+  --border: #cbd5dd;
+  --link: #145487;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --surface: #1d2a35;
+    --page: #121d27;
+    --ink: #eef5fa;
+    --muted: #b2c4d2;
+    --border: #435769;
+    --link: #9cd4ff;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font: 1rem/1.45 system-ui, sans-serif;
+}
+a { color: var(--link); }
+.top {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: .7rem max(1.1rem, calc((100vw - 64rem) / 2 + 1.2rem));
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+.top a { white-space: nowrap; }
+.top span { color: var(--muted); font-size: .9rem; }
+main { max-width: 64rem; margin: auto; padding: 1.25rem; }
+section { margin-bottom: 2rem; }
+h1 { margin: 0 0 .6rem; font-size: clamp(1.75rem, 4vw, 2.4rem); line-height: 1.15; }
+h2 { font-size: 1.13rem; margin: 1.2rem 0 .45rem; }
+p { margin: .5rem 0; }
+.muted, small { color: var(--muted); }
+.search { margin: 1rem 0; }
+.search label { display: block; margin-bottom: .3rem; }
+.search div { display: flex; gap: .5rem; }
+input, button {
+  font: inherit;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: .45rem;
+  padding: .5rem .7rem;
+}
+input { width: min(28rem, 100%); min-width: 0; }
+button { color: var(--link); cursor: pointer; }
+button:disabled { cursor: wait; opacity: .55; }
+.table-wrap { overflow-x: auto; }
+table { width: 100%; min-width: 33rem; border-collapse: collapse; background: var(--surface); }
+th, td { padding: .6rem .72rem; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+th { color: var(--muted); font-size: .85rem; }
+td small, td a { display: block; }
+[data-more] { margin-top: .7rem; }
+.metrics { display: grid; gap: .7rem; grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr)); }
+.metrics div, .people li, .records li { padding: .65rem .75rem; background: var(--surface); border: 1px solid var(--border); border-radius: .5rem; }
+.metrics dt { color: var(--muted); font-size: .86rem; }
+.metrics dd { margin: .18rem 0 0; font-size: 1.28rem; font-weight: 650; }
+.people, .records { display: grid; gap: .45rem; list-style: none; padding: 0; margin: 0; }
+.people li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .4rem; }
+.records small { display: block; }

@@ -39,6 +39,7 @@ import { registerMetalworksEmailFollowups } from "./metalworks-crm/email-followu
 import { registerMetalworksCrmApiRoutes } from "./metalworks-crm/api-routes.js";
 import { registerMetalworksApplicantApiRoutes } from "./metalworks-crm/api-applicants.js";
 import { getMasterContextRevisionModel, registerMasterContextRoutes } from "./metalworks-crm/master-context.js";
+import { getMetalworksInternalCostModels, registerMetalworksInternalCosts } from "./metalworks-crm/internal-costs.js";
 import { createMetalworksMediaStore, getMediaKind } from "./metalworks-crm/media.js";
 import { registerMetalworksCrmEntryRedirects } from "./metalworks-crm/origin.js";
 import { getMetalworksPasamanosModel, registerMetalworksPasamanosRoutes } from "./metalworks-crm/pasamanos-routes.js";
@@ -8647,6 +8648,13 @@ function buildMetalworksCrmResourceSections() {
           symbol: "rectangle.stack.fill",
         },
         {
+          id: "internal-costs",
+          label: "Catálogo interno",
+          description: "Precios de materiales para el equipo.",
+          url: "/metalworks-crm/costs/",
+          symbol: "shippingbox",
+        },
+        {
           id: "prospector-login",
           label: "Prospector Login",
           description: "Field team login page for prospectors.",
@@ -9433,6 +9441,11 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
     mongoose.model("MetalworksExternalLeadLock", metalworksExternalLeadLockSchema);
   const MetalworksCrmApiKey = getMetalworksApiKeyModel(mongoose);
   const metalworksApiRateLimiter = createMetalworksApiRateLimiter();
+  const internalCosts = getMetalworksInternalCostModels(mongoose);
+  const moveInternalCosts = (from, to) => internalCosts.Record.updateMany(
+    { scope: "job", leadId: { $in: from.map(String) } },
+    { $set: { leadId: String(to) } },
+  );
 
   function setSessionCookie(res, req, token) {
     res.cookie(METALWORKS_CRM_SESSION_COOKIE, token, {
@@ -10393,6 +10406,7 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
         ),
       ]);
 
+      await moveInternalCosts(duplicateIds, primaryDoc._id);
       await MetalworksLead.deleteMany({ _id: { $in: duplicateIds } });
     }
 
@@ -12893,6 +12907,17 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
 
   registerMetalworksFabrication(app, { privateDir, getAuth });
 
+  app.get(["/metalworks-crm/costs", "/metalworks-crm/costs/"], async (req, res) => {
+    res.set("Cache-Control", "private, no-store");
+    try {
+      const auth = await getAuth(req, { touch: false });
+      if (!auth.email) return res.redirect("/metalworks-crm/login/?next=" + encodeURIComponent(req.originalUrl));
+      return res.sendFile(path.join(privateDir, "metalworks-internal-costs.html"));
+    } catch {
+      return respondError(res, 503, "No pude verificar tu sesión.");
+    }
+  });
+
   app.get(
     ["/metalworks-crm/job-map", "/metalworks-crm/job-map/"],
     async (req, res) => {
@@ -14111,6 +14136,7 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
   const metalworksMediaStore = createMetalworksMediaStore();
   const leadOperationHandlers = registerMetalworksCrmLeadOperationRoutes(app, {
     mediaStore: metalworksMediaStore,
+    moveInternalCosts,
     METALWORKS_CALLBACK_TIME_ZONE,
     METALWORKS_ASSISTANT_PLACEHOLDER_NAME,
     METALWORKS_WEBSITE_CHAT_SOURCE_TYPE,
@@ -14216,6 +14242,10 @@ export function registerMetalworksCrm(app, { mongoose, publicDir, privateDir, re
   });
 
   registerMasterContextRoutes(app, { Revision: getMasterContextRevisionModel(mongoose), requireAuth });
+  registerMetalworksInternalCosts(app, {
+    ...internalCosts, leads: MetalworksLead, assets: MetalworksLeadAsset,
+    activity: MetalworksLeadActivity, requireAuth,
+  });
   // Before the API routes: they end with a catch-all that answers 404 for anything under /v1.
   registerMetalworksApplicantApiRoutes(app, {
     requireAuth,

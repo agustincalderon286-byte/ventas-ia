@@ -74,6 +74,11 @@ test("the CRM registers the API and keeps keys away from the screen routes", asy
     ["get", "/api/metalworks-crm/v1/agenda"],
     ["get", "/api/metalworks-crm/v1/metrics"],
     ["get", "/api/metalworks-crm/v1/guide"],
+    ["get", "/api/metalworks-crm/v1/internal-costs/catalog"],
+    ["get", "/api/metalworks-crm/v1/internal-costs/jobs/:leadId"],
+    ["post", "/api/metalworks-crm/v1/internal-costs/catalog/preview"],
+    ["post", "/api/metalworks-crm/v1/internal-costs/jobs/:leadId/preview"],
+    ["post", "/api/metalworks-crm/v1/internal-costs/confirm"],
     ["get", "/api/metalworks-crm/v1/campaigns"],
     ["get", "/api/metalworks-crm/v1/campaigns/contacts/:id"],
     ["post", "/api/metalworks-crm/v1/campaigns/contacts"],
@@ -105,6 +110,7 @@ test("the CRM registers the API and keeps keys away from the screen routes", asy
   // A key on a screen route (the dashboard, delete, key creation) is refused before any lookup.
   for (const [method, path] of [
     ["get", "/api/metalworks-crm/dashboard"],
+    ["get", "/api/metalworks-crm/internal-costs/catalog"],
     ["delete", "/api/metalworks-crm/leads/:leadId"],
     ["get", "/api/metalworks-crm/campanas"],
     ["post", "/api/metalworks-crm/api-keys"],
