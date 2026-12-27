@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import sharp from "sharp";
+import mongoose from "mongoose";
 import { apiError } from "../src/metalworks-crm/api-routes.js";
 import { inheritJobPhoto, registerJobPhotoRoutes } from "../src/metalworks-crm/job-photo.js";
 
@@ -9,7 +10,7 @@ const assetId = "b".repeat(24);
 const smsUrl = "https://media.plivo.com/visit.jpg";
 const bytes = await sharp({ create: { width: 640, height: 320, channels: 3, background: "#234567" } }).png().toBuffer();
 
-function setup() {
+function setup(thumbnailModel) {
   const lead = { _id: leadId };
   const history = [];
   const downloads = [];
@@ -36,7 +37,9 @@ function setup() {
     apiError,
     appendActivity: async activity => history.push(activity),
     MetalworksLead: {
-      findOne: query => ({ select: async () => query._id === lead._id && query.jobPhotoId === lead.jobPhotoId ? lead : null }),
+      findOne: query => thumbnailModel ? thumbnailModel.findOne(query) : ({
+        select: async () => query._id === lead._id && query.jobPhotoId === lead.jobPhotoId ? lead : null,
+      }),
       updateOne: async (query, update) => {
         if (query._id !== lead._id || query.jobPhotoId !== (lead.jobPhotoId || null)) return { matchedCount: 0 };
         Object.assign(lead, update.$set);
@@ -137,4 +140,21 @@ test("two assistants choosing different photos from the same revision can only c
   assert.deepEqual([first.statusCode, second.statusCode].sort(), [200, 409]);
   assert.equal(changes.length, 1);
   assert.equal(history.length, 1);
+});
+
+test("Mongoose includes the private thumbnail in the image route projection", async () => {
+  const db = new mongoose.Mongoose();
+  const model = db.model("ThumbnailLead", new db.Schema({
+    jobPhotoId: String, jobPhotoThumbnail: { type: Buffer, select: false },
+  }));
+  model.collection.findOne = async (query, options) => {
+    assert.equal(String(query._id), leadId);
+    assert.equal(query.jobPhotoId, assetId);
+    assert.equal(options.projection.jobPhotoThumbnail, 1);
+    return { _id: query._id, jobPhotoThumbnail: bytes };
+  };
+  const { request } = setup(model);
+  const result = await request("get");
+  assert.equal(result.statusCode, 200);
+  assert.ok(bytes.equals(result.body));
 });

@@ -76,7 +76,7 @@ export function registerJobPhotoRoutes(app, {
     const { leadId, photoId } = req.params;
     if (!isValidId(leadId)) return apiError(res, 400, "invalid_lead_id", "ID de lead inválido.");
     const lead = await MetalworksLead.findOne({ _id: leadId, jobPhotoId: photoId })
-      .select("_id +jobPhotoThumbnail");
+      .select("jobPhotoThumbnail");
     if (!lead?.jobPhotoThumbnail?.length) return apiError(res, 404, "photo_missing", "Foto no disponible.");
     return res.type("image/jpeg").send(lead.jobPhotoThumbnail);
   });
