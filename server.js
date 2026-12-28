@@ -130,6 +130,7 @@ const CORS_ALLOWED_ORIGINS = new Set(
     .filter(Boolean),
 );
 
+import { bitacoraRelay } from "./src/bitacoraRelay.js";
 const app = express();
 let serverDraining = false;
 const CoachFormWriteReceipt = mongoose.models.CoachFormWriteReceipt || mongoose.model("CoachFormWriteReceipt", new mongoose.Schema({
@@ -140,6 +141,7 @@ const guardCoachFormWrite = createCoachFormWriteGuard({ model: CoachFormWriteRec
 app.disable("x-powered-by");
 app.set("trust proxy", 1);
 app.use(securityHeaders);
+app.use("/api/bitacora/v1", bitacoraRelay());
 app.use((req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "SAMEORIGIN");
