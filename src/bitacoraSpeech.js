@@ -3,11 +3,11 @@ import { spawn } from 'node:child_process'
 import { Worker, workerData, parentPort, isMainThread } from 'node:worker_threads'
 import ffmpeg from 'ffmpeg-static'
 
-export function decodeVoice(blob, path=ffmpeg) {
+function ff(blob,path,filter) {
   return new Promise((resolve,reject)=>{
     const p=spawn(path,['-nostdin','-loglevel','error','-threads','1','-filter_threads','1',
       '-protocol_whitelist','pipe','-f','ogg','-i','pipe:0','-vn','-t','32','-ac','1','-ar','16000',
-      '-af','highpass=f=85,lowpass=f=7400,afftdn=nr=10:nf=-45:tn=1','-f','s16le','pipe:1'],
+      '-af',filter,'-f','s16le','pipe:1'],
       {env:{},timeout:12000,stdio:['pipe','pipe','ignore']})
     const result=[]
     let size=0
@@ -20,6 +20,30 @@ export function decodeVoice(blob, path=ffmpeg) {
     })
     p.stdin.end(blob)
   })
+}
+
+// Estimate the noise floor from the quietest 20 ms frames. Increase suppression
+// only for stable background with enough headroom above it for spoken words.
+export function noiseFloor(pcm){
+  const levels=[]
+  for(let k=0;k+640<=pcm.length;k+=640){
+    let sum=0
+    for(let i=k;i<k+640;i+=2)sum+=pcm.readInt16LE(i)**2
+    levels.push(20*Math.log10(Math.max(1,Math.sqrt(sum/320))/32768))
+  }
+  levels.sort((a,b)=>a-b)
+  if(levels.length<35)return null
+  const q=p=>levels[Math.floor(levels.length*p)]
+  if(q(.1)<-62)return null
+  if(q(.2)-q(.05)>4 || q(.9)-q(.1)<12)return -51
+  return Math.max(-60,Math.min(-34,Math.round(q(.1)+7),Math.floor(q(.9)-18)))
+}
+export async function decodeVoice(blob,path=ffmpeg){
+  const pcm=await ff(blob,path,'highpass=f=85,lowpass=f=7400')
+  const nf=noiseFloor(pcm)
+  if(nf===null)return pcm
+  const filtered=await ff(blob,path,'highpass=f=85,lowpass=f=7400,afftdn=nr=12:nf='+nf+':tn=1')
+  return filtered.length===pcm.length ? filtered : pcm
 }
 
 export function wav(pcm){

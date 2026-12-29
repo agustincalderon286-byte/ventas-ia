@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import express from 'express'
 import {createHash,randomBytes} from 'node:crypto'
 import {cloud,meter} from '../src/bitacoraCloud.js'
-import {analyze,wav} from '../src/bitacoraSpeech.js'
+import {analyze,wav,noiseFloor} from '../src/bitacoraSpeech.js'
 import {provider,models,Problem,processClip} from '../src/bitacoraModels.js'
 
 test('v2 private trial, no relay, no credentials or cross-session updates',async t=>{
@@ -74,4 +74,13 @@ test('spoken alternatives without punctuation cannot become confirmed tasks',asy
   const {note}=await processClip(api,Buffer.alloc(60),[{start:0,end:60,voice:1}],[])
   assert.match(note.items[0],/^Revisar/)
   assert.match(note.items[1],/^Por confirmar/)
+})
+
+test('noise reduction backs off for quiet or continuous speech',()=>{
+  const buf=Buffer.alloc(32000)
+  assert.equal(noiseFloor(buf),null)
+  for(let i=0;i<buf.length;i+=2)buf.writeInt16LE(290,i)
+  assert.equal(noiseFloor(buf),-51)
+  for(let i=16000;i<buf.length;i+=2)buf.writeInt16LE(6100,i)
+  assert.equal(noiseFloor(buf),-34)
 })
