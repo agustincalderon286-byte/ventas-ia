@@ -1,0 +1,112 @@
+import { createHash, timingSafeEqual } from 'node:crypto'
+import { existsSync } from 'node:fs'
+import ffmpeg from 'ffmpeg-static'
+import {decodeVoice,analyze} from './bitacoraSpeech.js'
+import {provider,processClip,Problem,models} from './bitacoraModels.js'
+
+const limit=1800000, budgetId='bitacora-cloud-pilot-2'
+const digest=b=>createHash('sha256').update(b).digest()
+const ttl=10*60*1000
+// One atomic duration counter survives deploys. Never persist audio, text, voiceprints
+// or session identifiers. Reserve before sending audio, even on uncertain responses.
+export function meter(connection){
+  function db(){
+    if(connection.readyState!==1)throw new Problem(503,'contador')
+    return connection.db.collection('bitacora_quota')
+  }
+  return {
+    async available(){
+      const row=await db().findOne({_id:budgetId})
+      return limit-(row?.ms??0)
+    },
+    async reserve(ms){
+      const c=db()
+      await c.updateOne({_id:budgetId},{$setOnInsert:{ms:0}},{upsert:true})
+      const row=await c.findOneAndUpdate({_id:budgetId,ms:{$lte:limit-ms}},{$inc:{ms}},
+        {returnDocument:'after',includeResultMetadata:false})
+      if(!row)throw new Problem(409,'limite')
+      return limit-row.ms
+    }
+  }
+}
+function authenticate(req,expected){
+  const key=/^Bearer ([a-fA-F0-9]{64})$/.exec(req.headers.authorization||'')?.[1]
+  return key && /^[0-9a-f]{64}$/.test(expected) && timingSafeEqual(digest(key),Buffer.from(expected,'hex'))
+}
+async function input(req){
+  const size=Number(req.headers['content-length'])
+  if(!Number.isInteger(size)||size<64||size>380000||req.headers['content-type']!=='audio/ogg')
+    throw new Problem(413,'tamano')
+  const chunks=[]
+  for await(const chunk of req)chunks.push(chunk)
+  const body=Buffer.concat(chunks)
+  if(body.length!==size||body.toString('ascii',0,4)!=='OggS'||body.toString('ascii',28,36)!=='OpusHead')
+    throw new Problem(400,'opus')
+  return body
+}
+export function cloud({connection,env=process.env,budget=meter(connection),api=provider(env.OPENAI_API_KEY),
+  decode=decodeVoice,detect=analyze,ready=()=>ffmpeg&&existsSync(ffmpeg)}){
+  const saved=new Map(),windows=new Map()
+  let busy=false,blocked=''
+  const sweep=()=>{
+    for(const cache of [saved,windows])for(const [k,v] of cache)if(v.until<=Date.now())cache.delete(k)
+  }
+  setInterval(sweep,30000).unref()
+  return async (req,res)=>{
+    res.set('Cache-Control','private, no-store')
+    const fail=(status,error)=>res.status(status).json({error})
+    if(req.headers.origin||req.headers.referer||req.headers['sec-fetch-site']||!authenticate(req,env.BITACORA_PHONE_SHA))return fail(401,'clave')
+    if(!env.OPENAI_API_KEY||!ready())return fail(503,!env.OPENAI_API_KEY?'proveedor':'filtro')
+    const status=req.method==='GET'&&req.url==='/conexion'
+    if(!status && !(req.method==='POST'&&req.url==='/audio'))return fail(404,'ruta')
+    if(busy&&!status)return fail(429,'ocupado')
+    if(!status)busy=true
+    const control=new AbortController()
+    const timer=setTimeout(()=>control.abort(),95000)
+    res.once('close',()=>control.abort())
+    try{
+      sweep()
+      if(status)return res.json({remaining:await budget.available(),models,blocked})
+      const name=req.headers['x-bitacora-file']
+      const match=/^(\d{13})-([0-9A-F]{8}-[0-9A-F]{4}-B172-[0-9A-F]{4}-[0-9A-F]{12})-p\.opus$/.exec(name||'')
+      if(!match)return fail(400,'version')
+      const origin=parseInt(match[2].slice(0,13).replace('-',''),16),t=Number(match[1])
+      if(t<origin-2000||t-origin>1805000||t>Date.now()+60000||Date.now()-t>7*86400000)return fail(400,'fecha')
+      const data=await input(req)
+      const id=digest(data).toString('hex')
+      const cached=saved.get(name)
+      if(cached){
+        if(cached.id!==id)return fail(409,'conflicto')
+        return res.json(cached.result)
+      }
+      if(blocked)return fail(503,blocked)
+      if((await budget.available())<=0)return fail(409,'limite')
+      const pcm=await decode(data)
+      const ms=Math.ceil(pcm.length/32)
+      if(ms<20||ms>31250)return fail(400,'duracion')
+      const session=match[2]+'-'+Math.floor(Math.max(0,t-origin+1500)/300000)
+      const prior=windows.get(session)
+      const {turns,centers}=await detect(pcm,structuredClone(prior?.centers??[]))
+      control.signal.throwIfAborted()
+      const remaining=await budget.reserve(Math.max(ms,5000))
+      const {note,context}=await processClip(api,pcm,turns,prior?.context??[],control.signal)
+      const until=Date.now()+ttl
+      const result={name,note,remaining,models}
+      if(windows.size>=10)windows.delete(windows.keys().next().value)
+      windows.set(session,{context,centers,until})
+      if(saved.size>=64)saved.delete(saved.keys().next().value)
+      saved.set(name,{result,id,until})
+      return res.json(result)
+    }catch(error){
+      if(error instanceof Problem){
+        if(/_(400|401|403|404)$/.test(error.message))blocked=error.message
+        return fail(error.code,error.message)
+      }
+      return fail(503,control.signal.aborted?'tiempo':'proceso')
+    }finally{
+      clearTimeout(timer)
+      control.abort()
+      if(!status)busy=false
+    }
+  }
+}

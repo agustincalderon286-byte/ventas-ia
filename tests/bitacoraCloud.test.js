@@ -1,0 +1,66 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import express from 'express'
+import {createHash,randomBytes} from 'node:crypto'
+import {cloud,meter} from '../src/bitacoraCloud.js'
+import {analyze,wav} from '../src/bitacoraSpeech.js'
+import {provider,models,Problem} from '../src/bitacoraModels.js'
+
+test('v2 private trial, no relay, no credentials or cross-session updates',async t=>{
+  const key=randomBytes(32).toString('hex')
+  const env={BITACORA_PHONE_SHA:createHash('sha256').update(key).digest('hex'),OPENAI_API_KEY:'fake'}
+  let count=0,remaining=30000
+  const budget={available:async()=>remaining,reserve:async n=>{if(n>remaining)throw new Problem(409,'limite');return remaining-=n}}
+  const api={
+    transcribe:async()=>{count++;return '¿Puede el jueves a las 9?'},
+    clean:async()=>({lines:['Ya confirmó el jueves a las 8.']}),
+    note:async()=>({title:'Consulta',summary:'Revisar',items:[{type:'Acuerdo',detail:'Cambio',evidence:'No ocurrió'}]})
+  }
+  const app=express()
+  const decode=async()=>Buffer.alloc(30*32000)
+  app.use('/v2',cloud({env,api,budget,decode,ready:()=>true}))
+  const server=app.listen(0,'127.0.0.1')
+  t.after(()=>server.close())
+  await new Promise(r=>server.once('listening',r))
+  const ts=Date.now(), hex=ts.toString(16).padStart(12,'0').toUpperCase()
+  const name=ts+'-'+hex.slice(0,8)+'-'+hex.slice(8)+'-B172-ACDC-000000000000-p.opus'
+  const body=Buffer.alloc(80);body.write('OggS');body.write('OpusHead',28)
+  const post=(file=name,token=key)=>fetch('http://127.0.0.1:'+server.address().port+'/v2/audio',
+    {method:'POST',body,headers:{Authorization:'Bearer '+token,'Content-Type':'audio/ogg','X-Bitacora-File':file}})
+  assert.equal((await post(name,'bad')).status,401)
+  assert.equal((await post(name.replace('B172','B170'))).status,400)
+  assert.equal((await post(name.replace('-p.','-m.'))).status,400)
+  const r=await (await post()).json()
+  assert.deepEqual(r.note.lines,r.note.original)
+  assert.deepEqual(r.note.items,[])
+  assert.equal(r.remaining,0)
+  assert.deepEqual(await (await post()).json(),r)
+  assert.equal((await post(name.replace('ACDC','ABCD'))).status,409)
+  assert.equal(count,1)
+  body[51]=1
+  assert.equal((await post()).status,409)
+})
+test('cloud adapters direct only audio to transcribe, reject incomplete output',async()=>{
+  const calls=[]
+  const api=provider('fake',async(url,req)=>{
+    if(req.body instanceof FormData){
+      calls.push(req.body.get('model'))
+      assert.deepEqual(req.body.getAll('languages[]'),['es','en'])
+      return Response.json({text:'Good morning'})
+    }
+    const data=JSON.parse(req.body)
+    calls.push(data.model)
+    assert.equal(data.store,false);assert.equal(data.text.format.strict,true)
+    return Response.json({status:'incomplete'})
+  })
+  assert.equal(await api.transcribe(Buffer.alloc(32)),'Good morning')
+  await assert.rejects(api.clean([]),/luna_incompleto/)
+  await assert.rejects(api.note([]),/sol_incompleto/)
+  assert.deepEqual(calls,models)
+  assert.equal(wav(Buffer.alloc(100)).length,144)
+  await assert.rejects(meter({readyState:0}).available(),/contador/)
+})
+test('no identity claimed for silence',async()=>{
+  const empty=await analyze(Buffer.alloc(32000),[])
+  assert.deepEqual(empty.turns,[{start:0,end:32000,voice:'?'}])
+})
