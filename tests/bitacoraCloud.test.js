@@ -4,7 +4,7 @@ import express from 'express'
 import {createHash,randomBytes} from 'node:crypto'
 import {cloud,meter} from '../src/bitacoraCloud.js'
 import {analyze,wav} from '../src/bitacoraSpeech.js'
-import {provider,models,Problem} from '../src/bitacoraModels.js'
+import {provider,models,Problem,processClip} from '../src/bitacoraModels.js'
 
 test('v2 private trial, no relay, no credentials or cross-session updates',async t=>{
   const key=randomBytes(32).toString('hex')
@@ -32,7 +32,9 @@ test('v2 private trial, no relay, no credentials or cross-session updates',async
   assert.equal((await post(name.replace('-p.','-m.'))).status,400)
   const r=await (await post()).json()
   assert.deepEqual(r.note.lines,r.note.original)
-  assert.deepEqual(r.note.items,[])
+  assert.equal(r.note.items.length,1)
+  assert.match(r.note.items[0],/^Revisar/)
+  assert.match(r.note.summary,/Borrador/)
   assert.equal(r.remaining,0)
   assert.deepEqual(await (await post()).json(),r)
   assert.equal((await post(name.replace('ACDC','ABCD'))).status,409)
@@ -63,4 +65,13 @@ test('cloud adapters direct only audio to transcribe, reject incomplete output',
 test('no identity claimed for silence',async()=>{
   const empty=await analyze(Buffer.alloc(32000),[])
   assert.deepEqual(empty.turns,[{start:0,end:32000,voice:'?'}])
+})
+
+test('spoken alternatives without punctuation cannot become confirmed tasks',async()=>{
+  const q='Do we ship it or do you pick it up'
+  const api={transcribe:async()=>q,clean:async()=>({lines:[q]}),
+    note:async()=>({title:'Entrega',summary:'Consultar',items:[{type:'Acuerdo',detail:'Enviar',evidence:q}]})}
+  const {note}=await processClip(api,Buffer.alloc(60),[{start:0,end:60,voice:1}],[])
+  assert.match(note.items[0],/^Revisar/)
+  assert.match(note.items[1],/^Por confirmar/)
 })

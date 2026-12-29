@@ -36,10 +36,12 @@ export function provider(key,request=fetch){
       text:{format:{type:'json_schema',name:'bitacora',schema,strict:true}}}),i,signal)
   }
   return {
-    async transcribe(pcm,signal){
+    async transcribe(pcm,signal,prior=[]){
       const body=new FormData()
       body.append('file',new Blob([wav(pcm)],{type:'audio/wav'}),'voice.wav')
       body.append('model',models[0])
+      const hints=prior.slice(-2).map(line=>line.text).join(' ').slice(-320)
+      body.append('prompt','Conversación bilingüe español e inglés. Respeta el idioma, las medidas y las preguntas. Transcribe solo lo que se escucha. '+(hints?'Contexto anterior, no repetir: '+hints:''))
       for(const language of ['es','en'])body.append('languages[]',language)
       for(const word of ['soldadura','barandal','lámina','calibre','galvanizado','welding','gauge','railing'])body.append('keywords[]',word)
       return call('audio/transcriptions',body,0,signal)
@@ -48,7 +50,7 @@ export function provider(key,request=fetch){
       return organize(1,lines,'Corrige solo puntuación, mayúsculas, muletillas y repeticiones. Conserva exactamente cada idioma, todas las cifras, dudas, negaciones, preguntas y rectificaciones. Devuelve una línea por entrada en el mismo orden. No traduzcas ni añadas etiquetas.',cleanSchema,signal)
     },
     note(source,signal){
-      return organize(2,source,'Resume en español este tramo actualizando acuerdos con las últimas correcciones. Usa título breve, resumen de una o dos frases y hasta cinco puntos. Diferencia consultas, propuestas y acuerdos expresos. No deduzcas fechas ni identidades de voces. Cada punto debe incluir como evidence una cita textual exacta de una sola línea del original sin etiqueta. Sin pendientes claros devuelve items vacío.',noteSchema,signal)
+      return organize(2,source,'Resume en español este tramo actualizando acuerdos con las últimas correcciones. Usa título breve, resumen de una o dos frases y hasta cinco puntos. Diferencia consultas, propuestas y acuerdos expresos. No deduzcas fechas ni identidades de voces. Cada punto debe incluir como evidence una cita textual exacta de una sola línea del original sin etiqueta. Para oraciones incoherentes o alternativas sin resolver indica Por confirmar con la frase exacta, sin corregirla por intuición. Sin pendientes claros devuelve items vacío.',noteSchema,signal)
     }
   }
 }
@@ -56,7 +58,7 @@ const tokens=t=>(t.toLowerCase().match(/[\p{L}\p{N}]+/gu)||[]).filter(x=>!['eh',
 export async function processClip(api,pcm,turns,previous,signal){
   const source=[]
   for(const turn of turns){
-    const text=await api.transcribe(pcm.subarray(turn.start,turn.end),signal)
+    const text=await api.transcribe(pcm.subarray(turn.start,turn.end),signal,[...previous,...source])
     if(text)source.push({voice:turn.voice,text})
   }
   if(!source.length)throw new Problem(422,'sin_texto')
@@ -73,10 +75,16 @@ export async function processClip(api,pcm,turns,previous,signal){
     lines.push(label+(valid?proposal:text))
   })
   const items=[]
+  const uncertain=context.filter(line=>/[¿?]|(?:^|\s)(?:o|or|quizás|tal vez|si puede|maybe|whether|a ver si)(?=\s|[.,]|$)/iu.test(line.text))
+  for (const line of uncertain.slice(-3)){
+    items.push('Revisar · Posible pregunta o alternativa, no usar por sí sola como confirmación.\n«'+line.text+'»')
+  }
   for(const row of record.items.slice(0,5)){
     const quote=clean(row.evidence)
     if(quote.length<4||!context.some(line=>line.text.includes(quote))||!clean(row.detail))continue
-    items.push(row.type+' · '+clean(row.detail)+'\n«'+quote+'»')
+    const ambiguous=context.some(line=>line.text.includes(quote) && (uncertain.includes(line)||line.voice==='?'))
+    const kind=ambiguous && row.type==='Acuerdo'?'Por confirmar':row.type
+    items.push(kind+' · '+clean(row.detail)+'\n«'+quote+'»')
   }
-  return {context,note:{title:clean(record.title),summary:clean(record.summary),items,lines,original}}
+  return {context,note:{title:clean(record.title),summary:(uncertain.length?'Borrador con preguntas o alternativas. ':'')+clean(record.summary),items,lines,original}}
 }

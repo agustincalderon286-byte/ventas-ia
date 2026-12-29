@@ -99,7 +99,7 @@ export function cloud({connection,env=process.env,budget=meter(connection),api=p
       return res.json(result)
     }catch(error){
       if(error instanceof Problem){
-        if(/_(400|401|403|404)$/.test(error.message))blocked=error.message
+        if(/_(401|403|404)$/.test(error.message))blocked=error.message
         return fail(error.code,error.message)
       }
       return fail(503,control.signal.aborted?'tiempo':'proceso')
