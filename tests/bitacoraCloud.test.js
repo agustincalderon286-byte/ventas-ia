@@ -84,3 +84,45 @@ test('noise reduction backs off for quiet or continuous speech',()=>{
   for(let i=16000;i<buf.length;i+=2)buf.writeInt16LE(6100,i)
   assert.equal(noiseFloor(buf),-34)
 })
+
+test('continuous client handles long sessions without quota, protects identity, age and retries',async t=>{
+  const key=randomBytes(32).toString('hex')
+  const env={BITACORA_PHONE_SHA:createHash('sha256').update(key).digest('hex'),OPENAI_API_KEY:'fake'}
+  let count=0
+  const api={transcribe:async()=>{count++;return 'Entrega.'},clean:async()=>({lines:['Entrega.']}),
+    note:async()=>({title:'Consulta',summary:'Revisar',items:[]})}
+  const budget={available:async()=>0,reserve:async()=>{throw new Problem(409,'limite')}}
+  const detect=async pcm=>({turns:[{voice:1,start:0,end:pcm.length}],centers:[]})
+  const app=express()
+  app.use('/v2',cloud({env,api,budget,detect,decode:async()=>Buffer.alloc(960000),ready:()=>true}))
+  const server=app.listen(0,'127.0.0.1')
+  t.after(()=>server.close())
+  await new Promise(r=>server.once('listening',r))
+  const url='http://127.0.0.1:'+server.address().port+'/v2/continua'
+  const headers={Authorization:'Bearer '+key}
+  assert.equal((await fetch(url+'/conexion')).status,401)
+  const status=await (await fetch(url+'/conexion',{headers})).json()
+  assert.equal(status.continuous,true)
+  assert.ok(!('remaining' in status))
+  const body=Buffer.alloc(80);body.write('OggS');body.write('OpusHead',28)
+  const t0=Date.now()-9*86400000
+  const hex=t0.toString(16).padStart(12,'0').toUpperCase()
+  const name=ms=>ms+'-'+hex.slice(0,8)+'-'+hex.slice(8)+'-B172-ACDC-000000000000-p.opus'
+  const post=(file,token=key)=>fetch(url+'/audio',{method:'POST',body,headers:{
+    Authorization:'Bearer '+token,'Content-Type':'audio/ogg','X-Bitacora-File':file}})
+  const now=Date.now()
+  assert.equal((await post(name(now),'wrong')).status,401)
+  assert.equal((await post(name(now).replace('-p.','-m.'))).status,400)
+  assert.equal((await post(name(now).replace('B172','B170'))).status,400)
+  assert.equal((await post(name(t0))).status,400)
+  assert.equal((await post(name(now+120000))).status,400)
+  for(let i=0;i<65;i++){
+    const file=name(now-(64-i)*30000)
+    const r=await (await post(file)).json()
+    assert.equal(r.continuous,true)
+    assert.equal(r.name,file)
+    assert.ok(!('remaining' in r))
+  }
+  assert.equal((await post(name(now))).status,200)
+  assert.equal(count,65)
+})

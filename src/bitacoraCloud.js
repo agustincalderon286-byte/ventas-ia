@@ -57,8 +57,12 @@ export function cloud({connection,env=process.env,budget=meter(connection),api=p
     const fail=(status,error)=>res.status(status).json({error})
     if(req.headers.origin||req.headers.referer||req.headers['sec-fetch-site']||!authenticate(req,env.BITACORA_PHONE_SHA))return fail(401,'clave')
     if(!env.OPENAI_API_KEY||!ready())return fail(503,!env.OPENAI_API_KEY?'proveedor':'filtro')
-    const status=req.method==='GET'&&req.url==='/conexion'
-    if(!status && !(req.method==='POST'&&req.url==='/audio'))return fail(404,'ruta')
+    // Only the new client opts into metered, continuous use. Keep the original
+    // allowance contract for already-installed 2.0 clients while rolling out.
+    const continuous=req.url==='/continua/conexion'||req.url==='/continua/audio'
+    const route=continuous?req.url.slice('/continua'.length):req.url
+    const status=req.method==='GET'&&route==='/conexion'
+    if(!status && !(req.method==='POST'&&route==='/audio'))return fail(404,'ruta')
     if(busy&&!status)return fail(429,'ocupado')
     if(!status)busy=true
     const control=new AbortController()
@@ -66,21 +70,22 @@ export function cloud({connection,env=process.env,budget=meter(connection),api=p
     res.once('close',()=>control.abort())
     try{
       sweep()
-      if(status)return res.json({remaining:await budget.available(),models,blocked})
+      if(status)return res.json(continuous?{continuous:true,models,blocked}:{remaining:await budget.available(),models,blocked})
       const name=req.headers['x-bitacora-file']
       const match=/^(\d{13})-([0-9A-F]{8}-[0-9A-F]{4}-B172-[0-9A-F]{4}-[0-9A-F]{12})-p\.opus$/.exec(name||'')
       if(!match)return fail(400,'version')
       const origin=parseInt(match[2].slice(0,13).replace('-',''),16),t=Number(match[1])
-      if(t<origin-2000||t-origin>1805000||t>Date.now()+60000||Date.now()-t>7*86400000)return fail(400,'fecha')
+      if(t<origin-2000||(!continuous && t-origin>1805000)||t>Date.now()+60000||Date.now()-t>7*86400000)return fail(400,'fecha')
       const data=await input(req)
       const id=digest(data).toString('hex')
       const cached=saved.get(name)
       if(cached){
         if(cached.id!==id)return fail(409,'conflicto')
-        return res.json(cached.result)
+        const reply={name,note:cached.result.note,models}
+        return res.json(continuous?{...reply,continuous:true}:{...reply,remaining:await budget.available()})
       }
       if(blocked)return fail(503,blocked)
-      if((await budget.available())<=0)return fail(409,'limite')
+      if(!continuous && (await budget.available())<=0)return fail(409,'limite')
       const pcm=await decode(data)
       const ms=Math.ceil(pcm.length/32)
       if(ms<20||ms>31250)return fail(400,'duracion')
@@ -88,10 +93,10 @@ export function cloud({connection,env=process.env,budget=meter(connection),api=p
       const prior=windows.get(session)
       const {turns,centers}=await detect(pcm,structuredClone(prior?.centers??[]))
       control.signal.throwIfAborted()
-      const remaining=await budget.reserve(Math.max(ms,5000))
+      const mode=continuous?{continuous:true}:{remaining:await budget.reserve(Math.max(ms,5000))}
       const {note,context}=await processClip(api,pcm,turns,prior?.context??[],control.signal)
       const until=Date.now()+ttl
-      const result={name,note,remaining,models}
+      const result={name,note,...mode,models}
       if(windows.size>=10)windows.delete(windows.keys().next().value)
       windows.set(session,{context,centers,until})
       if(saved.size>=64)saved.delete(saved.keys().next().value)
