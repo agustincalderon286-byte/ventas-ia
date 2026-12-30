@@ -12,7 +12,7 @@ export class Problem extends Error {
   constructor(code,reason){super(reason);this.code=code}
 }
 const clean=s=>typeof s==='string'?s.replace(/\s+/gu,' ').trim():''
-export function provider(key,request=fetch){
+export function provider(key,request=fetch,usage){
   async function call(path,body,i,signal){
     const headers={Authorization:'Bearer '+key}
     if(typeof body==='string')headers['Content-Type']='application/json'
@@ -24,6 +24,14 @@ export function provider(key,request=fetch){
     if(!i){
       if(typeof data.text!=='string'||data.text.length>6000)throw new Problem(502,'transcribe_formato')
       return clean(data.text)
+    }
+    if(usage){
+      // USD estimate, per million standard input, cached input, and output tokens.
+      const [input,cached,output]=i===1?[0.10,0.01,0.50]:[2,0.10,10]
+      const u=data.usage, hit=u?.input_tokens_details?.cached_tokens??0
+      if([u?.input_tokens,hit,u?.output_tokens].every(n=>Number.isSafeInteger(n)&&n>=0)&&hit<=u.input_tokens)
+        usage[stage]+=((u.input_tokens-hit)*input+hit*cached+u.output_tokens*output)/1e6
+      else usage.partial=true
     }
     const text=data.output?.find(x=>x.type==='message')?.content?.find(x=>x.type==='output_text')?.text
     if(!text || data.status!=='completed')throw new Problem(502,stage+'_incompleto')
@@ -55,7 +63,7 @@ export function provider(key,request=fetch){
   }
 }
 const tokens=t=>(t.toLowerCase().match(/[\p{L}\p{N}]+/gu)||[]).filter(x=>!['eh','um','uh','mmm'].includes(x)).join(' ')
-export async function processClip(api,pcm,turns,previous,signal){
+export async function processClip(api,pcm,turns,previous,signal,deferReview=false){
   const source=[]
   for(const turn of turns){
     const text=await api.transcribe(pcm.subarray(turn.start,turn.end),signal,[...previous,...source])
@@ -63,8 +71,8 @@ export async function processClip(api,pcm,turns,previous,signal){
   }
   if(!source.length)throw new Problem(422,'sin_texto')
   const context=[...previous,...source].slice(-60)
-  const [fixed,record]=await Promise.all([api.clean(source.map(x=>x.text),signal),api.note(context,signal)])
-  if(!Array.isArray(fixed?.lines)||!clean(record?.title)||!clean(record?.summary)||!Array.isArray(record.items))throw new Problem(502,'formato')
+  const [fixed,record]=await Promise.all([api.clean(source.map(x=>x.text),signal),deferReview?null:api.note(context,signal)])
+  if(!Array.isArray(fixed?.lines))throw new Problem(502,'formato')
   const original=[],lines=[]
   source.forEach(({voice,text},i)=>{
     const label='Voz '+voice+' · '
@@ -74,6 +82,11 @@ export async function processClip(api,pcm,turns,previous,signal){
     original.push(label+text)
     lines.push(label+(valid?proposal:text))
   })
+  const review=deferReview?{title:'Transcripción',summary:'Pendiente de revisión por Sol',items:[],pending:true}:summarize(record,context)
+  return {context,note:{...review,lines,original}}
+}
+export function summarize(record,context){
+  if(!clean(record?.title)||!clean(record?.summary)||!Array.isArray(record.items))throw new Problem(502,'formato')
   const items=[]
   const uncertain=context.filter(line=>/[¿?]|(?:^|\s)(?:o|or|quizás|tal vez|si puede|maybe|whether|a ver si)(?=\s|[.,]|$)/iu.test(line.text))
   for (const line of uncertain.slice(-3)){
@@ -86,5 +99,5 @@ export async function processClip(api,pcm,turns,previous,signal){
     const kind=ambiguous && row.type==='Acuerdo'?'Por confirmar':row.type
     items.push(kind+' · '+clean(row.detail)+'\n«'+quote+'»')
   }
-  return {context,note:{title:clean(record.title),summary:(uncertain.length?'Borrador con preguntas o alternativas. ':'')+clean(record.summary),items,lines,original}}
+  return {title:clean(record.title),summary:(uncertain.length?'Borrador con preguntas o alternativas. ':'')+clean(record.summary),items}
 }

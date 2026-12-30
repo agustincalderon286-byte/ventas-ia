@@ -126,3 +126,57 @@ test('continuous client handles long sessions without quota, protects identity, 
   assert.equal((await post(name(now))).status,200)
   assert.equal(count,65)
 })
+
+test('cycle: 10 clips, one review, retry, short final interval and private input',async t=>{
+  const key=randomBytes(32).toString('hex')
+  const env={BITACORA_PHONE_SHA:createHash('sha256').update(key).digest('hex'),OPENAI_API_KEY:'fake'}
+  let clips=0,cleaned=0
+  const reviews=[]
+  const api={transcribe:async()=>('Dato '+ ++clips),clean:async lines=>{cleaned++;return {lines}},
+    note:async lines=>{reviews.push(lines);return {title:'Prueba',summary:'Texto',items:[]}}}
+  const app=express()
+  app.use('/v2',cloud({env,api,ready:()=>true,decode:async()=>Buffer.alloc(960000),
+    detect:async pcm=>({turns:[{voice:1,start:0,end:pcm.length}],centers:[]})}))
+  const server=app.listen(0,'127.0.0.1')
+  t.after(()=>server.close())
+  await new Promise(r=>server.once('listening',r))
+  const url='http://127.0.0.1:'+server.address().port+'/v2/ciclo/'
+  const start=Date.now()-350000,hex=start.toString(16).padStart(12,'0').toUpperCase()
+  const name=i=>(start+30000*i)+'-'+hex.slice(0,8)+'-'+hex.slice(8)+'-B172-ACDC-000000000000-p.opus'
+  const audio=Buffer.alloc(80);audio.write('OggS');audio.write('OpusHead',28)
+  const post=(i,rows,token=key)=>fetch(url+(rows?'resumen':'audio'),{method:'POST',
+    headers:{Authorization:'Bearer '+token,'Content-Type':rows?'application/json':'audio/ogg','X-Bitacora-File':name(i)},
+    body:rows?JSON.stringify(rows):audio})
+  const rows=[]
+  for(let i=0;i<10;i++){
+    const r=await (await post(i)).json()
+    assert.equal(r.note.pending,true)
+    assert.equal(r.usage.transcribe,0.00225)
+    assert.equal(r.usage.sol,0)
+    rows.push(...r.note.original)
+  }
+  assert.equal(clips,10);assert.equal(cleaned,10);assert.equal(reviews.length,0)
+  assert.equal((await post(9,rows,'invalid')).status,401)
+  assert.equal((await post(9,['unlabelled'])).status,400)
+  assert.equal((await post(9,[])).status,400)
+  const r=await (await post(9,rows)).json()
+  assert.equal(r.review.summary,'Texto')
+  assert.deepEqual(await (await post(9,rows)).json(),r)
+  assert.equal(reviews.length,1)
+  assert.equal(reviews[0].length,10)
+  const next=await (await post(10)).json()
+  assert.equal((await post(10,next.note.original)).status,200)
+  assert.deepEqual(reviews[1],[{voice:1,text:'Dato 11'}])
+})
+test('cost estimates split discounted input and output, flag missing data',async()=>{
+  const usage={luna:0,sol:0,partial:false}
+  const response={status:'completed',output:[{type:'message',content:[{type:'output_text',text:'{}'}]}],
+    usage:{input_tokens:1000,input_tokens_details:{cached_tokens:200},output_tokens:100}}
+  const api=provider('fake',async()=>Response.json(response),usage)
+  await api.clean([]);await api.note([])
+  assert.equal(usage.luna,0.000132)
+  assert.equal(usage.sol,0.00262)
+  delete response.usage
+  await api.note([])
+  assert.equal(usage.partial,true)
+})
